@@ -55,7 +55,10 @@
 //! | [`ActiveBuffs`] (component) | abilities | progression |
 //! | combat ([`CombatFaction`], [`HitRequested`], [`HitApplied`], [`CombatantDied`], [`Guard`], [`ForcedMotion`], [`Vitals`]) | see `combat.rs` | |
 //! | progression ([`XpAwarded`], [`CharacterProgress`], [`KnownAbilities`], [`ClassCatalog`], [`AbilityCatalog`]) | see `progression.rs` | |
-//! | loot ([`LootTables`], [`LootPile`], [`LootPileContents`], [`LootPileOpened`]) | see `loot.rs` | |
+//! | loot ([`LootTables`], [`LootPile`], [`LootPileContents`], [`LootPileOpened`], [`LootPileRecord`]) | see `loot.rs` | |
+//! | expedition ([`Protection`], [`AttackStarted`], [`Lingering`], [`MapMarker`], [`Announcement`], [`ReviveRequested`], [`GameWorld`], [`EntryPortalSpots`], [`ExtractionSpots`]) | see `expedition.rs` | |
+//! | [`AbilityCooldowns`] (component, shared) | abilities | HUD |
+//! | [`ReadoutsCovered`] (resource) | a HUD module (the facts it draws) | modules with a text readout |
 
 mod account;
 mod acting;
@@ -63,6 +66,7 @@ mod area;
 mod combat;
 mod container;
 mod damage;
+mod expedition;
 mod grid_item;
 mod health;
 mod item;
@@ -76,6 +80,7 @@ mod match_state;
 mod player;
 mod progression;
 mod projectile;
+mod readouts;
 mod roster;
 mod schedule;
 mod score;
@@ -108,6 +113,11 @@ pub use container::{
 pub use damage::{
     DamageApplied, DamageCause, DamageRequested, PlayerDied, PlayerFired, PlayerRespawned,
 };
+pub use expedition::{
+    Announcement, AttackStarted, EntryPortalSpot, EntryPortalSpots, ExtractionSpot,
+    ExtractionSpots, GameWorld, Lingering, MapMarker, MarkerKind, Protection, ReviveRequested,
+    city_arrival, random_arrival, send_character_to,
+};
 pub use grid_item::{
     CharacterLevel, EquipSlot, GridItem, GridItemCatalog, ItemAffix, ItemBase, ItemRarity, ItemUid,
     RolledAffix, WeaponProfile, WeaponStyle, item_entity_name,
@@ -125,24 +135,26 @@ pub use item_world::{
     character_level, clear_item_notice, close_orphan_containers, container_entity, container_items,
     container_key, container_of, container_record, equipped_in, equipped_items, holds_shield,
     in_safe_area, is_authority, items_from_record, keep_character_containers, move_item,
-    named_entity, open_container, placed_item, playing_body, playing_characters, put_request,
-    read_container, refresh_container_from_record, remove_container, show_item_notice,
+    named_entity, open_container, pack_into_record, placed_item, playing_body, playing_characters,
+    put_request, read_container, refresh_container_from_record, remove_container, show_item_notice,
     spawn_container, spawn_item, sync_item_privacy, wielded_weapon,
 };
 pub use kill_log::{KillEntry, KillLog};
 pub use local_player::{SoloPlayer, local_player_id};
 pub use look::{LookAngles, horizontal_axes, view_direction};
 pub use loot::{
-    LootLook, LootPile, LootPileContents, LootPileOpened, LootTable, LootTables,
+    LootLook, LootPile, LootPileContents, LootPileOpened, LootPileRecord, LootTable, LootTables,
     loot_pile_entity_name, roll_loot, set_loot_pile_contents, spawn_loot_pile,
 };
 pub use match_state::{MATCH_ENTITY_NAME, MatchEnded, MatchPhase, MatchRestarted, MatchState};
 pub use player::{CharacterSize, MAX_PLAYERS, PlayerId, player_entity_name};
 pub use progression::{
-    AbilityCatalog, AbilityDef, AbilityEffect, CharacterProgress, ClassAbility, ClassCatalog,
-    ClassDef, KnownAbilities, XpAwarded, XpSource, unlocked_abilities,
+    ABILITY_KEY_COUNT, AbilityCatalog, AbilityCooldowns, AbilityDef, AbilityEffect,
+    CharacterProgress, ClassAbility, ClassCatalog, ClassDef, KnownAbilities, XpAwarded, XpSource,
+    unlocked_abilities,
 };
 pub use projectile::{Projectile, ProjectileLook, ProjectileSource};
+pub use readouts::{ReadoutFact, ReadoutsCovered, readout_covered};
 pub use roster::{PlayerRoster, RosterEntry};
 pub use schedule::GameplaySystems;
 pub use score::{ScoreEntry, Scoreboard};
@@ -234,6 +246,17 @@ pub fn add_gameplay_contract(app: &mut App) {
         .register_net_state::<KnownAbilities>()
         .register_net_state::<LootPile>()
         .register_net_state::<Projectile>()
+        .register_net_state::<Protection>()
+        .register_net_state::<Lingering>()
+        .register_net_state::<MapMarker>()
+        .register_net_state::<Announcement>()
+        .register_net_state::<AbilityCooldowns>()
+        .add_message::<AttackStarted>()
+        .add_message::<ReviveRequested>()
+        .init_resource::<GameWorld>()
+        .init_resource::<ReadoutsCovered>()
+        .init_resource::<EntryPortalSpots>()
+        .init_resource::<ExtractionSpots>()
         .init_resource::<MonsterSpots>()
         .init_resource::<ChestSpots>()
         .init_resource::<ClassCatalog>()

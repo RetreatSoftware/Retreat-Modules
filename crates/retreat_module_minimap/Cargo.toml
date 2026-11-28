@@ -1,0 +1,27 @@
+[package]
+name = "retreat_module_minimap"
+description = "Retreat module: a minimap of the area the player is in, with the player, announced portals, extraction portals and kill reveals."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "minimap"
+display_name = "Minimap"
+summary = "Draws the area this machine's character is in as a small map at the bottom right: its walls, the character, and the marks this machine receives (announced entrance portals, extraction portals, kill reveals)."
+plugin = "retreat_module_minimap::MinimapModulePlugin"
+commands = []
+requires = ["ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]

@@ -8,7 +8,8 @@ use retreat_engine_api::{
     CommandArgs, CommandOutcome, CommandResult, PhysicsBody, PhysicsBodyKind, PhysicsShape,
 };
 use retreat_gameplay_api::{
-    ChestSpots, MapAreas, MonsterSpots, PickupSpots, ServiceSpots, SpawnPoints,
+    ChestSpots, EntryPortalSpots, ExtractionSpots, MapAreas, MonsterSpots, PickupSpots,
+    ServiceSpots, SpawnPoints,
 };
 
 /// Marks an entity built from a map piece.
@@ -63,6 +64,8 @@ pub(crate) fn load_command(world: &mut World, args: &CommandArgs) -> CommandResu
     world.insert_resource(MapAreas(map.areas));
     world.insert_resource(MonsterSpots(map.monster_spots));
     world.insert_resource(ChestSpots(map.chest_spots));
+    world.insert_resource(EntryPortalSpots(map.entry_portals));
+    world.insert_resource(ExtractionSpots(map.extraction_spots));
     world.insert_resource(LoadedArena(id));
     Ok(CommandOutcome::Continue)
 }

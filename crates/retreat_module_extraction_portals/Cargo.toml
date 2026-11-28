@@ -1,0 +1,29 @@
+[package]
+name = "retreat_module_extraction_portals"
+description = "Retreat module: extraction portals that open at random dungeon spots for a while (sometimes none) and take whoever reaches one back to the city with everything carried."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+serde.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "extraction_portals"
+display_name = "Extraction portals"
+summary = "Now and then, by chance, an extraction portal opens at a random extraction spot of a dungeon and stays open for a while; a living character that reaches it is back in the city at once with everything it carries."
+plugin = "retreat_module_extraction_portals::ExtractionPortalsModulePlugin"
+commands = ["extraction.open_now", "assert.extraction_portals"]
+requires = ["networking", "physics"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

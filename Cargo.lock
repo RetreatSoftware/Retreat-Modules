@@ -4757,7 +4757,7 @@ dependencies = [
 [[package]]
 name = "retreat_engine_api"
 version = "0.1.0"
-source = "git+https://github.com/RetreatSoftware/Retreat-Engine-3D#a90cb4b743f83f1fd3a1fa4d3b79b8e1cd79d4e8"
+source = "git+https://github.com/RetreatSoftware/Retreat-Engine-3D#963bd56c783c2388a84524d54114d63b83fcde15"
 dependencies = [
  "bevy",
  "postcard",
@@ -4792,7 +4792,6 @@ dependencies = [
  "retreat_combat_kit",
  "retreat_engine_api",
  "retreat_gameplay_api",
- "serde",
 ]
 
 [[package]]
@@ -4861,6 +4860,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "retreat_module_corpse_loot"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
 name = "retreat_module_crawler_health"
 version = "0.1.0"
 dependencies = [
@@ -4869,6 +4877,24 @@ dependencies = [
  "retreat_engine_api",
  "retreat_gameplay_api",
  "serde",
+]
+
+[[package]]
+name = "retreat_module_crawler_hud"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
+name = "retreat_module_death_return"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
 ]
 
 [[package]]
@@ -4881,12 +4907,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "retreat_module_entry_portals"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+ "serde",
+]
+
+[[package]]
 name = "retreat_module_equipment"
 version = "0.1.0"
 dependencies = [
  "bevy",
  "retreat_engine_api",
  "retreat_gameplay_api",
+]
+
+[[package]]
+name = "retreat_module_extraction_portals"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+ "serde",
 ]
 
 [[package]]
@@ -4983,6 +5029,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "retreat_module_minimap"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
 name = "retreat_module_monsters"
 version = "0.1.0"
 dependencies = [
@@ -5037,6 +5092,15 @@ dependencies = [
  "retreat_gameplay_api",
  "retreat_weapon_kit",
  "serde",
+]
+
+[[package]]
+name = "retreat_module_pvp_rules"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
 ]
 
 [[package]]

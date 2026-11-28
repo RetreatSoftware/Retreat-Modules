@@ -1,0 +1,29 @@
+[package]
+name = "retreat_module_entry_portals"
+description = "Retreat module: static city portals into the dungeons, the maximum entry level, a random arrival point announced to the dungeon and the arrival protection."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+serde.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "entry_portals"
+display_name = "Entry portals"
+summary = "Static portals in the city take a character into their dungeon (free; characters above the dungeon's maximum entry level are refused) at a random arrival point, where an entrance portal appears that everyone in the dungeon is told about; the arrival is protected for a few seconds unless the character attacks."
+plugin = "retreat_module_entry_portals::EntryPortalsModulePlugin"
+commands = ["portal.enter", "assert.protected", "assert.unprotected", "assert.entrance_portals", "assert.portal_notice"]
+requires = ["networking", "physics", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

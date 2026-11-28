@@ -3,13 +3,15 @@
 //! and market stalls; new characters start on the plaza) and the placeholder dungeon 500 m east
 //! (60 x 50 m: an entrance hall, a pillared middle room and a back room joined by doorways, with
 //! monster spots and two chest spots; decided with the user: dungeons are hand-built later, one
-//! placeholder map for now). Metres, Y up. Every shape, size, spot and rule number here is a
+//! placeholder map for now). Phase 4: a city portal into the dungeon north of the plaza, arrival
+//! points in every room of the dungeon and three extraction spots. Metres, Y up. Every shape, size, spot and rule number here is a
 //! placeholder.
 
 use bevy::math::ops;
 use bevy::prelude::*;
 use retreat_gameplay_api::{
-    Area, AreaId, AreaRules, ChestSpot, MonsterSpot, ServiceSpot, SpawnPoint,
+    Area, AreaId, AreaRules, ChestSpot, EntryPortalSpot, ExtractionSpot, MonsterSpot, ServiceSpot,
+    SpawnPoint,
 };
 
 use crate::map::{ArenaMap, MapPiece, PieceKind};
@@ -96,8 +98,28 @@ const SERVICE_REACH: f32 = 2.5;
 /// Where characters start in the city: a ring around the fountain, looking at it.
 const CITY_SPAWN_RADIUS: f32 = 8.0;
 const CITY_SPAWN_COUNT: usize = 8;
-/// Arrival points of the placeholder dungeon `(x, z)`, looking east.
-const DUNGEON_ARRIVALS: &[(f32, f32)] = &[(474.0, -6.0), (474.0, 0.0), (474.0, 6.0)];
+/// Arrival points of the placeholder dungeon `(x, z)`, looking east: the entrance hall first (the
+/// test travel lands on the first), then one in each room (crawler phase 4: a random arrival point).
+const DUNGEON_ARRIVALS: &[(f32, f32)] = &[
+    (474.0, -6.0),
+    (474.0, 0.0),
+    (474.0, 6.0),
+    (478.0, 21.0),
+    (495.0, -4.0),
+    (516.0, -8.0),
+];
+/// The city's portal into the placeholder dungeon `(name, x, z, area)`: north of the plaza.
+const ENTRY_PORTALS: &[(&str, f32, f32, &str)] =
+    &[("dungeon_gate", 0.0, -25.0, "dungeon_placeholder")];
+/// How near a character must stand to use a city portal (placeholder).
+const PORTAL_REACH: f32 = 2.0;
+/// Where extraction portals may open in the placeholder dungeon `(name, x, z)`: one in each room,
+/// each outside the notice radius of the monsters around it (placeholders).
+const EXTRACTION_SPOTS: &[(&str, f32, f32)] = &[
+    ("hall_corner", 474.0, -21.0),
+    ("middle_west", 494.0, 4.0),
+    ("back_east", 526.0, 18.0),
+];
 
 pub fn crawler_city_map() -> ArenaMap {
     let pieces = CITY_BOXES
@@ -159,6 +181,22 @@ pub fn crawler_city_map() -> ArenaMap {
                 kind: kind.to_string(),
                 feet: Vec3::new(x, 0.0, z),
                 yaw: 0.0,
+            })
+            .collect(),
+        entry_portals: ENTRY_PORTALS
+            .iter()
+            .map(|&(name, x, z, area)| EntryPortalSpot {
+                name: name.to_string(),
+                position: Vec3::new(x, 0.0, z),
+                radius: PORTAL_REACH,
+                dungeon: AreaId(area.to_string()),
+            })
+            .collect(),
+        extraction_spots: EXTRACTION_SPOTS
+            .iter()
+            .map(|&(name, x, z)| ExtractionSpot {
+                name: name.to_string(),
+                feet: Vec3::new(x, 0.0, z),
             })
             .collect(),
         areas: vec![

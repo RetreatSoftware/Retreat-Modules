@@ -48,6 +48,13 @@ pub fn may_harm(world: &World, attacker: Option<Entity>, target: Entity) -> bool
     if attacker == Some(target) || !is_alive(world, target) {
         return false;
     }
+    // Arrival protection (crawler phase 4): a protected character is not hurt.
+    if world
+        .get::<retreat_gameplay_api::Protection>(target)
+        .is_some()
+    {
+        return false;
+    }
     let Some(target_faction) = world.get::<CombatFaction>(target).copied() else {
         return false;
     };

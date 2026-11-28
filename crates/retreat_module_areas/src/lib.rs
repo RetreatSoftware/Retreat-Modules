@@ -84,7 +84,7 @@ impl Plugin for AreasModulePlugin {
         .register_command("areas.list", "areas.list", commands::list_command)
         .register_command(
             "assert.area",
-            "assert.area <player> <area>",
+            "assert.area <player id|me|body name> <area>",
             commands::assert_area_command,
         )
         .register_hud_widget(HudWidget {

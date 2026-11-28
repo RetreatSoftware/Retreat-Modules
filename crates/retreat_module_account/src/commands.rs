@@ -64,6 +64,7 @@ pub(crate) fn world_command(world: &mut World, args: &CommandArgs) -> CommandRes
     let mut config = world.resource::<AccountConfig>().clone();
     config.world = name;
     config.validate().map_err(|problem| args.failure(problem))?;
+    world.insert_resource(retreat_gameplay_api::GameWorld(config.world.clone()));
     world.insert_resource(config);
     Ok(CommandOutcome::Continue)
 }

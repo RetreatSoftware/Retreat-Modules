@@ -6,9 +6,10 @@ use retreat_engine_api::{
 };
 use retreat_gameplay_api::{
     CharacterStats, CombatFaction, CombatantDied, Guard, Health, HitApplied, HitRequested,
-    LookAngles, MILLI, MapAreas, PlayerId, PlayingCharacter, SoloPlayer, Vitals, can_harm,
-    guard_blocks, local_player_id, playing_body,
+    LookAngles, MILLI, MapAreas, PlayerId, PlayingCharacter, Protection, ReviveRequested,
+    SoloPlayer, Vitals, can_harm, guard_blocks, local_player_id, playing_body,
 };
+use retreat_gameplay_api::{ReadoutFact, readout_covered};
 
 use retreat_combat_kit::set_readout;
 
@@ -63,6 +64,7 @@ type Targets<'w, 's> = Query<
         Option<&'static LookAngles>,
         Option<&'static mut Vitals>,
         Option<&'static mut crate::HealthRecovery>,
+        Has<Protection>,
     ),
     Without<RetiredEntity>,
 >;
@@ -88,12 +90,13 @@ pub(crate) fn apply_hits(
         let attacker_faction = request
             .attacker
             .and_then(|attacker| factions.get(attacker).ok().copied());
-        let Ok((mut health, faction, transform, guard, look, vitals, recovery)) =
+        let Ok((mut health, faction, transform, guard, look, vitals, recovery, protected)) =
             targets.get_mut(request.target)
         else {
             continue;
         };
-        if !health.is_alive() || request.attacker == Some(request.target) {
+        // Arrival protection (crawler phase 4): nothing lands on a protected character.
+        if !health.is_alive() || request.attacker == Some(request.target) || protected {
             continue;
         }
         let rules = areas.at(transform.translation).map(|area| area.rules);
@@ -145,6 +148,24 @@ pub(crate) fn apply_hits(
     }
 }
 
+/// Brings back to life with full health every body death return asked for (crawler phase 4).
+pub(crate) fn revive_requested(
+    mut requests: MessageReader<ReviveRequested>,
+    mut bodies: Query<(&mut Health, Option<&mut crate::HealthRecovery>), Without<RetiredEntity>>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let Ok((mut health, recovery)) = bodies.get_mut(request.target) else {
+            continue;
+        };
+        health.set_if_neq(Health::full(health.max()));
+        if let Some(mut recovery) = recovery {
+            recovery.set_if_neq(crate::HealthRecovery::default());
+        }
+        commands.entity(request.target).remove::<Intangible>();
+    }
+}
+
 /// "Health 90 / 100" for this machine's character.
 pub(crate) fn show_readout(world: &mut World) {
     let local = local_player_id(
@@ -161,12 +182,11 @@ pub(crate) fn show_readout(world: &mut World) {
                 Color::srgb(0.95, 0.45, 0.45),
             )
         } else {
-            (
-                "Dead (the way back to the city comes later)".to_string(),
-                Color::srgb(1.0, 0.2, 0.2),
-            )
+            ("Dead".to_string(), Color::srgb(1.0, 0.2, 0.2))
         }
     });
+    // A HUD module that draws hit points itself covers this line (contract `ReadoutsCovered`).
+    let line = line.filter(|_| !readout_covered(world, ReadoutFact::Health));
     set_readout(&mut world.resource_mut::<UiHud>(), HEALTH_WIDGET, line);
 }
 

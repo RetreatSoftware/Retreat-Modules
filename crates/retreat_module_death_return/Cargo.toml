@@ -1,0 +1,28 @@
+[package]
+name = "retreat_module_death_return"
+description = "Retreat module: a dead player goes back to the city at once and lives again."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "death_return"
+display_name = "Death return"
+summary = "When a player dies, the character is sent back to the city at once (the home area's arrival point) and brought back to life with full health; what it carried stays wherever death left it."
+plugin = "retreat_module_death_return::DeathReturnModulePlugin"
+commands = []
+requires = ["networking", "physics"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "server"

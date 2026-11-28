@@ -2,8 +2,8 @@
 
 use bevy::prelude::*;
 use retreat_gameplay_api::{
-    Area, CharacterSize, ChestSpot, MAX_PLAYERS, MapAreas, MonsterSpot, PickupSpot, ServiceSpot,
-    SpawnPoint,
+    Area, CharacterSize, ChestSpot, EntryPortalSpot, ExtractionSpot, MAX_PLAYERS, MapAreas,
+    MonsterSpot, PickupSpot, ServiceSpot, SpawnPoint,
 };
 
 /// Surfaces closer than this are touching, not overlapping (metres).
@@ -59,6 +59,10 @@ pub struct ArenaMap {
     pub monster_spots: Vec<MonsterSpot>,
     /// Where dungeon chests stand, each naming a kind of the game's chest data.
     pub chest_spots: Vec<ChestSpot>,
+    /// Static portals of a safe area into a dungeon area (crawler phase 4).
+    pub entry_portals: Vec<EntryPortalSpot>,
+    /// Where extraction portals may open in the dungeons (crawler phase 4).
+    pub extraction_spots: Vec<ExtractionSpot>,
 }
 
 /// Why a character cannot appear at `spawn`, or `None` when it can: its bounding box (a little
@@ -150,7 +154,41 @@ pub fn validate_map(map: &ArenaMap) -> Vec<String> {
         .chest_spots
         .iter()
         .map(|spot| ("chest spot", &spot.name, spot.feet));
-    for (what, name, feet) in monster_places.chain(chest_places) {
+    let extraction_places = map
+        .extraction_spots
+        .iter()
+        .map(|spot| ("extraction spot", &spot.name, spot.feet));
+    let portal_places = map
+        .entry_portals
+        .iter()
+        .map(|spot| ("entry portal", &spot.name, spot.position));
+    for portal in &map.entry_portals {
+        let from = areas.at(portal.position);
+        if from.is_some_and(|area| !area.rules.safe) {
+            problems.push(format!(
+                "entry portal `{}` must stand in a safe area (the city)",
+                portal.name
+            ));
+        }
+        match areas.get(&portal.dungeon.0) {
+            None => problems.push(format!(
+                "entry portal `{}` leads to area `{}`, which the map does not have",
+                portal.name, portal.dungeon.0
+            )),
+            Some(target) if MapAreas::spawn_points_in(&map.spawn_points, target).is_empty() => {
+                problems.push(format!(
+                    "entry portal `{}` leads to `{}`, which has no spawn point to arrive at",
+                    portal.name, portal.dungeon.0
+                ))
+            }
+            Some(_) => {}
+        }
+    }
+    for (what, name, feet) in monster_places
+        .chain(chest_places)
+        .chain(extraction_places)
+        .chain(portal_places)
+    {
         if spot_names.contains(&name.as_str()) {
             problems.push(format!("{what} name `{name}` is used twice"));
         }

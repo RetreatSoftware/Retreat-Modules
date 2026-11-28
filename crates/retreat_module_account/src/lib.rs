@@ -71,6 +71,8 @@ impl Plugin for AccountModulePlugin {
             panic!("invalid AccountConfig: {problem}");
         }
         let config = app.world().resource::<AccountConfig>().clone();
+        // The contract's world id, for modules that keep records per world (corpses).
+        app.insert_resource(retreat_gameplay_api::GameWorld(config.world.clone()));
         // The server lets a client in by its login name; a client says hello only with one.
         app.insert_resource(NetIdentity::new(DevNameLogin {
             name_length: config.name_length.clone(),

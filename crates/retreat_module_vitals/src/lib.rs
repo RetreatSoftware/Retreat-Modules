@@ -23,6 +23,7 @@ use retreat_gameplay_api::{
     CharacterStats, GameplaySystems, Health, MILLI, PlayerId, PlayingCharacter, SoloPlayer, Vitals,
     add_gameplay_contract, local_player_id, playing_body,
 };
+use retreat_gameplay_api::{ReadoutFact, readout_covered};
 
 /// The HUD widget of this machine's pools.
 pub const VITALS_WIDGET: &str = "hud_2_vitals";
@@ -189,6 +190,8 @@ fn show_readout(world: &mut World) {
             Color::srgb(0.6, 0.85, 1.0),
         )
     });
+    // A HUD module that draws the pools itself covers this line (contract `ReadoutsCovered`).
+    let line = line.filter(|_| !readout_covered(world, ReadoutFact::Vitals));
     set_readout(&mut world.resource_mut::<UiHud>(), VITALS_WIDGET, line);
 }
 

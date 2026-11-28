@@ -60,6 +60,50 @@ impl NetState for KnownAbilities {
     const ID: &'static str = "gameplay.known_abilities";
 }
 
+/// How many ability keys a character has (1 to this): the abilities module's keys and the HUD's
+/// ability bar read this one number.
+pub const ABILITY_KEY_COUNT: usize = 4;
+
+/// The cooldowns running on a character (shared, on its body; moved here from `abilities` in
+/// phase 4 so a HUD can show them): (ability id, ticks left), sorted by id, and the casts so far.
+/// Kept by the `abilities` module.
+#[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AbilityCooldowns {
+    pub cooldowns: Vec<(String, u32)>,
+    pub casts: u32,
+}
+
+impl NetState for AbilityCooldowns {
+    const ID: &'static str = "gameplay.ability_cooldowns";
+}
+
+impl AbilityCooldowns {
+    /// Ticks until `ability` may be cast again (0: ready).
+    pub fn cooldown(&self, ability: &str) -> u32 {
+        self.cooldowns
+            .iter()
+            .find(|(id, _)| id == ability)
+            .map_or(0, |(_, ticks)| *ticks)
+    }
+
+    /// Starts `ability`'s cooldown.
+    pub fn start(&mut self, ability: &str, ticks: u32) {
+        self.cooldowns.retain(|(id, _)| id != ability);
+        if ticks > 0 {
+            self.cooldowns.push((ability.to_string(), ticks));
+            self.cooldowns.sort();
+        }
+    }
+
+    /// One tick of every cooldown; finished ones leave the list.
+    pub fn advance(&mut self) {
+        for (_, ticks) in &mut self.cooldowns {
+            *ticks = ticks.saturating_sub(1);
+        }
+        self.cooldowns.retain(|(_, ticks)| *ticks > 0);
+    }
+}
+
 /// An ability a class learns at a level.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClassAbility {

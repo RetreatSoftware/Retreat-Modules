@@ -245,3 +245,56 @@ fn the_placeholder_dungeon_has_monster_and_chest_spots_reachable_from_the_arriva
         "{problems}"
     );
 }
+
+#[test]
+fn the_city_portal_leads_into_the_dungeon_and_every_extraction_spot_is_reachable() {
+    use retreat_engine_api::{NavGrid, NavGridSettings};
+    let map = crawler_city_map();
+    let areas = retreat_gameplay_api::MapAreas(map.areas.clone());
+    assert_eq!(map.entry_portals.len(), 1);
+    let portal = &map.entry_portals[0];
+    assert!(
+        areas.at(portal.position).unwrap().rules.safe,
+        "the portal stands in the city"
+    );
+    assert_eq!(portal.dungeon.0, "dungeon_placeholder");
+    let dungeon = areas.get("dungeon_placeholder").unwrap().clone();
+    let arrivals = retreat_gameplay_api::MapAreas::spawn_points_in(&map.spawn_points, &dungeon);
+    assert!(arrivals.len() >= 4, "arrival points in every room");
+    assert_eq!(map.extraction_spots.len(), 3);
+    let boxes: Vec<(Vec3, Vec3)> = map.pieces.iter().map(|p| (p.min, p.max)).collect();
+    let grid = NavGrid::from_boxes(
+        NavGridSettings {
+            min: dungeon.min,
+            max: dungeon.max,
+            cell: 0.5,
+            floor_y: 0.0,
+            agent_radius: 0.35,
+            agent_height: 1.2,
+            step_height: 0.35,
+        },
+        &boxes,
+    );
+    for arrival in &arrivals {
+        for spot in &map.extraction_spots {
+            assert!(
+                grid.find_path(arrival.feet, spot.feet).is_some(),
+                "no path from {} to {}",
+                arrival.feet,
+                spot.name
+            );
+        }
+    }
+    let mut bad = crawler_city_map();
+    bad.entry_portals[0].dungeon = retreat_gameplay_api::AreaId("nowhere".to_string());
+    bad.extraction_spots[0].feet = Vec3::new(497.5, 0.0, -11.0);
+    let problems = validate_map(&bad).join(
+        "
+",
+    );
+    assert!(problems.contains("leads to area `nowhere`"), "{problems}");
+    assert!(
+        problems.contains("extraction spot `hall_corner`"),
+        "{problems}"
+    );
+}

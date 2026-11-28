@@ -1,0 +1,28 @@
+[package]
+name = "retreat_module_corpse_loot"
+description = "Retreat module: a dead player's carried and equipped items go into a physical corpse that anyone loots by hand, for a while."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "corpse_loot"
+display_name = "Corpse loot"
+summary = "When a player dies, everything carried and equipped moves (in one saved write) into a corpse lying where it fell; anyone may open it at once and take items by hand; when its time is over the corpse and what is left in it are gone."
+plugin = "retreat_module_corpse_loot::CorpseLootModulePlugin"
+commands = ["assert.corpses"]
+requires = ["networking", "storage"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "server"

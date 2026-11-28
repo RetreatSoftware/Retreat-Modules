@@ -16,7 +16,8 @@ use retreat_gameplay_api::{
     scaled_damage, ticks_from_seconds, view_direction,
 };
 
-use crate::{AbilitiesConfig, AbilityState};
+use crate::AbilitiesConfig;
+use retreat_gameplay_api::AbilityCooldowns;
 
 /// How far above the body's middle a bolt leaves.
 const CAST_HEIGHT: f32 = 0.3;
@@ -68,7 +69,7 @@ pub(crate) fn cast_command(world: &mut World, args: &CommandArgs) -> CommandResu
             &format!("there is no ability `{id}` in the data"),
         );
     };
-    let Some(mut state) = world.get::<AbilityState>(body).cloned() else {
+    let Some(mut state) = world.get::<AbilityCooldowns>(body).cloned() else {
         return refused(world, args, "the character has no ability state yet");
     };
     if state.cooldown(&id) > 0 {
@@ -89,6 +90,8 @@ pub(crate) fn cast_command(world: &mut World, args: &CommandArgs) -> CommandResu
     state.casts += 1;
     // Decided with the user 2026-11-28: an ability cancels the sprint and happens.
     world.entity_mut(body).insert((state.clone(), StopSprint));
+    // Ends an arrival protection at once (entry portals, crawler phase 4).
+    world.write_message(retreat_gameplay_api::AttackStarted { attacker: body });
     let aim = LookAngles { yaw, pitch };
     let effect = Effect {
         body,
@@ -328,7 +331,7 @@ pub(crate) fn assert_casts_command(world: &mut World, args: &CommandArgs) -> Com
     let expected: u32 = args.parse(1, "count")?;
     let body = entity(world, args)?;
     let casts = world
-        .get::<AbilityState>(body)
+        .get::<AbilityCooldowns>(body)
         .map_or(0, |state| state.casts);
     if casts != expected {
         return Err(args.failure(format!("it cast {casts} times, expected {expected}")));

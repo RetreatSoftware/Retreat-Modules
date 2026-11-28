@@ -1,0 +1,28 @@
+[package]
+name = "retreat_module_pvp_rules"
+description = "Retreat module: the crawler's PvP rules; a player kill briefly and faintly reveals the killer on the minimap."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "pvp_rules"
+display_name = "PvP rules"
+summary = "Who may hurt whom stays the contract's rule (no harm in the city, players fight players where the area allows it, no hit lands on a protected arrival); when a player kills a player, a faint mark follows the killer on the minimap of everyone in that place for a few seconds."
+plugin = "retreat_module_pvp_rules::PvpRulesModulePlugin"
+commands = ["assert.kill_reveals"]
+requires = ["networking"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "server"

@@ -88,6 +88,8 @@ pub(crate) fn shoot_command(world: &mut World, args: &CommandArgs) -> CommandRes
         },
         StopSprint,
     ));
+    // Ends an arrival protection at once (entry portals, crawler phase 4).
+    world.write_message(retreat_gameplay_api::AttackStarted { attacker: body });
     let staff = profile.style == WeaponStyle::Staff;
     let power = if staff {
         power_of(world, body, |stats| stats.spell_power)

@@ -1,4 +1,4 @@
-//! How piles look and when the "Loot" panel shows. Render only.
+//! How piles look (chests, drops, corpses) and when the "Loot" panel shows. Render only.
 
 use bevy::prelude::*;
 use retreat_engine_api::{BoxVisual, NetLocalClient, UiPanels, VisualMotion};
@@ -31,6 +31,16 @@ pub(crate) fn dress_piles(piles: Query<(Entity, Ref<LootPile>)>, mut commands: C
                 size: Vec3::splat(0.4),
                 color: Color::srgb(1.0, 0.8, 0.2),
                 glow: 1.2,
+            },
+            // A body lying on the floor, a little lighter while something is left on it.
+            LootLook::Corpse => BoxVisual {
+                size: Vec3::new(1.3, 0.35, 0.6),
+                color: if full {
+                    Color::srgb(0.55, 0.18, 0.16)
+                } else {
+                    Color::srgb(0.28, 0.12, 0.11)
+                },
+                glow: if full { 0.25 } else { 0.0 },
             },
         };
         commands.entity(entity).insert(look);

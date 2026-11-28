@@ -7,11 +7,11 @@ use retreat_engine_api::{
 };
 use retreat_gameplay_api::{
     CharacterSize, ContainerKind, ContainerLayout, GridItem, Health, ItemContainer, ItemPlace,
-    ItemTransaction, LootPile, LootPileContents, LootPileOpened, PlacedItem, PlayingCharacter,
-    SoloPlayer, actor, allocate_item_uids, apply_item_transaction, character_record_owner,
-    container_entity, container_id, first_free_spot, local_player_id, loot_pile_entity_name,
-    playing_body, put_request, read_container, refused, remove_container, route_request,
-    show_item_notice, spawn_container,
+    ItemTransaction, LootPile, LootPileContents, LootPileOpened, LootPileRecord, PlacedItem,
+    PlayingCharacter, SoloPlayer, actor, allocate_item_uids, apply_item_transaction,
+    character_record_owner, container_entity, container_id, first_free_spot, local_player_id,
+    loot_pile_entity_name, playing_body, put_request, read_container, refused, remove_container,
+    route_request, show_item_notice, spawn_container,
 };
 
 use crate::sync::{OpenLootPile, close_loot};
@@ -131,6 +131,14 @@ fn open_pile(
     }
     let (rows, arranged) = arrange(&items, config.columns, config.min_rows);
     let id = container_id(ContainerKind::Loot, &playing.id);
+    // A pile kept in a record (a corpse) is saved there; others in the looter's own part.
+    let (record_owner, record_part) = match world.get::<LootPileRecord>(pile) {
+        Some(record) => (record.0.owner.clone(), record.0.part.clone()),
+        None => (
+            character_record_owner(&playing.id),
+            LOOT_RECORD_PART.to_string(),
+        ),
+    };
     let container = ItemContainer {
         id: id.clone(),
         kind: ContainerKind::Loot,
@@ -143,8 +151,8 @@ fn open_pile(
         character: playing.id.clone(),
         only_in_safe_area: false,
         drop_command: "loot.put".to_string(),
-        record_owner: character_record_owner(&playing.id),
-        record_part: LOOT_RECORD_PART.to_string(),
+        record_owner,
+        record_part,
     };
     let (seen, _) = read_container(world, &container)?;
     let entity = spawn_container(world, container, player, seen);

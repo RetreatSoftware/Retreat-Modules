@@ -6,7 +6,6 @@ edition.workspace = true
 publish.workspace = true
 
 [lib]
-test = false
 doctest = false
 
 [dependencies]
@@ -21,7 +20,7 @@ id = "player_spawn"
 display_name = "Player spawning"
 summary = "Gives every joined player a character at a spawn point and removes it when they leave."
 plugin = "retreat_module_player_spawn::PlayerSpawnModulePlugin"
-commands = ["spawn.join", "spawn.solo", "spawn.leave", "assert.spawn_count"]
+commands = ["spawn.join", "spawn.solo", "spawn.leave", "assert.lingering", "assert.spawn_count"]
 requires = ["physics", "networking"]
 engine_api = "0.1"
 targets = ["native", "wasm"]

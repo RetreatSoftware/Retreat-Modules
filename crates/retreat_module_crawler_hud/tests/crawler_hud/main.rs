@@ -1,0 +1,153 @@
+//! The crawler HUD with only Bevy and the contract crates: bar fills and lines from the character's
+//! state, parts hidden when their state is absent, the area's newest announcement.
+
+use bevy::prelude::*;
+use retreat_engine_api::{CommandRegistry, NetPose, UiHud};
+use retreat_gameplay_api::*;
+use retreat_module_crawler_hud::*;
+
+fn catalog() -> AbilityCatalog {
+    let ability = |id: &str, name: &str| AbilityDef {
+        id: id.to_string(),
+        name: name.to_string(),
+        mana: 0,
+        stamina: 0,
+        cooldown_seconds: 6.0,
+        effect: AbilityEffect::Heal { amount: 1 },
+    };
+    AbilityCatalog {
+        abilities: vec![ability("cleave", "Cleave"), ability("war_cry", "War cry")],
+    }
+}
+
+#[test]
+fn bars_and_lines_are_pure_rules() {
+    assert_eq!(bar_fill(30, 120), 0.25);
+    assert_eq!(bar_fill(5, 0), 0.0);
+    assert_eq!(bar_fill(9, 4), 1.0);
+    let mut cooldowns = AbilityCooldowns::default();
+    cooldowns.start("war_cry", 700);
+    let known = vec!["cleave".to_string(), "war_cry".to_string()];
+    assert_eq!(
+        ability_line(&known, &cooldowns, &catalog(), 1.0 / 64.0, 4),
+        "1 Cleave ready   2 War cry 11 s"
+    );
+    assert_eq!(
+        ability_line(&known, &cooldowns, &catalog(), 1.0 / 64.0, 1),
+        "1 Cleave ready"
+    );
+    assert_eq!(protection_line(130, 1.0 / 64.0), "Protected 3 s");
+}
+
+fn app() -> App {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(catalog())
+        .add_plugins(CrawlerHudModulePlugin);
+    app.insert_resource(MapAreas(vec![Area {
+        id: AreaId("dungeon".to_string()),
+        name: "Dungeon".to_string(),
+        rules: AreaRules {
+            safe: false,
+            pvp: true,
+            tier: 1,
+            max_entry_level: None,
+        },
+        min: Vec2::new(470.0, -25.0),
+        max: Vec2::new(530.0, 25.0),
+        home: true,
+    }]))
+    .insert_resource(SoloPlayer(Some(PlayerId(0))));
+    app
+}
+
+fn widget(app: &App, id: &str) -> retreat_engine_api::HudState {
+    app.world().resource::<UiHud>().widget(id).unwrap().clone()
+}
+
+#[test]
+fn the_hud_follows_the_character_and_hides_what_it_lacks() {
+    let mut app = app();
+    let covered = app.world().resource::<ReadoutsCovered>().clone();
+    for fact in [
+        ReadoutFact::Health,
+        ReadoutFact::Vitals,
+        ReadoutFact::Progress,
+        ReadoutFact::Abilities,
+    ] {
+        assert!(
+            covered.covers(fact),
+            "the text readout of {fact:?} steps aside"
+        );
+    }
+    let mut health = Health::full(120);
+    health.apply_damage(30);
+    let body = app
+        .world_mut()
+        .spawn((
+            PlayerId(0),
+            PlayingCharacter {
+                id: CharacterId("ada-1".to_string()),
+                name: "Ada".to_string(),
+                account: AccountId("ada".to_string()),
+            },
+            Transform::from_xyz(500.0, 0.9, 0.0),
+            InArea(AreaId("dungeon".to_string())),
+            health,
+            Vitals::full(80, 0),
+            CharacterProgress {
+                level: 3,
+                xp: 15,
+                xp_to_next: 60,
+                class: None,
+            },
+            Protection { ticks_left: 64 },
+        ))
+        .id();
+    app.world_mut().spawn((
+        Announcement {
+            text: "old".to_string(),
+            ticks_left: 10,
+        },
+        NetPose::at(Vec3::new(480.0, 0.0, 0.0)),
+    ));
+    app.world_mut().spawn((
+        Announcement {
+            text: "Someone arrived".to_string(),
+            ticks_left: 900,
+        },
+        NetPose::at(Vec3::new(474.0, 0.0, 0.0)),
+    ));
+    app.world_mut().spawn((
+        Announcement {
+            text: "elsewhere".to_string(),
+            ticks_left: 2000,
+        },
+        NetPose::at(Vec3::new(0.0, 0.0, 0.0)),
+    ));
+    app.update();
+    let health = widget(&app, HEALTH_WIDGET);
+    assert!(health.visible);
+    assert_eq!(health.text, "Health 90 / 120");
+    assert_eq!(health.fill, 0.75);
+    assert_eq!(widget(&app, STAMINA_WIDGET).fill, 1.0);
+    assert!(!widget(&app, MANA_WIDGET).visible, "no mana pool: no bar");
+    let xp = widget(&app, XP_WIDGET);
+    assert_eq!(xp.text, "Level 3   XP 15 / 60");
+    assert_eq!(xp.fill, 0.25);
+    assert!(!widget(&app, ABILITIES_WIDGET).visible, "no abilities yet");
+    assert_eq!(widget(&app, PROTECTION_WIDGET).text, "Protected 1 s");
+    assert_eq!(
+        widget(&app, ANNOUNCEMENT_WIDGET).text,
+        "Someone arrived",
+        "the newest here"
+    );
+    app.world_mut()
+        .entity_mut(body)
+        .remove::<Protection>()
+        .insert(KnownAbilities(vec!["cleave".to_string()]));
+    app.update();
+    assert!(!widget(&app, PROTECTION_WIDGET).visible);
+    assert_eq!(widget(&app, ABILITIES_WIDGET).text, "1 Cleave ready");
+}

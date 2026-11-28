@@ -222,3 +222,90 @@ fn closing_puts_back_what_was_dropped_into_the_window() {
     );
     assert!(container_items(app.world_mut(), &bag).is_empty());
 }
+
+#[test]
+fn a_pile_kept_in_a_record_saves_there_so_taking_is_one_write_of_both() {
+    use retreat_engine_api::{RecordBatch, RecordKey};
+    let mut app = app();
+    let ada = body(&mut app, "ada", 0, 0.0);
+    let _ = ada;
+    // A corpse: its two items already have uids and live in its own record.
+    let key = RecordKey::new("corpses/dev", "c900");
+    let items: Vec<GridItem> = (0..2)
+        .map(|n| GridItem {
+            uid: ItemUid(900 + n),
+            ..sword()
+        })
+        .collect();
+    let placed: Vec<PlacedItem> = items
+        .iter()
+        .enumerate()
+        .map(|(row, item)| PlacedItem {
+            item: item.clone(),
+            place: ItemPlace {
+                container: ContainerId(String::new()),
+                x: 0,
+                y: row as u32,
+                rotated: false,
+            },
+        })
+        .collect();
+    app.world_mut()
+        .resource_mut::<RecordStore>()
+        .write(RecordBatch::new().put(key.clone(), 1, container_record(&placed)))
+        .unwrap();
+    let heap = pile(&mut app, items);
+    app.world_mut()
+        .entity_mut(heap)
+        .insert(LootPileRecord(key.clone()));
+    ok(&mut app, "loot.open");
+    let loot = container_id(ContainerKind::Loot, &character("ada").id);
+    assert_eq!(
+        container_of(app.world_mut(), &loot).unwrap().record_owner,
+        "corpses/dev",
+        "the window saves to the corpse's record"
+    );
+    let bag = container_id(ContainerKind::Bag, &character("ada").id);
+    move_item(
+        app.world_mut(),
+        PlayerId(0),
+        ItemUid(900),
+        &bag,
+        0,
+        0,
+        false,
+    )
+    .unwrap();
+    tick(&mut app);
+    let count = |app: &App, key: &RecordKey| {
+        app.world()
+            .resource::<RecordStore>()
+            .read(key)
+            .unwrap()
+            .unwrap()
+            .data["items"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(count(&app, &key), 1, "one left in the corpse's record");
+    assert_eq!(
+        count(&app, &RecordKey::new("character/ada-1", "test_bag")),
+        1,
+        "and it is in the bag's"
+    );
+    ok(&mut app, "loot.close");
+    assert_eq!(
+        app.world().get::<LootPileContents>(heap).unwrap().0.len(),
+        1,
+        "the pile holds what is left"
+    );
+    // The looter's own loot record was never written.
+    assert!(
+        app.world()
+            .resource::<RecordStore>()
+            .read(&RecordKey::new("character/ada-1", LOOT_RECORD_PART))
+            .unwrap()
+            .is_none()
+    );
+}

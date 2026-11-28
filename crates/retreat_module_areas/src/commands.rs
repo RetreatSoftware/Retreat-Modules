@@ -96,20 +96,33 @@ pub(crate) fn list_command(world: &mut World, args: &CommandArgs) -> CommandResu
     Ok(CommandOutcome::Continue)
 }
 
-/// `assert.area <player> <area>`.
+/// `assert.area <who> <area>`: `who` is a player id, `me` (this machine's player) or a body's
+/// entity name (a server script names bodies, it knows no client's player id).
 pub(crate) fn assert_area_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(2)?;
-    let player = PlayerId(args.parse(0, "player")?);
+    let who: String = args.parse(0, "player id, me or body name")?;
     let expected: String = args.parse(1, "area")?;
-    let Some(character) = character_of(world, player) else {
-        return Err(args.failure(format!("player {} has no character", player.0)));
+    let character = if who == "me" {
+        let player = retreat_gameplay_api::local_player_id(
+            *world.resource::<retreat_engine_api::NetLocalClient>(),
+            *world.resource::<retreat_gameplay_api::SoloPlayer>(),
+        )
+        .ok_or_else(|| args.failure("this machine has no player"))?;
+        character_of(world, player)
+    } else if let Ok(id) = who.parse::<u32>() {
+        character_of(world, PlayerId(id))
+    } else {
+        retreat_gameplay_api::named_entity(world, &who)
+    };
+    let Some(character) = character else {
+        return Err(args.failure(format!("`{who}` has no character")));
     };
     match world.get::<InArea>(character) {
         Some(area) if area.0.0 == expected => Ok(CommandOutcome::Continue),
         Some(area) => Err(args.failure(format!(
-            "player {} is in area `{}`, expected `{expected}`",
-            player.0, area.0.0
+            "`{who}` is in area `{}`, expected `{expected}`",
+            area.0.0
         ))),
-        None => Err(args.failure(format!("player {} is in no area yet", player.0))),
+        None => Err(args.failure(format!("`{who}` is in no area yet"))),
     }
 }

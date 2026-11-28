@@ -9,6 +9,8 @@ use retreat_engine_api::{
 use retreat_gameplay_api::*;
 use retreat_module_player_spawn::{PlayerSpawnConfig, PlayerSpawnModulePlugin, entry_place};
 
+mod linger;
+
 fn app() -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
@@ -321,6 +323,7 @@ fn played_characters_are_saved_every_autosave_period() {
     app.insert_resource(PlayerSpawnConfig {
         spawn_on_join: false,
         autosave_seconds: 0.25,
+        ..PlayerSpawnConfig::default()
     });
     enter(&mut app, 3);
     assert_eq!(saved(&app), None);

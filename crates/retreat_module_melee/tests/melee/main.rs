@@ -275,3 +275,15 @@ fn a_swing_while_sprinting_stops_the_sprint_and_slows_the_swinger() {
     // 0.45 s at 64 ticks per second, at half speed.
     assert_eq!((slow.ticks_left, slow.speed_percent), (29, 50));
 }
+
+#[test]
+fn a_swing_says_an_attack_started_which_ends_an_arrival_protection() {
+    let (mut app, ada) = app();
+    send(&mut app, AT_RAT).unwrap();
+    let messages = app.world().resource::<Messages<AttackStarted>>();
+    let attackers: Vec<Entity> = messages
+        .iter_current_update_messages()
+        .map(|attack| attack.attacker)
+        .collect();
+    assert_eq!(attackers, vec![ada]);
+}

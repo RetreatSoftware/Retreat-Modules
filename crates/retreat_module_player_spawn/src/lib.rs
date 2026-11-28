@@ -8,8 +8,10 @@
 //! - **Saved characters** (`spawn_on_join: false`, the crawler; `characters.rs`): a character
 //!   appears when its player starts playing it (`CharacterEntered`, from the account module) at the
 //!   place it was saved, carries `PlayingCharacter`, and its place is saved on `CharacterLeft`, on a
-//!   disconnect (it leaves at once) and every `autosave_seconds`; a takeover hands it to the new
-//!   connection. New characters start in the map's home area.
+//!   disconnect and every `autosave_seconds`; a takeover hands it to the new connection. New
+//!   characters start in the map's home area. A body that stops being played outside a safe area
+//!   (a disconnect or a logout in a dungeon) **lingers** (`linger.rs`, crawler phase 4); in the city
+//!   it leaves at once.
 //! - **Without a network:** `spawn.solo <player>` spawns a character and makes it this machine's
 //!   player (`SoloPlayer`).
 //! - The character is `player_<id>` (a saved character's body is `character_<character id>_<n>`,
@@ -21,6 +23,7 @@
 
 mod characters;
 mod commands;
+mod linger;
 mod spawn;
 
 use bevy::prelude::*;
@@ -28,6 +31,7 @@ use retreat_engine_api::AppCommandExt;
 use retreat_gameplay_api::{GameplaySystems, add_gameplay_contract};
 
 pub use characters::{PLACE_RECORD_PART, character_body_name, entry_place};
+pub use linger::{LINGERING_PLAYER_BASE, lingering_player_id, lingers_in};
 pub use spawn::{spawn_character, spawn_character_named};
 
 /// Insert before adding the plugin to change it (the same on server and clients).
@@ -38,6 +42,9 @@ pub struct PlayerSpawnConfig {
     pub spawn_on_join: bool,
     /// How often the places of played characters are saved (placeholder number).
     pub autosave_seconds: f32,
+    /// How long a saved character's body stays in the world after its player stops playing it
+    /// outside a safe area (`linger.rs`; 0: never). Placeholder number.
+    pub linger_seconds: f32,
 }
 
 impl Default for PlayerSpawnConfig {
@@ -45,6 +52,7 @@ impl Default for PlayerSpawnConfig {
         Self {
             spawn_on_join: true,
             autosave_seconds: 30.0,
+            linger_seconds: 60.0,
         }
     }
 }
@@ -63,12 +71,23 @@ impl Plugin for PlayerSpawnModulePlugin {
                 config.autosave_seconds
             );
         }
+        if !(config.linger_seconds.is_finite() && config.linger_seconds >= 0.0) {
+            panic!(
+                "invalid PlayerSpawnConfig: linger_seconds must be 0 or more, got {}",
+                config.linger_seconds
+            );
+        }
         app.register_command("spawn.join", "spawn.join <player>", commands::join_command)
             .register_command("spawn.solo", "spawn.solo <player>", commands::solo_command)
             .register_command(
                 "spawn.leave",
                 "spawn.leave <player>",
                 commands::leave_command,
+            )
+            .register_command(
+                "assert.lingering",
+                "assert.lingering <body> <yes|no>",
+                linger::assert_lingering_command,
             )
             .register_command(
                 "assert.spawn_count",
@@ -90,6 +109,7 @@ impl Plugin for PlayerSpawnModulePlugin {
                     characters::handle_disconnected_characters,
                     characters::remove_left_characters,
                     characters::spawn_entered_characters,
+                    linger::count_down_lingering,
                     characters::autosave_places,
                 )
                     .chain()

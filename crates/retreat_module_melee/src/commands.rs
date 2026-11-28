@@ -6,9 +6,9 @@ use retreat_engine_api::{
     CommandArgs, CommandError, CommandOutcome, CommandResult, EffectTime, NetLocalClient,
 };
 use retreat_gameplay_api::{
-    AttackSlow, GridItemCatalog, Guard, HitKind, LookAngles, MILLI, StopSprint, Vitals,
-    WeaponProfile, actor, character_of, holds_shield, refused, scaled_damage, ticks_from_seconds,
-    view_direction, wielded_weapon,
+    AttackSlow, AttackStarted, GridItemCatalog, Guard, HitKind, LookAngles, MILLI, StopSprint,
+    Vitals, WeaponProfile, actor, character_of, holds_shield, refused, scaled_damage,
+    ticks_from_seconds, view_direction, wielded_weapon,
 };
 
 use crate::MeleeConfig;
@@ -104,6 +104,8 @@ pub(crate) fn swing_command(world: &mut World, args: &CommandArgs) -> CommandRes
         },
         StopSprint,
     ));
+    // Ends an arrival protection at once (entry portals, crawler phase 4).
+    world.write_message(AttackStarted { attacker: body });
     let name = world
         .get::<Name>(body)
         .map_or(String::new(), |name| name.to_string());

@@ -1,0 +1,27 @@
+[package]
+name = "retreat_module_crawler_hud"
+description = "Retreat module: the crawler HUD: health, stamina, mana and experience bars, the ability bar with cooldowns, announcements and the arrival protection."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "crawler_hud"
+display_name = "Crawler HUD"
+summary = "Shows this machine's character at the bottom center as bars (health, stamina, mana, experience) and its ability keys with their cooldowns, the newest announcement of its area at the top and, while it lasts, the arrival protection in the middle."
+plugin = "retreat_module_crawler_hud::CrawlerHudModulePlugin"
+commands = []
+requires = ["ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]

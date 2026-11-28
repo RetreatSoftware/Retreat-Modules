@@ -7,7 +7,7 @@
 //! pick the n-th known ability of this machine's character, aim where the screen's center shows and
 //! issue `abilities.cast <ability> <yaw> <pitch> <view_tick>` (sent and predicted). The command
 //! checks the caster is alive, knows the ability, its cooldown is over and it can pay the ability's
-//! mana and stamina; then it pays, starts the cooldown (in [`AbilityState`]) and does the effect:
+//! mana and stamina; then it pays, starts the cooldown (in the contract's `AbilityCooldowns`, so a HUD can show them) and does the effect:
 //! - `Strike`: a swing in front (the combat kit's lag-compensated arc), damage by melee power;
 //! - `Burst`: everything the caster may hurt within the radius, damage by spell power;
 //! - `Bolt`: a flying contract `Projectile` (source `Ability`), damage by spell power;
@@ -28,19 +28,18 @@ mod looks;
 use bevy::prelude::*;
 use retreat_combat_kit::fly_projectiles;
 use retreat_engine_api::{
-    AppCommandExt, AppHudExt, AppInputExt, AppNetExt, AppNetStateExt, HudAnchor, HudKind,
-    HudWidget, InputAction, InputKey, NetState, RemovePhysicsBody, RetiredEntity, VisualEffects,
+    AppCommandExt, AppHudExt, AppInputExt, AppNetExt, HudAnchor, HudKind, HudWidget, InputAction,
+    InputKey, RemovePhysicsBody, RetiredEntity, VisualEffects,
 };
 use retreat_gameplay_api::{
-    ActiveBuffs, GameplaySystems, PlayerId, PlayingCharacter, ProjectileSource,
+    AbilityCooldowns, ActiveBuffs, GameplaySystems, PlayerId, PlayingCharacter, ProjectileSource,
     add_gameplay_contract,
 };
-use serde::{Deserialize, Serialize};
 
 pub use looks::ABILITIES_WIDGET;
 
 /// How many ability keys there are (`ability_1`..).
-pub const ABILITY_SLOTS: usize = 4;
+pub const ABILITY_SLOTS: usize = retreat_gameplay_api::ABILITY_KEY_COUNT;
 
 /// Placeholder numbers (insert before adding the plugin to change).
 #[derive(Resource, Debug, Clone, PartialEq)]
@@ -60,45 +59,6 @@ impl Default for AbilitiesConfig {
     }
 }
 
-/// On every playing character (shared): the cooldowns running (ability id, ticks left; sorted by
-/// id) and the casts so far.
-#[derive(Component, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AbilityState {
-    pub cooldowns: Vec<(String, u32)>,
-    pub casts: u32,
-}
-
-impl NetState for AbilityState {
-    const ID: &'static str = "abilities.state";
-}
-
-impl AbilityState {
-    /// Ticks until `ability` may be cast again (0: ready).
-    pub fn cooldown(&self, ability: &str) -> u32 {
-        self.cooldowns
-            .iter()
-            .find(|(id, _)| id == ability)
-            .map_or(0, |(_, ticks)| *ticks)
-    }
-
-    /// Starts `ability`'s cooldown.
-    pub fn start(&mut self, ability: &str, ticks: u32) {
-        self.cooldowns.retain(|(id, _)| id != ability);
-        if ticks > 0 {
-            self.cooldowns.push((ability.to_string(), ticks));
-            self.cooldowns.sort();
-        }
-    }
-
-    /// One tick of every cooldown; finished ones leave the list.
-    pub fn advance(&mut self) {
-        for (_, ticks) in &mut self.cooldowns {
-            *ticks = ticks.saturating_sub(1);
-        }
-        self.cooldowns.retain(|(_, ticks)| *ticks > 0);
-    }
-}
-
 /// Adds abilities. Insert an [`AbilitiesConfig`] and the game's `AbilityCatalog` first.
 pub struct AbilitiesModulePlugin;
 
@@ -107,7 +67,6 @@ impl Plugin for AbilitiesModulePlugin {
         add_gameplay_contract(app);
         app.init_resource::<AbilitiesConfig>()
             .init_resource::<VisualEffects>()
-            .register_net_state::<AbilityState>()
             .register_command(
                 "abilities.cast",
                 "abilities.cast <ability> <yaw> <pitch> [view_tick]",
@@ -164,20 +123,20 @@ impl Plugin for AbilitiesModulePlugin {
 type NewBodies = (
     With<PlayingCharacter>,
     With<PlayerId>,
-    Without<AbilityState>,
+    Without<AbilityCooldowns>,
     Without<RetiredEntity>,
     Without<RemovePhysicsBody>,
 );
 
 fn attach_state(bodies: Query<Entity, NewBodies>, mut commands: Commands) {
     for body in &bodies {
-        commands.entity(body).insert(AbilityState::default());
+        commands.entity(body).insert(AbilityCooldowns::default());
     }
 }
 
 /// Cooldowns and buffs count down every tick.
 fn advance_timers(
-    mut bodies: Query<(&mut AbilityState, Option<&mut ActiveBuffs>), Without<RetiredEntity>>,
+    mut bodies: Query<(&mut AbilityCooldowns, Option<&mut ActiveBuffs>), Without<RetiredEntity>>,
 ) {
     for (mut state, buffs) in &mut bodies {
         if !state.cooldowns.is_empty() {

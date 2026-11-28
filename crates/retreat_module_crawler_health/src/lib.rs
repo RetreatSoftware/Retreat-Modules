@@ -19,7 +19,11 @@
 //!   takes nothing. `HitApplied` reports each judged hit.
 //! - The last hit point writes `CombatantDied` (once) and makes a dead player `Intangible`. There is
 //!   **no respawn timer**: what happens to the dead is other modules' (monsters remove theirs; the
-//!   crawler's death return comes in phase 4). Until then a test button heals and revives.
+//!   crawler's `death_return` sends a player home and writes the contract's `ReviveRequested`, on
+//!   which this module gives full health back and removes `Intangible`, in
+//!   `GameplaySystems::Respawned`). A test button heals and revives too.
+//! - **Arrival protection** (crawler phase 4): no hit lands on a body with the contract's
+//!   `Protection` (given and ended by the entry portals).
 //! - **Recovery** (decided with the user 2026-11-28): a player gets back only
 //!   [`CrawlerHealthConfig::recovery_percent`] of what it lost, very slowly
 //!   ([`CrawlerHealthConfig::recovery_per_second`]), then it stops ([`HealthRecovery`], shared so
@@ -135,6 +139,10 @@ impl Plugin for CrawlerHealthModulePlugin {
                 )
                     .chain()
                     .in_set(GameplaySystems::Damage),
+            )
+            .add_systems(
+                FixedUpdate,
+                rules::revive_requested.in_set(GameplaySystems::Respawned),
             )
             .add_systems(Update, (rules::show_readout, rules::show_test_panel));
         if config.test_commands {

@@ -648,6 +648,82 @@ pub fn apply_item_transaction(
     Ok(())
 }
 
+/// Moves every item of the open containers `sources` into a new record `target` (contract container
+/// format, items one per row from the top-left) in **one** batch: each source's record becomes empty
+/// and `target` is written only if it did not exist; then the items leave the world. Returns the
+/// items, in container order then uid. A source that is not open has nothing to give. Used by a
+/// death (crawler phase 4): carried and equipped items go into the corpse's record, so a crash
+/// leaves them either on the character or in the corpse, never both or neither. Authoritative
+/// machine; without records only the world changes.
+pub fn pack_into_record(
+    world: &mut World,
+    sources: &[ContainerId],
+    target: RecordKey,
+) -> Result<Vec<GridItem>, String> {
+    let target_id = ContainerId(format!("record/{}/{}", target.owner, target.part));
+    let mut packed: Vec<PlacedItem> = Vec::new();
+    let mut batch = RecordBatch::new();
+    let mut emptied: Vec<ContainerId> = Vec::new();
+    for id in sources {
+        let Some(entity) = container_entity(world, id) else {
+            continue;
+        };
+        let container = world
+            .get::<ItemContainer>(entity)
+            .cloned()
+            .ok_or_else(|| format!("{} has no container description", id.0))?;
+        let seen = world
+            .get::<ContainerRecordSeen>(entity)
+            .map(|seen| seen.0.clone())
+            .ok_or_else(|| format!("container {} was not opened from its record", id.0))?;
+        for placed in container_items(world, id) {
+            let row = packed.len() as u32;
+            packed.push(PlacedItem {
+                item: placed.item,
+                place: ItemPlace {
+                    container: target_id.clone(),
+                    x: 0,
+                    y: row,
+                    rotated: false,
+                },
+            });
+        }
+        batch = batch.expect_unchanged(container_key(&container), seen).put(
+            container_key(&container),
+            CONTAINER_RECORD_VERSION,
+            container_record(&[]),
+        );
+        emptied.push(id.clone());
+    }
+    batch = batch.expect_unchanged(target.clone(), None).put(
+        target.clone(),
+        CONTAINER_RECORD_VERSION,
+        container_record(&packed),
+    );
+    if let Some(mut store) = world.get_resource_mut::<RecordStore>() {
+        store.write(batch).map_err(|error| {
+            format!("the items could not be moved to {target}, nothing changed: {error}")
+        })?;
+    }
+    let empty = StoredRecord {
+        version: CONTAINER_RECORD_VERSION,
+        data: container_record(&[]),
+    };
+    for id in &emptied {
+        for placed in container_items(world, id) {
+            if let Some(item) = named_entity(world, &item_entity_name(placed.item.uid)) {
+                world.entity_mut(item).insert(RemoveNetEntity);
+            }
+        }
+        if let Some(entity) = container_entity(world, id) {
+            world
+                .entity_mut(entity)
+                .insert(ContainerRecordSeen(Some(empty.clone())));
+        }
+    }
+    Ok(packed.into_iter().map(|placed| placed.item).collect())
+}
+
 /// After a refused write: makes the open container saved at `key` match its record again and
 /// returns the player's message.
 fn changed_elsewhere(world: &mut World, key: &RecordKey) -> String {

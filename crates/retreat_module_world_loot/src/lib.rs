@@ -7,7 +7,8 @@
 //!   feet, not open for someone else. Its items (`LootPileContents`, server only) appear in the
 //!   character's container `loot/<character>` (kind `Loot`, a grid of [`WorldLootConfig::columns`]
 //!   with as many rows as they need), saved like every container (record part `world_loot` of the
-//!   character) in one atomic transaction; items get their unique ids then. The pile is marked
+//!   character, or the pile's own record when it has the contract's `LootPileRecord`: a corpse,
+//!   crawler phase 4) in one atomic transaction; items get their unique ids then. The pile is marked
 //!   open for the character (`LootPile::opened_by`) and `LootPileOpened` tells the pile's owner.
 //! - **Taking** is the usual drag into the bag (`bag.put`, one atomic move of both containers);
 //!   dropping onto the window (`loot.put`) puts an item back.

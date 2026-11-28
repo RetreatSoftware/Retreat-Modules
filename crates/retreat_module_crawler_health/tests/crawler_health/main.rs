@@ -217,3 +217,60 @@ fn a_player_recovers_only_a_share_of_what_it_lost_slowly() {
     }
     ok(&mut app, "assert.crawler_health ada 65");
 }
+
+#[test]
+fn no_hit_lands_on_a_protected_arrival() {
+    let mut app = app();
+    let ada = player(&mut app, "ada", 500.0);
+    let rat = monster(&mut app, "rat", 502.0);
+    tick(&mut app);
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Protection { ticks_left: 100 });
+    hit(&mut app, ada, Some(rat), 30, Vec3::new(502.0, 1.0, 0.0));
+    tick(&mut app);
+    assert_eq!(health(&app, ada), 100, "protected");
+    app.world_mut().entity_mut(ada).remove::<Protection>();
+    hit(&mut app, ada, Some(rat), 30, Vec3::new(502.0, 1.0, 0.0));
+    tick(&mut app);
+    assert_eq!(health(&app, ada), 70);
+}
+
+#[test]
+fn a_revive_request_brings_the_dead_back_with_full_health() {
+    let mut app = app();
+    let ada = player(&mut app, "ada", 500.0);
+    let rat = monster(&mut app, "rat", 502.0);
+    tick(&mut app);
+    hit(&mut app, ada, Some(rat), 500, Vec3::new(502.0, 1.0, 0.0));
+    tick(&mut app);
+    assert_eq!(health(&app, ada), 0);
+    assert!(app.world().get::<Intangible>(ada).is_some());
+    app.world_mut()
+        .write_message(ReviveRequested { target: ada });
+    tick(&mut app);
+    assert_eq!(health(&app, ada), 100);
+    assert!(app.world().get::<Intangible>(ada).is_none());
+}
+
+#[test]
+fn the_health_line_steps_aside_for_a_hud_that_draws_hit_points() {
+    let mut app = app();
+    player(&mut app, "ada", 0.0);
+    tick(&mut app);
+    app.update();
+    let shown = |app: &App| {
+        app.world()
+            .resource::<retreat_engine_api::UiHud>()
+            .widget(HEALTH_WIDGET)
+            .unwrap()
+            .visible
+    };
+    assert!(shown(&app));
+    app.world_mut()
+        .resource_mut::<ReadoutsCovered>()
+        .0
+        .push(ReadoutFact::Health);
+    app.update();
+    assert!(!shown(&app), "covered by the HUD");
+}

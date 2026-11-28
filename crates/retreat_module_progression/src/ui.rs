@@ -6,6 +6,7 @@ use retreat_engine_api::{NetLocalClient, UiButtonEntry, UiHud, UiPanels};
 use retreat_gameplay_api::{
     CharacterProgress, CharacterStats, ClassCatalog, SoloPlayer, local_player_id, playing_body,
 };
+use retreat_gameplay_api::{ReadoutFact, readout_covered};
 
 use crate::{CLASS_PANEL, ProgressionConfig, TEST_PANEL};
 
@@ -76,6 +77,9 @@ pub(crate) fn show_readouts(world: &mut World) {
         .as_ref()
         .and_then(|(_, stats)| *stats)
         .map(|stats| (stats.stats.describe(), Color::srgb(0.85, 0.85, 0.85)));
+    // A HUD module that draws level and experience itself covers that line (contract
+    // `ReadoutsCovered`); the stats line stays.
+    let progress_line = progress_line.filter(|_| !readout_covered(world, ReadoutFact::Progress));
     let mut hud = world.resource_mut::<UiHud>();
     set_readout(&mut hud, PROGRESS_WIDGET, progress_line);
     set_readout(&mut hud, STATS_WIDGET, stats_line);

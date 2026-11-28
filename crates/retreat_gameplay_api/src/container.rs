@@ -34,6 +34,23 @@ pub enum ContainerKind {
 }
 
 impl ContainerKind {
+    /// Whether a character carries what is in it: what a death leaves in the corpse (the bible:
+    /// everything carried and equipped). The bag and the equipment.
+    pub fn is_carried(self) -> bool {
+        match self {
+            ContainerKind::Bag | ContainerKind::Equipment => true,
+            ContainerKind::Chest | ContainerKind::Loot => false,
+        }
+    }
+
+    /// Every kind, in a fixed order.
+    pub const ALL: [ContainerKind; 4] = [
+        ContainerKind::Bag,
+        ContainerKind::Equipment,
+        ContainerKind::Chest,
+        ContainerKind::Loot,
+    ];
+
     /// The word used in ids and entity names.
     pub fn word(self) -> &'static str {
         match self {

@@ -6,8 +6,9 @@ use retreat_engine_api::{
     HideVisuals, NetLocalClient, RemoteInterpolation, RenderSmoothing, SphereVisual, UiHud,
 };
 use retreat_gameplay_api::{AbilityCatalog, KnownAbilities, Projectile, ProjectileSource};
+use retreat_gameplay_api::{ReadoutFact, readout_covered};
 
-use crate::AbilityState;
+use retreat_gameplay_api::AbilityCooldowns;
 
 /// The HUD widget of this machine's ability bar.
 pub const ABILITIES_WIDGET: &str = "hud_5_abilities";
@@ -52,7 +53,10 @@ pub(crate) fn show_readout(world: &mut World) {
             .get::<KnownAbilities>(body)
             .cloned()
             .unwrap_or_default();
-        let state = world.get::<AbilityState>(body).cloned().unwrap_or_default();
+        let state = world
+            .get::<AbilityCooldowns>(body)
+            .cloned()
+            .unwrap_or_default();
         let catalog = world.resource::<AbilityCatalog>();
         let tick = world.resource::<Time<Fixed>>().timestep().as_secs_f32();
         let text = if known.0.is_empty() {
@@ -81,5 +85,8 @@ pub(crate) fn show_readout(world: &mut World) {
         };
         (text, Color::srgb(0.75, 0.65, 1.0))
     });
+    // A HUD module that draws the ability keys itself covers this line (contract
+    // `ReadoutsCovered`).
+    let line = line.filter(|_| !readout_covered(world, ReadoutFact::Abilities));
     set_readout(&mut world.resource_mut::<UiHud>(), ABILITIES_WIDGET, line);
 }

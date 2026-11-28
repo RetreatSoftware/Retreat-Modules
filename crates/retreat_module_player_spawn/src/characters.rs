@@ -1,8 +1,8 @@
 //! Saved characters (crawler plan, phase 1; used when `PlayerSpawnConfig::spawn_on_join` is off):
 //! a body appears when its player starts playing a character (`CharacterEntered`), at the place
 //! the character was saved, and its place is saved when it stops (`CharacterLeft`), when its
-//! player disconnects (`NetClientLeft`, the body leaves at once: decided with the user for the
-//! safe city) and every `autosave_seconds`. A takeover (`NetClientRejoined` in the same tick as the
+//! player disconnects (`NetClientLeft`, the body leaves at once in the safe city, decided with the
+//! user; elsewhere it lingers, `linger.rs`) and every `autosave_seconds`. A takeover (`NetClientRejoined` in the same tick as the
 //! leave) hands the body to the new connection instead.
 //!
 //! The place is this module's record part `player_spawn` of `character/<id>`: `{feet: [x, y, z],
@@ -12,7 +12,8 @@ use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
 use retreat_engine_api::serde_json::{Value, json};
 use retreat_engine_api::{
-    NetClientLeft, NetClientRejoined, RecordKey, RecordStore, RemovePhysicsBody, RetiredEntity,
+    NetClientLeft, NetClientRejoined, PhysicsTeleport, RecordKey, RecordStore, RemovePhysicsBody,
+    RetiredEntity,
 };
 use retreat_gameplay_api::{
     CharacterEntered, CharacterLeft, CharacterSize, LookAngles, MapAreas, PlayerId,
@@ -81,20 +82,38 @@ fn saved_place(store: &RecordStore, character: &PlayingCharacter) -> Option<Spaw
     Some(SpawnPoint { feet, yaw })
 }
 
-/// Saves where the body `entity` is, as its character's place (only where there are records).
-fn save_place(world: &mut World, entity: Entity) {
+/// Saves where the body `entity` is, as its character's place (only where there are records). A
+/// pending teleport counts as where it is.
+pub(crate) fn save_place(world: &mut World, entity: Entity) {
     let size = *world.resource::<CharacterSize>();
+    let center = match (
+        world.get::<PhysicsTeleport>(entity),
+        world.get::<Transform>(entity),
+    ) {
+        (Some(teleport), _) => teleport.0,
+        (None, Some(transform)) => transform.translation,
+        (None, None) => return,
+    };
+    let yaw = world.get::<LookAngles>(entity).map_or(0.0, |look| look.yaw);
+    save_place_at(
+        world,
+        entity,
+        SpawnPoint {
+            feet: size.feet(center),
+            yaw,
+        },
+    );
+}
+
+/// Saves `place` as the place of the character of body `entity` (only where there are records).
+pub(crate) fn save_place_at(world: &mut World, entity: Entity, place: SpawnPoint) {
     let Some(character) = world.get::<PlayingCharacter>(entity).cloned() else {
         return;
     };
-    let Some(transform) = world.get::<Transform>(entity) else {
-        return;
-    };
-    let feet = size.feet(transform.translation);
-    let yaw = world.get::<LookAngles>(entity).map_or(0.0, |look| look.yaw);
     let Some(mut store) = world.get_resource_mut::<RecordStore>() else {
         return;
     };
+    let (feet, yaw) = (place.feet, place.yaw);
     let data = json!({"feet": [feet.x, feet.y, feet.z], "yaw": yaw});
     if let Err(error) = store.put(place_key(&character), PLACE_RECORD_VERSION, data) {
         error!(
@@ -137,6 +156,11 @@ pub(crate) fn spawn_entered_characters(
         .cloned()
         .collect();
     for message in entered {
+        // Logging in during the linger takes the body back (crawler phase 4).
+        if let Some(body) = crate::linger::lingering_body(world, &message.character.id) {
+            crate::linger::take_back(world, body, message.player);
+            continue;
+        }
         let saved = world
             .get_resource::<RecordStore>()
             .and_then(|store| saved_place(store, &message.character));
@@ -189,8 +213,7 @@ pub(crate) fn remove_left_characters(
             .get::<PlayingCharacter>(body)
             .is_some_and(|playing| playing.id == message.character);
         if is_that_character {
-            save_place(world, body);
-            world.entity_mut(body).insert(RemovePhysicsBody);
+            crate::linger::leave_or_linger(world, body);
         }
     }
 }
@@ -225,10 +248,7 @@ pub(crate) fn handle_disconnected_characters(
                 // The same character, played from the new connection, where it stands.
                 world.entity_mut(body).insert(PlayerId(rejoin.client_id));
             }
-            None => {
-                save_place(world, body);
-                world.entity_mut(body).insert(RemovePhysicsBody);
-            }
+            None => crate::linger::leave_or_linger(world, body),
         }
     }
 }

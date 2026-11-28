@@ -12,7 +12,9 @@
 //! within reach: the items appear in that player's container `loot/<character>` (kind
 //! [`crate::ContainerKind::Loot`]), from which they are dragged into the bag like any move (atomic,
 //! saved), and the contents follow the container while it is open. One player has a pile open at
-//! a time. [`LootPileOpened`] tells the pile's owner (a chest gives XP on it).
+//! a time. [`LootPileOpened`] tells the pile's owner (a chest gives XP on it). A pile with a
+//! [`LootPileRecord`] (a corpse, phase 4) keeps its items in that record instead: the window saves
+//! there, so nothing is lost or doubled by a crash.
 
 use bevy::prelude::*;
 use retreat_engine_api::{NetPose, NetState};
@@ -163,12 +165,21 @@ impl NetState for LootPile {
 pub enum LootLook {
     Chest,
     Drop,
+    /// A dead character's body (crawler phase 4).
+    Corpse,
 }
 
 /// The items of a pile, on the authoritative machine only (see the module docs). Items that were
 /// never stored have uid 0; they get one when they first enter a container.
 #[derive(Component, Debug, Clone, Default, PartialEq)]
 pub struct LootPileContents(pub Vec<GridItem>);
+
+/// On a pile whose items are kept in a record (a corpse), on the authoritative machine only: the
+/// record (contract container format). A window on it saves to that record, so taking an item is
+/// one atomic write of the record and the looter's bag; the module that made the pile writes the
+/// record first and removes it with the pile.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct LootPileRecord(pub retreat_engine_api::RecordKey);
 
 /// A player opened a pile (written by `world_loot` where the game is decided).
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
