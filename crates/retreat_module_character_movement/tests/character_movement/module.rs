@@ -131,6 +131,8 @@ fn bad_input_is_refused() {
         ("movement.input 0 0 0 0 2 0 0", "0 or 1"),
         ("movement.input 0 0 0", "usage: movement.input"),
         ("assert.movement_near 0 9 9 9 0.1", "stands at"),
+        ("assert.movement_near me 9 9 9 0.1", "player 0 stands at"),
+        ("assert.movement_near you 9 9 9 0.1", "a number or `me`"),
         ("assert.movement_grounded 7 true", "no character"),
     ] {
         let error = run(&mut app, line).expect_err(line).to_string();

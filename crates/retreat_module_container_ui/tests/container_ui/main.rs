@@ -129,8 +129,11 @@ fn a_window_shows_items_with_icons_counts_and_tooltips() {
         &ContainerUiConfig::default(),
         &bag,
         &items,
-        3,
-        Some(40),
+        &ViewFacts {
+            level: 3,
+            balance: Some(40),
+            ..Default::default()
+        },
     );
     assert_eq!(view.drop_command, "bag.put");
     assert_eq!(view.footer, "Gold carried: 120   Safe balance: 40");
@@ -160,8 +163,11 @@ fn a_window_shows_items_with_icons_counts_and_tooltips() {
             &ContainerUiConfig::default(),
             &bag,
             &items,
-            5,
-            None
+            &ViewFacts {
+                level: 5,
+                balance: None,
+                ..Default::default()
+            },
         )
         .item("7")
         .unwrap()
@@ -172,6 +178,64 @@ fn a_window_shows_items_with_icons_counts_and_tooltips() {
     let gold = view.item("8").unwrap();
     assert_eq!(gold.label, "120");
     assert!(gold.tooltip.iter().any(|line| line.text == "120 of 500"));
+}
+
+#[test]
+fn a_shop_copy_shows_its_price_and_the_owner_footer_replaces_the_default() {
+    let vendor = container(
+        ContainerKind::Vendor,
+        "ada-1",
+        ContainerLayout::Grid {
+            columns: 6,
+            rows: 4,
+            visible_rows: 0,
+        },
+    );
+    let items = vec![placed(DISPLAY_UID_BASE, "greatsword", 1, 1, &vendor)];
+    let view = container_view(
+        &catalog(),
+        &ContainerUiConfig::default(),
+        &vendor,
+        &items,
+        &ViewFacts {
+            level: 5,
+            balance: None,
+            footer: Some("Paying with carried gold".to_string()),
+            prices: vec![(
+                ItemUid(DISPLAY_UID_BASE),
+                ShopPrice {
+                    gold: 90,
+                    note: "sold by Bob".to_string(),
+                },
+            )],
+        },
+    );
+    assert_eq!(view.footer, "Paying with carried gold");
+    let lines: Vec<&str> = view
+        .item(&DISPLAY_UID_BASE.to_string())
+        .unwrap()
+        .tooltip
+        .iter()
+        .map(|line| line.text.as_str())
+        .collect();
+    assert!(lines.contains(&"Price: 90 gold"), "{lines:?}");
+    assert!(lines.contains(&"sold by Bob"), "{lines:?}");
+}
+
+#[test]
+fn shops_and_trades_open_the_windows_and_an_idle_trade_offer_hides() {
+    assert!(opens_windows(ContainerKind::Vendor));
+    assert!(opens_windows(ContainerKind::Market));
+    assert!(opens_windows(ContainerKind::TradeView));
+    assert!(!opens_windows(ContainerKind::TradeOffer));
+    assert!(!opens_windows(ContainerKind::Bag));
+    assert!(!window_wanted(ContainerKind::TradeOffer, 0, false));
+    assert!(window_wanted(ContainerKind::TradeOffer, 0, true));
+    assert!(
+        window_wanted(ContainerKind::TradeOffer, 2, false),
+        "a leftover offer shows"
+    );
+    assert!(window_wanted(ContainerKind::Bag, 0, false));
 }
 
 #[test]
@@ -186,8 +250,11 @@ fn the_equipment_window_has_one_slot_per_equipment_slot() {
         &ContainerUiConfig::default(),
         &equipment,
         &[],
-        2,
-        None,
+        &ViewFacts {
+            level: 2,
+            balance: None,
+            ..Default::default()
+        },
     );
     let UiGridShape::Slots(slots) = &view.shape else {
         panic!("equipment uses slots");

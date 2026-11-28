@@ -118,7 +118,17 @@ pub(crate) fn assert_speed_command(world: &mut World, args: &CommandArgs) -> Com
 
 pub(crate) fn assert_near_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(5)?;
-    let player = PlayerId(args.parse(0, "player")?);
+    // `me`: this machine's player (a network client does not know its player id).
+    let word: String = args.parse(0, "player")?;
+    let player = if word == "me" {
+        local_player_id(
+            *world.resource::<NetLocalClient>(),
+            *world.resource::<SoloPlayer>(),
+        )
+        .ok_or_else(|| args.failure("this machine has no player"))?
+    } else {
+        PlayerId(args.parse(0, "player (a number or `me`)")?)
+    };
     let expected = Vec3::new(
         finite(args, 1, "feet x")?,
         finite(args, 2, "feet y")?,

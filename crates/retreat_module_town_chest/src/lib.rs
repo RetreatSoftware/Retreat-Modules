@@ -42,7 +42,7 @@ use retreat_gameplay_api::{
 };
 
 /// This module's record part (and id).
-pub const CHEST_RECORD_PART: &str = "town_chest";
+pub const CHEST_RECORD_PART: &str = retreat_gameplay_api::TOWN_CHEST_RECORD_PART;
 /// The `ServiceSpots` kind of a chest spot.
 pub const CHEST_SPOT_KIND: &str = "town_chest";
 

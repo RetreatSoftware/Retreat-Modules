@@ -1,0 +1,30 @@
+[package]
+name = "retreat_module_chat"
+description = "Retreat module: text chat on the world, local, party and whisper channels, with a rate limit."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+serde.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "chat"
+display_name = "Chat"
+summary = "Text chat for players: world, local (nearby), party and whisper channels that work everywhere, with a rate limit; each player receives only the lines meant for them."
+plugin = "retreat_module_chat::ChatModulePlugin"
+commands = ["chat.say", "chat.world", "chat.local", "chat.party", "chat.whisper", "assert.chat_line", "assert.chat_no_line"]
+actions = ["chat_focus"]
+requires = ["networking", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

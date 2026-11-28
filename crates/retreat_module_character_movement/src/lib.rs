@@ -93,7 +93,7 @@ impl Plugin for CharacterMovementModulePlugin {
             )
             .register_command(
                 "assert.movement_near",
-                "assert.movement_near <player> <feet x> <feet y> <feet z> <tolerance>",
+                "assert.movement_near <player|me> <feet x> <feet y> <feet z> <tolerance>",
                 commands::assert_near_command,
             )
             .register_command(

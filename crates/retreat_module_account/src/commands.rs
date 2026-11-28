@@ -130,6 +130,33 @@ pub(crate) fn login_command(world: &mut World, args: &CommandArgs) -> CommandRes
     Ok(CommandOutcome::Continue)
 }
 
+/// `account.sign_out`: back to the login screen from the character list, so another account can
+/// log in. Without a network only: a network client's login is the identity of its connection
+/// (reload the game to log in as someone else).
+pub(crate) fn sign_out_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(0)?;
+    if world.resource::<NetInputQueue>().accepting {
+        let problem = "reload the game to log in as someone else".to_string();
+        world.resource_mut::<AccountPicker>().local_notice = problem.clone();
+        return Err(args.failure(problem));
+    }
+    let Some(entity) = session_of(world, SOLO_PLAYER) else {
+        return Err(args.failure("nobody is logged in"));
+    };
+    if session(world, entity).playing.is_some() {
+        return Err(args.failure("log out of the character first"));
+    }
+    world
+        .entity_mut(entity)
+        .insert(retreat_engine_api::RemoveNetEntity);
+    world.insert_resource(SoloPlayer(None));
+    let mut picker = world.resource_mut::<AccountPicker>();
+    picker.picked = 0;
+    picker.delete_armed = None;
+    picker.local_notice.clear();
+    Ok(CommandOutcome::Continue)
+}
+
 /// `account.create <character name>`.
 pub(crate) fn create_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(1)?;

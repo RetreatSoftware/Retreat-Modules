@@ -219,6 +219,32 @@ fn a_player_recovers_only_a_share_of_what_it_lost_slowly() {
 }
 
 #[test]
+fn party_members_never_hurt_each_other_even_where_pvp_is_on() {
+    let mut app = app();
+    let ada = player(&mut app, "ada", 500.0);
+    let bob = player(&mut app, "bob", 501.0);
+    let cid = player(&mut app, "cid", 502.0);
+    tick(&mut app);
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(PartyMember { party: 7 });
+    app.world_mut()
+        .entity_mut(bob)
+        .insert(PartyMember { party: 7 });
+    app.world_mut()
+        .entity_mut(cid)
+        .insert(PartyMember { party: 8 });
+    hit(&mut app, bob, Some(ada), 10, Vec3::ZERO);
+    assert_eq!(health(&app, bob), 100, "one party");
+    hit(&mut app, cid, Some(ada), 10, Vec3::ZERO);
+    assert_eq!(
+        health(&app, cid),
+        90,
+        "another party is fair game in the dungeon"
+    );
+}
+
+#[test]
 fn no_hit_lands_on_a_protected_arrival() {
     let mut app = app();
     let ada = player(&mut app, "ada", 500.0);

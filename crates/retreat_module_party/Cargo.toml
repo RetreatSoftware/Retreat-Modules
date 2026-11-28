@@ -1,0 +1,30 @@
+[package]
+name = "retreat_module_party"
+description = "Retreat module: parties of players (invite, accept, leave, kick); members cannot hurt each other and see each other on the minimap."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+serde.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "party"
+display_name = "Party"
+summary = "Players form parties by invitation (the leader invites and kicks); members cannot hurt each other and see each other on the minimap."
+plugin = "retreat_module_party::PartyModulePlugin"
+commands = ["party.invite", "party.accept", "party.decline", "party.leave", "party.kick", "party.toggle", "assert.party_members", "assert.party_invited", "assert.party_notice"]
+actions = ["party_toggle"]
+requires = ["networking", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

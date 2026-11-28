@@ -34,14 +34,20 @@ impl NetState for CombatFaction {
 
 /// Whether an attacker of `attacker` (`None`: the world) may hurt a target of `target` standing in
 /// an area with `rules` (`None`: no areas, as in a map without them). Nobody is hurt in a safe area;
-/// players hurt players only where the area allows PvP; monsters never hurt monsters. Later phases
-/// add parties and arrival protection here.
+/// players hurt players only where the area allows PvP; monsters never hurt monsters; members of one
+/// party (`same_party`, crawler phase 5) never hurt each other. Arrival protection is checked
+/// beside it (`Protection`).
 pub fn can_harm(
     attacker: Option<CombatFaction>,
     target: CombatFaction,
     rules: Option<&AreaRules>,
+    same_party: bool,
 ) -> bool {
     if rules.is_some_and(|rules| rules.safe) {
+        return false;
+    }
+    // Party members never hurt each other (decided with the user, crawler phase 5).
+    if same_party {
         return false;
     }
     match (attacker, target) {
@@ -247,14 +253,16 @@ mod tests {
         let dungeon = rules(false, true);
         let calm = rules(false, false);
         let city = rules(true, false);
-        assert!(can_harm(Some(Player), Monster, Some(&dungeon)));
-        assert!(can_harm(Some(Monster), Player, Some(&calm)));
-        assert!(can_harm(Some(Player), Player, Some(&dungeon)));
-        assert!(!can_harm(Some(Player), Player, Some(&calm)));
-        assert!(!can_harm(Some(Monster), Monster, Some(&dungeon)));
-        assert!(!can_harm(Some(Player), Monster, Some(&city)));
-        assert!(!can_harm(None, Player, Some(&city)));
-        assert!(can_harm(Some(Player), Player, None));
+        assert!(can_harm(Some(Player), Monster, Some(&dungeon), false));
+        assert!(can_harm(Some(Monster), Player, Some(&calm), false));
+        assert!(can_harm(Some(Player), Player, Some(&dungeon), false));
+        assert!(!can_harm(Some(Player), Player, Some(&calm), false));
+        assert!(!can_harm(Some(Monster), Monster, Some(&dungeon), false));
+        assert!(!can_harm(Some(Player), Monster, Some(&city), false));
+        assert!(!can_harm(None, Player, Some(&city), false));
+        assert!(can_harm(Some(Player), Player, None, false));
+        assert!(!can_harm(Some(Player), Player, Some(&dungeon), true));
+        assert!(can_harm(Some(Player), Monster, Some(&dungeon), false));
     }
 
     #[test]

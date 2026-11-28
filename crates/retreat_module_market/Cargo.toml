@@ -1,0 +1,28 @@
+[package]
+name = "retreat_module_market"
+description = "Retreat module: a player market in the city whose listings work while the seller is offline; proceeds go into the seller's safe balance."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "market"
+display_name = "Market"
+summary = "A player market at a market spot in the city: list an item for a price, buy what others listed (also while they are offline) with carried gold or the safe balance, take your own listings back; a fee comes off the proceeds, which go into the seller's safe balance in the same atomic write."
+plugin = "retreat_module_market::MarketModulePlugin"
+commands = ["market.open", "market.close", "market.price", "market.offer", "market.list", "assert.market_listings", "assert.market_listed"]
+requires = ["networking", "storage", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

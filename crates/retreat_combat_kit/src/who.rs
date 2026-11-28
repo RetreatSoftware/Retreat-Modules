@@ -43,7 +43,7 @@ pub fn area_rules_at(world: &World, position: Vec3) -> Option<AreaRules> {
 
 /// Whether `attacker` may hurt `target` now: the target is a living combatant (it has a
 /// `CombatFaction`), is not the attacker, and the contract's `can_harm` allows it in the target's
-/// area.
+/// area (party members never hurt each other).
 pub fn may_harm(world: &World, attacker: Option<Entity>, target: Entity) -> bool {
     if attacker == Some(target) || !is_alive(world, target) {
         return false;
@@ -62,10 +62,18 @@ pub fn may_harm(world: &World, attacker: Option<Entity>, target: Entity) -> bool
     let position = world
         .get::<Transform>(target)
         .map_or(Vec3::ZERO, |transform| transform.translation);
+    let parties = |entity: Option<Entity>| {
+        entity.and_then(|entity| {
+            world
+                .get::<retreat_gameplay_api::PartyMember>(entity)
+                .copied()
+        })
+    };
     retreat_gameplay_api::can_harm(
         attacker_faction,
         target_faction,
         area_rules_at(world, position).as_ref(),
+        retreat_gameplay_api::same_party(parties(attacker), parties(Some(target))),
     )
 }
 

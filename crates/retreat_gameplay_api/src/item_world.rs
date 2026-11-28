@@ -533,6 +533,8 @@ pub struct ExtraRecords {
     /// still absent). For records another server may write too: an account's balance, which every
     /// world shares.
     pub expect_unchanged: Vec<(RecordKey, Option<StoredRecord>)>,
+    /// Records removed in the same batch (a market listing that was bought).
+    pub delete: Vec<RecordKey>,
 }
 
 /// Applies `transaction` for `player`: saves every touched container (and the extra records) in one
@@ -571,6 +573,13 @@ pub fn apply_item_transaction(
     for id in &touched {
         let container =
             container_of(world, id).ok_or_else(|| format!("container {} is not open", id.0))?;
+        if !container.kind.is_saved() {
+            // Display copies (a shop's stock, the trade partner's offer) are never written.
+            return Err(format!(
+                "the {} only shows copies; nothing moved",
+                container.title.to_lowercase()
+            ));
+        }
         let entity = container_entity(world, id).expect("container_of found it");
         let seen = world
             .get::<ContainerRecordSeen>(entity)
@@ -601,6 +610,9 @@ pub fn apply_item_transaction(
     }
     for (key, version, data) in transaction.records.put {
         batch = batch.put(key, version, data);
+    }
+    for key in transaction.records.delete {
+        batch = batch.delete(key);
     }
     if let Some(mut store) = world.get_resource_mut::<RecordStore>()
         && !batch.is_empty()
@@ -767,6 +779,26 @@ pub fn move_item(
     if from.character != playing.id || target.character != playing.id {
         return Err("that is not your container".to_string());
     }
+    if from.kind.is_shop() && from.id != target.id {
+        // Buying (crawler phase 5): the shop's module decides it this tick (price, payment).
+        world.write_message(crate::ShopTakeRequested {
+            player,
+            copy: uid,
+            from: from.id.clone(),
+            to: to.clone(),
+            x,
+            y,
+            rotated,
+        });
+        return Ok(());
+    }
+    if !from.kind.is_saved() || !target.kind.is_saved() {
+        let shown = if from.kind.is_saved() { &target } else { &from };
+        return Err(format!(
+            "the {} only shows copies; nothing moved",
+            shown.title.to_lowercase()
+        ));
+    }
     let to_items = container_items(world, to);
     let catalog = world.resource::<GridItemCatalog>().clone();
     let context = MoveContext {
@@ -875,6 +907,17 @@ pub fn playing_characters(world: &mut World) -> Vec<(PlayerId, PlayingCharacter)
         .collect();
     found.sort_by(|a, b| a.1.id.cmp(&b.1.id));
     found
+}
+
+/// The playing character named `name` (names are unique per world, compared ignoring case) and its
+/// player (crawler phase 5: party invitations, whispers, trade requests name the other player).
+pub fn playing_character_named(
+    world: &mut World,
+    name: &str,
+) -> Option<(PlayerId, PlayingCharacter)> {
+    playing_characters(world)
+        .into_iter()
+        .find(|(_, playing)| playing.name.eq_ignore_ascii_case(name))
 }
 
 /// Opens a container: spawns it and its saved items for `player`. A record that cannot be read

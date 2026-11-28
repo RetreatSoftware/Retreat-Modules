@@ -5,8 +5,8 @@
 use bevy::prelude::*;
 use retreat_engine_api::{
     AppHudExt, AppUiExt, CommandArgs, CommandError, CommandOutcome, CommandResult, HudAnchor,
-    HudKind, HudWidget, NetLocalClient, PanelAnchor, PanelDirection, UiButtonEntry, UiHud, UiPanel,
-    UiPanels, UiTextField,
+    HudKind, HudWidget, NetInputQueue, NetLocalClient, PanelAnchor, PanelDirection, UiButtonEntry,
+    UiHud, UiPanel, UiPanels, UiTextField,
 };
 use retreat_gameplay_api::{CharacterId, SoloPlayer, local_player_id};
 
@@ -68,6 +68,11 @@ const CHARACTER_ENTRIES: &[UiButtonEntry] = &[
         id: "delete",
         label: "Delete",
         command_line: "account.delete_picked",
+    },
+    UiButtonEntry {
+        id: "sign_out",
+        label: "Sign out",
+        command_line: "account.sign_out",
     },
 ];
 const PLAYING_ENTRIES: &[UiButtonEntry] = &[UiButtonEntry {
@@ -306,6 +311,9 @@ pub(crate) fn show_screen(world: &mut World) {
         "create",
         count < config.max_characters,
     );
+    // Signing out works without a network only (a client's login is its connection's identity).
+    let solo = !world.resource::<NetInputQueue>().accepting;
+    show_entry(world, CHARACTERS_PANEL, "sign_out", solo);
 }
 
 /// The local session and the picked character, or an error for the player.

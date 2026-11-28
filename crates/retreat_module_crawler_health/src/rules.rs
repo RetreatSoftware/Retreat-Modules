@@ -6,8 +6,9 @@ use retreat_engine_api::{
 };
 use retreat_gameplay_api::{
     CharacterStats, CombatFaction, CombatantDied, Guard, Health, HitApplied, HitRequested,
-    LookAngles, MILLI, MapAreas, PlayerId, PlayingCharacter, Protection, ReviveRequested,
-    SoloPlayer, Vitals, can_harm, guard_blocks, local_player_id, playing_body,
+    LookAngles, MILLI, MapAreas, PartyMember, PlayerId, PlayingCharacter, Protection,
+    ReviveRequested, SoloPlayer, Vitals, can_harm, guard_blocks, local_player_id, playing_body,
+    same_party,
 };
 use retreat_gameplay_api::{ReadoutFact, readout_covered};
 
@@ -82,6 +83,7 @@ pub(crate) fn apply_hits(
     mut requests: MessageReader<HitRequested>,
     mut targets: Targets,
     factions: Query<&CombatFaction, Without<RetiredEntity>>,
+    parties: Query<&PartyMember, Without<RetiredEntity>>,
     areas: Res<MapAreas>,
     config: Res<CrawlerHealthConfig>,
     mut out: HitOutputs,
@@ -100,7 +102,10 @@ pub(crate) fn apply_hits(
             continue;
         }
         let rules = areas.at(transform.translation).map(|area| area.rules);
-        if !can_harm(attacker_faction, *faction, rules.as_ref()) {
+        // Party members never hurt each other (crawler phase 5).
+        let party = |entity: Entity| parties.get(entity).ok().copied();
+        let together = same_party(request.attacker.and_then(party), party(request.target));
+        if !can_harm(attacker_faction, *faction, rules.as_ref(), together) {
             continue;
         }
         let yaw = look.map_or(0.0, |look| look.yaw);

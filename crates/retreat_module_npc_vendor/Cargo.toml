@@ -1,0 +1,28 @@
+[package]
+name = "retreat_module_npc_vendor"
+description = "Retreat module: NPC vendors in the city that sell their stock and buy players' items, priced from item value."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "npc_vendor"
+display_name = "NPC vendor"
+summary = "A vendor in the city sells its stock and buys players' items at prices from item value; buyers pay with carried gold first and the safe balance for the rest, and gold from selling goes into the safe balance, each in one atomic write."
+plugin = "retreat_module_npc_vendor::NpcVendorModulePlugin"
+commands = ["vendor.open", "vendor.close", "vendor.sell", "assert.vendor_open", "assert.vendor_closed", "assert.vendor_price"]
+requires = ["networking", "storage", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

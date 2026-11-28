@@ -182,6 +182,41 @@ fn solo_login_create_play_log_out_and_delete() {
 }
 
 #[test]
+fn signing_out_returns_to_the_login_so_another_account_logs_in() {
+    let mut app = app();
+    ok(&mut app, "account.login Alice");
+    ok(&mut app, "account.create Bob");
+    ok(&mut app, "account.play_picked");
+    let error = failure(&mut app, "account.sign_out");
+    assert!(error.contains("log out of the character first"), "{error}");
+    ok(&mut app, "account.logout");
+    ok(&mut app, "account.sign_out");
+    tick(&mut app);
+    assert_eq!(app.world().resource::<SoloPlayer>().0, None);
+    // The removed session no longer counts (the engine despawns it later).
+    let removed: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<RemoveNetEntity>>()
+        .iter(app.world())
+        .collect();
+    for entity in removed {
+        app.world_mut().despawn(entity);
+    }
+    ok(&mut app, "assert.account_screen login");
+    ok(&mut app, "account.login Carol");
+    ok(&mut app, "account.create Dan");
+    ok(&mut app, "assert.account_characters me Dan");
+}
+
+#[test]
+fn a_network_client_cannot_sign_out() {
+    let mut app = app();
+    app.world_mut().resource_mut::<NetInputQueue>().accepting = true;
+    let error = failure(&mut app, "account.sign_out");
+    assert!(error.contains("reload the game"), "{error}");
+}
+
+#[test]
 fn records_keep_the_account_and_names_are_unique_per_world_ignoring_case() {
     let mut app = app();
     ok(&mut app, "account.login alice");

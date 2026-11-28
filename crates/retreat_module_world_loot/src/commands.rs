@@ -8,10 +8,10 @@ use retreat_engine_api::{
 use retreat_gameplay_api::{
     CharacterSize, ContainerKind, ContainerLayout, GridItem, Health, ItemContainer, ItemPlace,
     ItemTransaction, LootPile, LootPileContents, LootPileOpened, LootPileRecord, PlacedItem,
-    PlayingCharacter, SoloPlayer, actor, allocate_item_uids, apply_item_transaction,
-    character_record_owner, container_entity, container_id, first_free_spot, local_player_id,
-    loot_pile_entity_name, playing_body, put_request, read_container, refused, remove_container,
-    route_request, show_item_notice, spawn_container,
+    PlayingCharacter, SoloPlayer, actor, allocate_item_uids, apply_item_transaction, arrange_items,
+    character_record_owner, container_entity, container_id, local_player_id, loot_pile_entity_name,
+    playing_body, put_request, read_container, refused, remove_container, route_request,
+    show_item_notice, spawn_container,
 };
 
 use crate::sync::{OpenLootPile, close_loot};
@@ -41,36 +41,7 @@ pub(crate) fn pile_in_reach(world: &mut World, body: Entity) -> Option<Entity> {
 
 /// Places `items` in a grid of `columns`: the rows they need (at least `min_rows`).
 fn arrange(items: &[GridItem], columns: u32, min_rows: u32) -> (u32, Vec<(GridItem, UVec2, bool)>) {
-    let mut rows = min_rows.max(1);
-    loop {
-        let mut placed: Vec<PlacedItem> = Vec::new();
-        let mut result = Vec::new();
-        let mut fits = true;
-        for item in items {
-            match first_free_spot(columns, rows, &placed, item.size) {
-                Some((at, rotated)) => {
-                    placed.push(PlacedItem {
-                        item: item.clone(),
-                        place: ItemPlace {
-                            container: retreat_gameplay_api::ContainerId(String::new()),
-                            x: at.x,
-                            y: at.y,
-                            rotated,
-                        },
-                    });
-                    result.push((item.clone(), at, rotated));
-                }
-                None => {
-                    fits = false;
-                    break;
-                }
-            }
-        }
-        if fits || rows >= MAX_ROWS {
-            return (rows, result);
-        }
-        rows += 1;
-    }
+    arrange_items(items, columns, min_rows, MAX_ROWS)
 }
 
 /// `loot.open`: a player request (see the module docs).

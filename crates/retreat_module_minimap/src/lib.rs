@@ -12,7 +12,8 @@
 //!   Marks: the dungeon's entrance and extraction portals (both sent to the whole dungeon), kill
 //!   reveals (small and faint: the bible's "briefly and subtly").
 //!   What reaches a machine is the server's interest rule, so the minimap shows nothing it should
-//!   not know. Party members come with the party module (phase 5).
+//!   not know. Party members (crawler phase 5): the party module's `PartyMember` marks, each sent
+//!   only to the member who sees it, in yellow.
 //! - Hidden while this machine plays no character, and **while item windows are open** (the
 //!   engine's `UiGrids` shows any): the windows take the middle of the screen down to the bottom
 //!   HUD, and with the map there too they no longer fit beside the top-right readouts (seen in
@@ -46,6 +47,8 @@ pub struct MinimapConfig {
     pub entrance_mark: (f32, Color),
     pub extraction_mark: (f32, Color),
     pub kill_reveal_mark: (f32, Color),
+    /// A party member (crawler phase 5).
+    pub party_mark: (f32, Color),
 }
 
 impl Default for MinimapConfig {
@@ -59,6 +62,7 @@ impl Default for MinimapConfig {
             entrance_mark: (8.0, Color::srgb(0.3, 0.6, 1.0)),
             extraction_mark: (9.0, Color::srgb(0.25, 1.0, 0.45)),
             kill_reveal_mark: (5.0, Color::srgba(1.0, 0.3, 0.25, 0.55)),
+            party_mark: (8.0, Color::srgb(1.0, 0.85, 0.2)),
         }
     }
 }
@@ -182,6 +186,7 @@ fn draw_minimap(world: &mut World) {
             MarkerKind::EntrancePortal => config.entrance_mark,
             MarkerKind::ExtractionPortal => config.extraction_mark,
             MarkerKind::KillReveal => config.kill_reveal_mark,
+            MarkerKind::PartyMember => config.party_mark,
         };
         map.markers.push(HudMapMarker {
             at: map_point(&area, at),

@@ -121,6 +121,7 @@ fn the_contract_registers_the_shared_net_state() {
             "gameplay.character_level",
             "gameplay.character_progress",
             "gameplay.character_stats",
+            "gameplay.container_footer",
             "gameplay.faction",
             "gameplay.forced_motion",
             "gameplay.grid_item",
@@ -139,12 +140,14 @@ fn the_contract_registers_the_shared_net_state() {
             "gameplay.loot_pile",
             "gameplay.map_marker",
             "gameplay.match",
+            "gameplay.party_member",
             "gameplay.player",
             "gameplay.playing_character",
             "gameplay.projectile",
             "gameplay.protection",
             "gameplay.respawn",
             "gameplay.scoreboard",
+            "gameplay.shop_price",
             "gameplay.sprinting",
             "gameplay.stop_sprint",
             "gameplay.vitals",
@@ -311,4 +314,214 @@ fn healing_stops_at_full_and_does_not_revive() {
     assert_eq!((health.heal(50), health.heal(50)), (50, 20));
     health.apply_damage(100);
     assert_eq!(health.heal(50), 0);
+}
+
+// ---- Shops and trades (crawler phase 5): display copies are never saved or moved ----
+
+mod shops {
+    use bevy::prelude::*;
+    use retreat_engine_api::{
+        CommandRegistry, RecordKey, RecordStore, SimulationRng, serde_json::json,
+    };
+    use retreat_gameplay_api::*;
+
+    fn character() -> PlayingCharacter {
+        PlayingCharacter {
+            id: CharacterId("ada-1".to_string()),
+            name: "Ada".to_string(),
+            account: AccountId("ada".to_string()),
+        }
+    }
+
+    fn grid(kind: ContainerKind) -> ItemContainer {
+        let playing = character();
+        ItemContainer {
+            id: container_id(kind, &playing.id),
+            kind,
+            title: kind.word().to_string(),
+            layout: ContainerLayout::Grid {
+                columns: 4,
+                rows: 4,
+                visible_rows: 0,
+            },
+            character: playing.id.clone(),
+            only_in_safe_area: false,
+            drop_command: format!("{}.put", kind.word()),
+            record_owner: character_record_owner(&playing.id),
+            record_part: kind.word().to_string(),
+        }
+    }
+
+    fn item(uid: u64) -> GridItem {
+        GridItem {
+            uid: ItemUid(uid),
+            base: "cap".to_string(),
+            rarity: "common".to_string(),
+            affixes: Vec::new(),
+            level_requirement: 0,
+            quantity: 1,
+            size: UVec2::ONE,
+        }
+    }
+
+    #[derive(Resource, Default)]
+    struct Taken(Vec<ShopTakeRequested>);
+
+    fn record_takes(mut read: MessageReader<ShopTakeRequested>, mut taken: ResMut<Taken>) {
+        taken.0.extend(read.read().cloned());
+    }
+
+    /// A world with Ada playing, her bag and a container of `kind` holding a copy `uid`.
+    fn world_with(kind: ContainerKind, uid: u64) -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<CommandRegistry>()
+            .insert_resource(SimulationRng::from_seed(1))
+            .insert_resource(RecordStore::in_memory())
+            .init_resource::<Taken>()
+            .add_systems(Update, record_takes);
+        add_gameplay_contract(&mut app);
+        let world = app.world_mut();
+        world.spawn((PlayerId(0), character(), Transform::default()));
+        spawn_container(world, grid(ContainerKind::Bag), PlayerId(0), None);
+        spawn_container(world, grid(kind), PlayerId(0), None);
+        spawn_item(
+            world,
+            PlacedItem {
+                item: item(uid),
+                place: ItemPlace {
+                    container: container_id(kind, &character().id),
+                    x: 0,
+                    y: 0,
+                    rotated: false,
+                },
+            },
+            PlayerId(0),
+        );
+        app
+    }
+
+    #[test]
+    fn a_shop_copy_dragged_into_the_bag_is_a_take_request_not_a_move() {
+        let mut app = world_with(ContainerKind::Vendor, DISPLAY_UID_BASE);
+        let bag = container_id(ContainerKind::Bag, &character().id);
+        move_item(
+            app.world_mut(),
+            PlayerId(0),
+            ItemUid(DISPLAY_UID_BASE),
+            &bag,
+            2,
+            1,
+            false,
+        )
+        .unwrap();
+        app.update();
+        let taken = &app.world().resource::<Taken>().0;
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].copy, ItemUid(DISPLAY_UID_BASE));
+        assert_eq!(taken[0].to, bag);
+        assert_eq!((taken[0].x, taken[0].y), (2, 1));
+        let copy = placed_item(app.world_mut(), ItemUid(DISPLAY_UID_BASE)).unwrap();
+        assert_eq!(copy.place.container.0, "vendor/ada-1", "the copy stays");
+    }
+
+    #[test]
+    fn display_copies_are_never_written_or_moved() {
+        let mut app = world_with(ContainerKind::TradeView, DISPLAY_UID_BASE);
+        let bag = container_id(ContainerKind::Bag, &character().id);
+        let refused = move_item(
+            app.world_mut(),
+            PlayerId(0),
+            ItemUid(DISPLAY_UID_BASE),
+            &bag,
+            0,
+            0,
+            false,
+        );
+        assert_eq!(
+            refused,
+            Err("the trade_view only shows copies; nothing moved".to_string())
+        );
+        let view = container_id(ContainerKind::TradeView, &character().id);
+        let written = apply_item_transaction(
+            app.world_mut(),
+            PlayerId(0),
+            ItemTransaction {
+                put: vec![PlacedItem {
+                    item: item(5),
+                    place: ItemPlace {
+                        container: view,
+                        x: 1,
+                        y: 1,
+                        rotated: false,
+                    },
+                }],
+                ..Default::default()
+            },
+        );
+        assert!(written.is_err(), "a transaction into copies is refused");
+        let store = app.world().resource::<RecordStore>();
+        assert_eq!(
+            store
+                .read(&RecordKey::new("character/ada-1", "trade_view"))
+                .unwrap(),
+            None,
+            "nothing was saved"
+        );
+    }
+
+    #[test]
+    fn a_transaction_deletes_records_in_its_batch() {
+        let mut app = world_with(ContainerKind::Chest, 3);
+        let listing = RecordKey::new("market/dev", "l3");
+        app.world_mut()
+            .resource_mut::<RecordStore>()
+            .put(listing.clone(), 1, json!({ "items": [] }))
+            .unwrap();
+        apply_item_transaction(
+            app.world_mut(),
+            PlayerId(0),
+            ItemTransaction {
+                put: vec![PlacedItem {
+                    item: item(3),
+                    place: ItemPlace {
+                        container: container_id(ContainerKind::Bag, &character().id),
+                        x: 0,
+                        y: 0,
+                        rotated: false,
+                    },
+                }],
+                remove: Vec::new(),
+                records: ExtraRecords {
+                    delete: vec![listing.clone()],
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+        let store = app.world().resource::<RecordStore>();
+        assert_eq!(store.read(&listing).unwrap(), None);
+        assert!(
+            store
+                .read(&RecordKey::new("character/ada-1", "bag"))
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn the_trade_offer_is_carried_and_shops_are_not_saved() {
+        assert!(ContainerKind::TradeOffer.is_carried());
+        assert!(ContainerKind::TradeOffer.is_saved());
+        for kind in [
+            ContainerKind::Vendor,
+            ContainerKind::Market,
+            ContainerKind::TradeView,
+        ] {
+            assert!(!kind.is_saved());
+            assert!(!kind.is_carried());
+        }
+        assert!(ContainerKind::Vendor.is_shop() && ContainerKind::Market.is_shop());
+        assert!(!ContainerKind::TradeView.is_shop());
+    }
 }

@@ -3,7 +3,8 @@
 //! and market stalls; new characters start on the plaza) and the placeholder dungeon 500 m east
 //! (60 x 50 m: an entrance hall, a pillared middle room and a back room joined by doorways, with
 //! monster spots and two chest spots; decided with the user: dungeons are hand-built later, one
-//! placeholder map for now). Phase 4: a city portal into the dungeon north of the plaza, the
+//! placeholder map for now). Phase 2: the town chest and the gold deposit; phase 5: the NPC
+//! vendor's stall and the market board south of the plaza. Phase 4: a city portal into the dungeon north of the plaza, the
 //! dungeon's fixed entrance at the west end of its hall, spawn points in every room and three
 //! extraction spots. Metres, Y up. Every shape, size, spot and rule number here is a
 //! placeholder.
@@ -45,11 +46,12 @@ const CITY_BOXES: &[MetreBox] = &[
     ("house_northeast", Wall, [18.0, 0.0, -32.0], [32.0, 7.0, -20.0]),
     ("house_southwest", Wall, [-32.0, 0.0, 18.0], [-20.0, 5.0, 30.0]),
     ("house_southeast", Wall, [20.0, 0.0, 20.0], [30.0, 6.0, 32.0]),
-    // Market stalls (where vendors and the market will stand).
-    ("stall_1", Cover, [-14.0, 0.0, 14.0], [-10.0, 1.2, 16.0]),
+    // Market stalls south of the fountain (phase 5): the NPC vendor's stall at the west end and
+    // the player market's board at the east end; the spots in `SERVICES` stand in front of them.
+    ("vendor_stall", Cover, [-14.0, 0.0, 14.0], [-10.0, 1.2, 16.0]),
     ("stall_2", Cover, [-6.0, 0.0, 14.0], [-2.0, 1.2, 16.0]),
     ("stall_3", Cover, [2.0, 0.0, 14.0], [6.0, 1.2, 16.0]),
-    ("stall_4", Cover, [10.0, 0.0, 14.0], [14.0, 1.2, 16.0]),
+    ("market_board", Cover, [10.0, 0.0, 14.0], [14.0, 1.2, 16.0]),
     // The town chest (phase 2) and the gold deposit counter, north of the fountain; the spots in
     // `SERVICES` stand in front of them.
     ("town_chest", Cover, [-9.0, 0.0, -14.0], [-6.0, 1.0, -12.5]),
@@ -92,7 +94,14 @@ const CHEST_SPOTS: &[(&str, &str, f32, f32)] = &[
 ];
 
 /// Services `(kind, x, z)` in the city (feet height 0), in front of their boxes (placeholders).
-const SERVICES: &[(&str, f32, f32)] = &[("town_chest", -7.5, -11.0), ("deposit", 7.5, -11.0)];
+/// Kinds are the services' modules' spot kinds: `town_chest`, `deposit` (wallet), `vendor`
+/// (npc_vendor) and `market` (phase 5).
+const SERVICES: &[(&str, f32, f32)] = &[
+    ("town_chest", -7.5, -11.0),
+    ("deposit", 7.5, -11.0),
+    ("vendor", -12.0, 12.0),
+    ("market", 12.0, 12.0),
+];
 /// How near a character must stand to use a service (placeholder).
 const SERVICE_REACH: f32 = 2.5;
 

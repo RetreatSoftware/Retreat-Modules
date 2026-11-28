@@ -202,6 +202,38 @@ fn a_map_with_areas_needs_every_spawn_point_inside_one_and_a_single_home() {
 }
 
 #[test]
+fn the_crawler_city_has_every_service_spot_in_the_safe_city_and_clear_of_its_boxes() {
+    let map = crawler_city_map();
+    let areas = retreat_gameplay_api::MapAreas(map.areas.clone());
+    let kinds: Vec<&str> = map.service_spots.iter().map(|s| s.kind.as_str()).collect();
+    assert_eq!(kinds, ["town_chest", "deposit", "vendor", "market"]);
+    for spot in &map.service_spots {
+        let area = areas.at(spot.position).expect("in an area");
+        assert!(area.rules.safe, "{} is in the safe city", spot.kind);
+        for piece in &map.pieces {
+            let inside = (piece.min.x..=piece.max.x).contains(&spot.position.x)
+                && (piece.min.z..=piece.max.z).contains(&spot.position.z)
+                && piece.max.y > 0.0;
+            assert!(!inside, "{} stands inside {}", spot.kind, piece.name);
+        }
+    }
+    for (spot, stall) in [("vendor", "vendor_stall"), ("market", "market_board")] {
+        let position = map
+            .service_spots
+            .iter()
+            .find(|s| s.kind == spot)
+            .unwrap()
+            .position;
+        let piece = map.pieces.iter().find(|p| p.name == stall).unwrap();
+        let center = (piece.min + piece.max) / 2.0;
+        assert!(
+            position.xz().distance(center.xz()) < 5.0,
+            "the {spot} spot stands at its {stall}"
+        );
+    }
+}
+
+#[test]
 fn the_placeholder_dungeon_has_monster_and_chest_spots_reachable_from_the_arrivals() {
     use retreat_engine_api::{NavGrid, NavGridSettings};
     let map = crawler_city_map();

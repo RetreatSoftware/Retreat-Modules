@@ -1,0 +1,30 @@
+[package]
+name = "retreat_module_direct_trade"
+description = "Retreat module: two players in the city trade items and carried gold; both confirm, then one atomic swap."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+serde.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "direct_trade"
+display_name = "Direct trade"
+summary = "Two players in the city open a trade window, each offers items and carried gold, both confirm, and everything changes hands in one atomic write; changing an offer takes both confirmations back."
+plugin = "retreat_module_direct_trade::DirectTradeModulePlugin"
+commands = ["trade.request", "trade.accept", "trade.decline", "trade.put", "trade.confirm", "trade.cancel", "trade.toggle", "assert.trade_partner", "assert.trade_offered", "assert.trade_notice"]
+actions = ["trade_toggle"]
+requires = ["networking", "storage", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

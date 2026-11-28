@@ -21,24 +21,23 @@
 //! Assertion: `assert.wallet_balance <amount>`.
 
 use bevy::prelude::*;
-use retreat_engine_api::serde_json::{Value, json};
 use retreat_engine_api::{
     AppCommandExt, AppNetExt, AppUiExt, CommandArgs, CommandOutcome, CommandResult, NetLocalClient,
-    NetPrivateTo, PanelAnchor, PanelDirection, RecordKey, RecordStore, RemoveNetEntity,
-    RetiredEntity, StoredRecord, UiButtonEntry, UiPanel, UiPanels, UiTextField,
+    NetPrivateTo, PanelAnchor, PanelDirection, RecordKey, RemoveNetEntity, RetiredEntity,
+    StoredRecord, UiButtonEntry, UiPanel, UiPanels, UiTextField,
 };
 use retreat_gameplay_api::{
-    AccountId, CharacterSize, ContainerKind, ExtraRecords, GameplaySystems, ItemTransaction,
-    NewItems, PlayingCharacter, ServiceSpots, SoloPlayer, Wallet, account_record_owner, actor,
-    add_gameplay_contract, add_to_container, apply_item_transaction, clear_item_notice,
-    container_id, container_items, in_safe_area, is_authority, local_player_id, named_entity,
-    playing_body, playing_characters, refused, route_request, show_item_notice, sync_item_privacy,
-    ticks_from_seconds, wallet_entity_name,
+    AccountId, BALANCE_RECORD_PART, CharacterSize, ContainerKind, GameplaySystems, ItemTransaction,
+    NewItems, PlayingCharacter, ServiceSpots, SoloPlayer, Wallet, actor, add_gameplay_contract,
+    add_to_container, apply_item_transaction, clear_item_notice, container_id, container_items,
+    in_safe_area, is_authority, local_player_id, named_entity, playing_body, playing_characters,
+    refused, route_request, show_item_notice, sync_item_privacy, ticks_from_seconds,
+    wallet_entity_name,
 };
+use retreat_gameplay_api::{balance_change, balance_key, read_balance};
 
-/// This module's record part (and id).
-pub const WALLET_RECORD_PART: &str = "wallet";
-const WALLET_RECORD_VERSION: u32 = 1;
+/// This module's record part (and id): the contract's balance record part.
+pub const WALLET_RECORD_PART: &str = BALANCE_RECORD_PART;
 /// The `ServiceSpots` kind of a deposit spot.
 pub const DEPOSIT_SPOT_KIND: &str = "deposit";
 
@@ -109,37 +108,18 @@ impl Plugin for WalletModulePlugin {
     }
 }
 
-/// Where an account's balance is saved (every world of the account).
+/// Where an account's balance is saved (every world of the account): the contract's
+/// `balance_key` (the vendor and the market pay into it too, crawler phase 5).
 pub fn wallet_key(account: &AccountId) -> RecordKey {
-    RecordKey::new(account_record_owner(account), WALLET_RECORD_PART)
+    balance_key(account)
 }
 
-fn wallet_record(balance: u64) -> Value {
-    json!({ "balance": balance })
-}
-
-/// The saved balance of an account now and the record it came from (0 and `None` without
-/// records or a record).
+/// The saved balance of an account now and the record it came from.
 fn saved_balance(
     world: &World,
     account: &AccountId,
 ) -> Result<(u64, Option<StoredRecord>), String> {
-    let Some(store) = world.get_resource::<RecordStore>() else {
-        return Ok((0, None));
-    };
-    let key = wallet_key(account);
-    let Some(record) = store.read(&key).map_err(|error| error.to_string())? else {
-        return Ok((0, None));
-    };
-    record
-        .check_not_newer_than(&key, WALLET_RECORD_VERSION)
-        .map_err(|error| error.to_string())?;
-    let balance = record
-        .data
-        .get("balance")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| format!("{}: no `balance` number", key.owner))?;
-    Ok((balance, Some(record)))
+    read_balance(world, account)
 }
 
 /// Every playing character has its wallet entity; wallets of characters that left go; shown
@@ -350,18 +330,6 @@ fn withdraw(world: &mut World, args: &CommandArgs, amount: u32) -> Result<(), St
         .expect("a wallet entity")
         .balance = left;
     Ok(())
-}
-
-/// The account's new balance, written only if its record is still `seen`.
-fn balance_change(account: &AccountId, seen: Option<StoredRecord>, balance: u64) -> ExtraRecords {
-    ExtraRecords {
-        put: vec![(
-            wallet_key(account),
-            WALLET_RECORD_VERSION,
-            wallet_record(balance),
-        )],
-        expect_unchanged: vec![(wallet_key(account), seen)],
-    }
 }
 
 /// The wallet of this machine's player.

@@ -143,6 +143,9 @@ pub enum MarkerKind {
     ExtractionPortal,
     /// Where a player who killed a player is (a brief, faint mark).
     KillReveal,
+    /// A member of this machine's character's party (crawler phase 5; each mark is private to the
+    /// member who sees it).
+    PartyMember,
 }
 
 /// A mark on the minimap (shared) at the entity's `NetPose`. The module that makes it owns its life.

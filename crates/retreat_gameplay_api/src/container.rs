@@ -31,6 +31,17 @@ pub enum ContainerKind {
     Chest,
     /// What a player sees of an open loot pile (`loot.rs`).
     Loot,
+    /// An NPC vendor's stock as this character sees it (crawler phase 5, `npc_vendor`): display
+    /// copies with a [`crate::ShopPrice`], never saved.
+    Vendor,
+    /// The player market's listings as this character sees them (crawler phase 5, `market`):
+    /// display copies with a [`crate::ShopPrice`], never saved.
+    Market,
+    /// What this character offers in a direct trade (crawler phase 5, `direct_trade`): real items,
+    /// saved, and **carried** (a death drops them like the bag), so an offer is never a safe pocket.
+    TradeOffer,
+    /// What the trade partner offers, as this character sees it: display copies, never saved.
+    TradeView,
 }
 
 impl ContainerKind {
@@ -38,17 +49,42 @@ impl ContainerKind {
     /// everything carried and equipped). The bag and the equipment.
     pub fn is_carried(self) -> bool {
         match self {
-            ContainerKind::Bag | ContainerKind::Equipment => true,
-            ContainerKind::Chest | ContainerKind::Loot => false,
+            ContainerKind::Bag | ContainerKind::Equipment | ContainerKind::TradeOffer => true,
+            ContainerKind::Chest
+            | ContainerKind::Loot
+            | ContainerKind::Vendor
+            | ContainerKind::Market
+            | ContainerKind::TradeView => false,
         }
     }
 
+    /// Whether its items are real and saved in its record. A container that is not saved holds
+    /// **display copies** (a shop's stock, a listing, the trade partner's offer): they are never
+    /// written to any record ([`crate::apply_item_transaction`] refuses them) and never moved by
+    /// [`crate::move_item`] (a shop's copy dragged into the bag becomes a
+    /// [`crate::ShopTakeRequested`] instead).
+    pub fn is_saved(self) -> bool {
+        !matches!(
+            self,
+            ContainerKind::Vendor | ContainerKind::Market | ContainerKind::TradeView
+        )
+    }
+
+    /// Whether it is a shop (its copies are bought by dragging them into the bag).
+    pub fn is_shop(self) -> bool {
+        matches!(self, ContainerKind::Vendor | ContainerKind::Market)
+    }
+
     /// Every kind, in a fixed order.
-    pub const ALL: [ContainerKind; 4] = [
+    pub const ALL: [ContainerKind; 8] = [
         ContainerKind::Bag,
         ContainerKind::Equipment,
         ContainerKind::Chest,
         ContainerKind::Loot,
+        ContainerKind::Vendor,
+        ContainerKind::Market,
+        ContainerKind::TradeOffer,
+        ContainerKind::TradeView,
     ];
 
     /// The word used in ids and entity names.
@@ -58,6 +94,10 @@ impl ContainerKind {
             ContainerKind::Equipment => "equipment",
             ContainerKind::Chest => "chest",
             ContainerKind::Loot => "loot",
+            ContainerKind::Vendor => "vendor",
+            ContainerKind::Market => "market",
+            ContainerKind::TradeOffer => "trade_offer",
+            ContainerKind::TradeView => "trade_view",
         }
     }
 }
@@ -107,6 +147,16 @@ pub struct ItemContainer {
 
 impl NetState for ItemContainer {
     const ID: &'static str = "gameplay.item_container";
+}
+
+/// The line a container's window shows below its cells, set by the module that owns the container
+/// (on the container entity; shared, private). Without it the container UI writes its own (crawler
+/// phase 5: the vendor's and market's way of paying, the trade's confirmations).
+#[derive(Component, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContainerFooter(pub String);
+
+impl NetState for ContainerFooter {
+    const ID: &'static str = "gameplay.container_footer";
 }
 
 /// Where an item is (on the item entity; shared, private).
@@ -359,6 +409,48 @@ pub fn plan_move(
                 rotated,
             }))
         }
+    }
+}
+
+/// Places `items` (in order, each at its first free spot) in a grid of `columns`, with as many rows
+/// as they need: at least `min_rows`, at most `max_rows` (what does not fit then is left out).
+/// Returns the rows and each placed item with its top-left cell and whether it is turned. Pure.
+/// Used for windows that show a list of items (a loot pile, a shop).
+pub fn arrange_items(
+    items: &[GridItem],
+    columns: u32,
+    min_rows: u32,
+    max_rows: u32,
+) -> (u32, Vec<(GridItem, UVec2, bool)>) {
+    let mut rows = min_rows.max(1);
+    loop {
+        let mut placed: Vec<PlacedItem> = Vec::new();
+        let mut result = Vec::new();
+        let mut fits = true;
+        for item in items {
+            match first_free_spot(columns, rows, &placed, item.size) {
+                Some((at, rotated)) => {
+                    placed.push(PlacedItem {
+                        item: item.clone(),
+                        place: ItemPlace {
+                            container: ContainerId(String::new()),
+                            x: at.x,
+                            y: at.y,
+                            rotated,
+                        },
+                    });
+                    result.push((item.clone(), at, rotated));
+                }
+                None => {
+                    fits = false;
+                    break;
+                }
+            }
+        }
+        if fits || rows >= max_rows {
+            return (rows, result);
+        }
+        rows += 1;
     }
 }
 

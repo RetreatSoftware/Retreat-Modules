@@ -34,7 +34,8 @@
 //!
 //! **Screens** (this machine's player; pure [`account_screen`]): Login (name field), Joining,
 //! Characters (list, new-name field, Previous/Next/Play/Delete, Delete asks for a second press),
-//! Playing (Log out at the top right). Text and lines are engine `UiHud` widgets; the list has one
+//! Playing (Log out at the top right). Sign out (`account.sign_out`, the character list, without a
+//! network only: crawler phase 5, so a script can switch accounts) returns to Login. Text and lines are engine `UiHud` widgets; the list has one
 //! line per allowed character ([`AccountConfig::max_characters`]).
 //!
 //! Numbers: [`AccountConfig`].
@@ -106,6 +107,11 @@ impl Plugin for AccountModulePlugin {
             )
             .allow_client_command("account.play")
             .register_command("account.logout", "account.logout", commands::logout_command)
+            .register_command(
+                "account.sign_out",
+                "account.sign_out",
+                commands::sign_out_command,
+            )
             .allow_client_command("account.logout")
             .register_command(
                 "account.delete",

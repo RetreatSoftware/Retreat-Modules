@@ -59,6 +59,8 @@
 //! | expedition ([`Protection`], [`AttackStarted`], [`Lingering`], [`MapMarker`], [`Announcement`], [`ReviveRequested`], [`GameWorld`], [`EntryPortalSpots`], [`DungeonEntrances`], [`ExtractionSpots`]) | see `expedition.rs` | |
 //! | [`AbilityCooldowns`] (component, shared) | abilities | HUD |
 //! | [`ReadoutsCovered`] (resource) | a HUD module (the facts it draws) | modules with a text readout |
+//! | [`PartyMember`] (component, on a body) | party | `can_harm` callers, minimap marks, chat |
+//! | economy ([`ShopPrice`], [`ShopTakeRequested`], the balance and town chest records, paying) | see `economy.rs` | |
 
 mod account;
 mod acting;
@@ -66,6 +68,7 @@ mod area;
 mod combat;
 mod container;
 mod damage;
+mod economy;
 mod expedition;
 mod grid_item;
 mod health;
@@ -84,6 +87,7 @@ mod readouts;
 mod roster;
 mod schedule;
 mod score;
+mod social;
 mod sound;
 mod spawn;
 mod spawn_choice;
@@ -106,12 +110,20 @@ pub use combat::{
     HitRequested, MILLI, Sprinting, StopSprint, Vitals, can_harm, guard_blocks,
 };
 pub use container::{
-    ContainerId, ContainerKind, ContainerLayout, ItemContainer, ItemPlace, MoveContext,
-    MoveOutcome, NewStack, PlacedItem, check_equip, container_entity_name, container_id,
-    first_free_spot, fits_in_grid, items_under, placed_size, plan_move, plan_stack_add,
+    ContainerFooter, ContainerId, ContainerKind, ContainerLayout, ItemContainer, ItemPlace,
+    MoveContext, MoveOutcome, NewStack, PlacedItem, arrange_items, check_equip,
+    container_entity_name, container_id, first_free_spot, fits_in_grid, items_under, placed_size,
+    plan_move, plan_stack_add,
 };
 pub use damage::{
     DamageApplied, DamageCause, DamageRequested, PlayerDied, PlayerFired, PlayerRespawned,
+};
+pub use economy::{
+    BALANCE_RECORD_PART, BALANCE_RECORD_VERSION, DISPLAY_UID_BASE, GoldTaken, Payment, Purchase,
+    ShopPrice, ShopTakeRequested, TOWN_CHEST_RECORD_PART, allocate_display_uid, balance_change,
+    balance_key, balance_record, buy_into_bag, carried_gold, chest_place_below,
+    deliver_to_town_chest, merge_records, pay_gold, read_balance, show_balance, split_payment,
+    take_gold, town_chest_key,
 };
 pub use expedition::{
     Announcement, AttackStarted, DungeonEntrance, DungeonEntrances, EntryPortalSpot,
@@ -135,9 +147,10 @@ pub use item_world::{
     character_level, clear_item_notice, close_orphan_containers, container_entity, container_items,
     container_key, container_of, container_record, equipped_in, equipped_items, holds_shield,
     in_safe_area, is_authority, items_from_record, keep_character_containers, move_item,
-    named_entity, open_container, pack_into_record, placed_item, playing_body, playing_characters,
-    put_request, read_container, refresh_container_from_record, remove_container, show_item_notice,
-    spawn_container, spawn_item, sync_item_privacy, wielded_weapon,
+    named_entity, open_container, pack_into_record, placed_item, playing_body,
+    playing_character_named, playing_characters, put_request, read_container,
+    refresh_container_from_record, remove_container, show_item_notice, spawn_container, spawn_item,
+    sync_item_privacy, wielded_weapon,
 };
 pub use kill_log::{KillEntry, KillLog};
 pub use local_player::{SoloPlayer, local_player_id};
@@ -158,6 +171,7 @@ pub use readouts::{ReadoutFact, ReadoutsCovered, readout_covered};
 pub use roster::{PlayerRoster, RosterEntry};
 pub use schedule::GameplaySystems;
 pub use score::{ScoreEntry, Scoreboard};
+pub use social::{PartyMember, same_party};
 pub use sound::{SoundCue, event_time, validate_cues};
 pub use spawn::{
     ChestSpot, ChestSpots, MonsterSpot, MonsterSpots, PickupSpot, PickupSpots, SpawnPoint,
@@ -251,6 +265,10 @@ pub fn add_gameplay_contract(app: &mut App) {
         .register_net_state::<MapMarker>()
         .register_net_state::<Announcement>()
         .register_net_state::<AbilityCooldowns>()
+        .register_net_state::<PartyMember>()
+        .register_net_state::<ShopPrice>()
+        .register_net_state::<ContainerFooter>()
+        .add_message::<ShopTakeRequested>()
         .add_message::<AttackStarted>()
         .add_message::<ReviveRequested>()
         .init_resource::<GameWorld>()

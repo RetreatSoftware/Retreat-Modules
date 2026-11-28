@@ -4757,7 +4757,7 @@ dependencies = [
 [[package]]
 name = "retreat_engine_api"
 version = "0.1.0"
-source = "git+https://github.com/RetreatSoftware/Retreat-Engine-3D#963bd56c783c2388a84524d54114d63b83fcde15"
+source = "git+https://github.com/RetreatSoftware/Retreat-Engine-3D#d61dd89058e566485a26b26b1817c04bf72e392a"
 dependencies = [
  "bevy",
  "postcard",
@@ -4842,6 +4842,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "retreat_module_chat"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+ "serde",
+]
+
+[[package]]
 name = "retreat_module_combat_hud"
 version = "0.1.0"
 dependencies = [
@@ -4895,6 +4905,16 @@ dependencies = [
  "bevy",
  "retreat_engine_api",
  "retreat_gameplay_api",
+]
+
+[[package]]
+name = "retreat_module_direct_trade"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+ "serde",
 ]
 
 [[package]]
@@ -5000,6 +5020,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "retreat_module_market"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
 name = "retreat_module_match"
 version = "0.1.0"
 dependencies = [
@@ -5049,11 +5078,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "retreat_module_npc_vendor"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
 name = "retreat_module_orbit_camera"
 version = "0.1.0"
 dependencies = [
  "bevy",
  "retreat_engine_api",
+]
+
+[[package]]
+name = "retreat_module_party"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+ "serde",
 ]
 
 [[package]]

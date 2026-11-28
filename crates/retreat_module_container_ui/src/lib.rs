@@ -1,5 +1,6 @@
 //! Container UI (crawler plan, phase 2): one grid UI for every item container of this machine's
-//! character (bag, equipment, town chest, an open loot pile (phase 3); later corpse, vendor, trade). It draws through the
+//! character (bag, equipment, town chest, an open loot pile (phase 3), a vendor, the market and a
+//! trade (phase 5)). It draws through the
 //! engine's item grid windows: icons, drag and drop with `R` / right button to turn, scrolling,
 //! tooltips. It decides nothing about items: a drop runs the container's own drop command
 //! (`<drop_command> <uid> <x> <y> <0|1>`), which the owning module routes to the server.
@@ -29,9 +30,10 @@ use retreat_engine_api::{
     UiGridShape, UiGridSlot, UiGridView, UiGrids, UiHud, UiPanel, UiPanels, UiTooltipLine,
 };
 use retreat_gameplay_api::{
-    CharacterStats, ContainerKind, ContainerLayout, EquipSlot, GridItemCatalog, ItemContainer,
-    ItemNotice, PlacedItem, SoloPlayer, Wallet, add_gameplay_contract, character_level,
-    container_items, local_player_id, playing_body,
+    CharacterStats, ContainerFooter, ContainerKind, ContainerLayout, EquipSlot, GridItemCatalog,
+    ItemContainer, ItemNotice, ItemUid, PlacedItem, ShopPrice, SoloPlayer, Wallet,
+    add_gameplay_contract, character_level, container_entity, container_items, item_entity_name,
+    local_player_id, named_entity, playing_body,
 };
 
 /// Numbers of the container UI (placeholders; insert before adding the plugin to change).
@@ -69,6 +71,7 @@ const REQUIREMENT_MET: Color = Color::srgb(0.6, 0.6, 0.65);
 const REQUIREMENT_MISSED: Color = Color::srgb(0.95, 0.3, 0.3);
 const AFFIX_COLOR: Color = Color::srgb(0.55, 0.75, 1.0);
 const DETAIL_COLOR: Color = Color::srgb(0.85, 0.85, 0.85);
+const PRICE_COLOR: Color = Color::srgb(1.0, 0.85, 0.35);
 
 /// Adds the container windows, the `container_ui.*` commands and the `I` key.
 pub struct ContainerUiModulePlugin;
@@ -179,11 +182,12 @@ fn srgb(color: [f32; 3]) -> Color {
     Color::srgb(color[0], color[1], color[2])
 }
 
-/// The tooltip of an item for a character of `level`.
+/// The tooltip of an item for a character of `level`; a shop's copy shows its price.
 pub fn item_tooltip(
     catalog: &GridItemCatalog,
     placed: &PlacedItem,
     level: u32,
+    price: Option<&ShopPrice>,
 ) -> Vec<UiTooltipLine> {
     let item = &placed.item;
     let base = catalog.base(&item.base);
@@ -227,6 +231,15 @@ pub fn item_tooltip(
             lines.push(UiTooltipLine::new("Two-handed", DETAIL_COLOR));
         }
     }
+    if let Some(price) = price {
+        lines.push(UiTooltipLine::new(
+            format!("Price: {} gold", price.gold),
+            PRICE_COLOR,
+        ));
+        if !price.note.is_empty() {
+            lines.push(UiTooltipLine::new(price.note.clone(), DETAIL_COLOR));
+        }
+    }
     if item.level_requirement > 1 {
         let color = if level >= item.level_requirement {
             REQUIREMENT_MET
@@ -241,16 +254,26 @@ pub fn item_tooltip(
     lines
 }
 
-/// The window of `container` holding `items`, for a character of `level` with `balance` in the
-/// wallet (none: no wallet). Pure.
+/// What a window shows besides its container and items: the character's level, the safe balance
+/// (none: no wallet), the owning module's footer and the shop prices of the items (by uid).
+#[derive(Debug, Clone, Default)]
+pub struct ViewFacts {
+    pub level: u32,
+    pub balance: Option<u64>,
+    pub footer: Option<String>,
+    pub prices: Vec<(ItemUid, ShopPrice)>,
+}
+
+/// The window of `container` holding `items`. Pure.
 pub fn container_view(
     catalog: &GridItemCatalog,
     config: &ContainerUiConfig,
     container: &ItemContainer,
     items: &[PlacedItem],
-    level: u32,
-    balance: Option<u64>,
+    facts: &ViewFacts,
 ) -> UiGridView {
+    let level = facts.level;
+    let balance = facts.balance;
     let (columns, rows, visible_rows, shape) = match &container.layout {
         ContainerLayout::Grid {
             columns,
@@ -284,7 +307,16 @@ pub fn container_view(
                 color: Color::srgb(tint(0), tint(1), tint(2)),
                 image: base.and_then(|base| base.icon.clone()),
                 label,
-                tooltip: item_tooltip(catalog, placed, level),
+                tooltip: item_tooltip(
+                    catalog,
+                    placed,
+                    level,
+                    facts
+                        .prices
+                        .iter()
+                        .find(|(uid, _)| *uid == placed.item.uid)
+                        .map(|(_, price)| price),
+                ),
             }
         })
         .collect();
@@ -303,12 +335,20 @@ pub fn container_view(
         ContainerKind::Equipment => format!("Level {level}"),
         ContainerKind::Chest => "Safe: never lost".to_string(),
         ContainerKind::Loot => "Drag what you want into the bag".to_string(),
+        ContainerKind::Vendor => "Drag into the bag to buy; drop here to sell".to_string(),
+        ContainerKind::Market => "Drag into the bag to buy".to_string(),
+        ContainerKind::TradeOffer => "Drag here what you offer".to_string(),
+        ContainerKind::TradeView => "What you get".to_string(),
     };
+    let footer = facts.footer.clone().unwrap_or(footer);
     let order = match container.kind {
         ContainerKind::Equipment => 0,
         ContainerKind::Bag => 1,
-        ContainerKind::Chest => 2,
-        ContainerKind::Loot => 3,
+        ContainerKind::Chest
+        | ContainerKind::Vendor
+        | ContainerKind::Market
+        | ContainerKind::TradeOffer => 2,
+        ContainerKind::Loot | ContainerKind::TradeView => 3,
     };
     UiGridView {
         title: container.title.clone(),
@@ -345,9 +385,7 @@ fn show_containers(world: &mut World, mut chest_was_open: Local<bool>) {
             .filter(|container| container.character == character.id)
             .cloned()
             .collect();
-        let chest_open = containers
-            .iter()
-            .any(|c| matches!(c.kind, ContainerKind::Chest | ContainerKind::Loot));
+        let chest_open = containers.iter().any(|c| opens_windows(c.kind));
         if chest_open && !*chest_was_open {
             set_open(world, true);
         }
@@ -361,10 +399,21 @@ fn show_containers(world: &mut World, mut chest_was_open: Local<bool>) {
                 .map(|wallet| wallet.balance);
             let catalog = world.resource::<GridItemCatalog>().clone();
             let config = world.resource::<ContainerUiConfig>().clone();
+            let trading = containers
+                .iter()
+                .any(|c| c.kind == ContainerKind::TradeView);
             for container in containers {
                 let items = container_items(world, &container.id);
-                let mut view =
-                    container_view(&catalog, &config, &container, &items, level, balance);
+                if !window_wanted(container.kind, items.len(), trading) {
+                    continue;
+                }
+                let facts = ViewFacts {
+                    level,
+                    balance,
+                    footer: container_footer(world, &container),
+                    prices: item_prices(world, &items),
+                };
+                let mut view = container_view(&catalog, &config, &container, &items, &facts);
                 // Gear gives stats (crawler phase 3): the equipment shows what they come to.
                 if container.kind == ContainerKind::Equipment
                     && let Some(stats) = world.get::<CharacterStats>(body)
@@ -382,12 +431,7 @@ fn show_containers(world: &mut World, mut chest_was_open: Local<bool>) {
         .views()
         .map(|(id, _)| id.to_string())
         .collect();
-    for kind in [
-        ContainerKind::Bag,
-        ContainerKind::Equipment,
-        ContainerKind::Chest,
-        ContainerKind::Loot,
-    ] {
+    for kind in ContainerKind::ALL {
         let id = window_id(kind);
         match wanted.iter().find(|(wanted_id, _)| *wanted_id == id) {
             Some((_, view)) => {
@@ -402,6 +446,46 @@ fn show_containers(world: &mut World, mut chest_was_open: Local<bool>) {
             }
         }
     }
+}
+
+/// Whether a container of `kind` opens the windows by itself when it appears (a chest, a loot
+/// pile, a shop, a trade). Pure.
+pub fn opens_windows(kind: ContainerKind) -> bool {
+    matches!(
+        kind,
+        ContainerKind::Chest
+            | ContainerKind::Loot
+            | ContainerKind::Vendor
+            | ContainerKind::Market
+            | ContainerKind::TradeView
+    )
+}
+
+/// Whether the window of a container of `kind` holding `items` is shown while the windows are
+/// open: every container, except the trade offer (it always exists while playing), which shows
+/// during a trade (`trading`: the partner's offer is open) or while it still holds items. Pure.
+pub fn window_wanted(kind: ContainerKind, items: usize, trading: bool) -> bool {
+    kind != ContainerKind::TradeOffer || trading || items > 0
+}
+
+/// The footer the owning module set on `container`'s entity, if any.
+fn container_footer(world: &mut World, container: &ItemContainer) -> Option<String> {
+    let entity = container_entity(world, &container.id)?;
+    world
+        .get::<ContainerFooter>(entity)
+        .map(|footer| footer.0.clone())
+}
+
+/// The shop prices of `items` (display copies in a shop carry one).
+fn item_prices(world: &mut World, items: &[PlacedItem]) -> Vec<(ItemUid, ShopPrice)> {
+    items
+        .iter()
+        .filter_map(|placed| {
+            let entity = named_entity(world, &item_entity_name(placed.item.uid))?;
+            let price = world.get::<ShopPrice>(entity)?.clone();
+            Some((placed.item.uid, price))
+        })
+        .collect()
 }
 
 /// Shows a new item notice for a few seconds.
