@@ -150,4 +150,26 @@ fn the_hud_follows_the_character_and_hides_what_it_lacks() {
     app.update();
     assert!(!widget(&app, PROTECTION_WIDGET).visible);
     assert_eq!(widget(&app, ABILITIES_WIDGET).text, "1 Cleave ready");
+    // Item windows open: the bottom lines step aside, the protection and announcement stay.
+    let mut grids = retreat_engine_api::UiGrids::default();
+    grids.set_view(
+        "bag",
+        retreat_engine_api::UiGridView {
+            title: "Bag".to_string(),
+            columns: 2,
+            rows: 2,
+            visible_rows: 0,
+            shape: retreat_engine_api::UiGridShape::Cells,
+            items: Vec::new(),
+            drop_command: "bag.put".to_string(),
+            order: 0,
+            footer: String::new(),
+        },
+    );
+    app.insert_resource(grids);
+    app.update();
+    for id in [HEALTH_WIDGET, STAMINA_WIDGET, XP_WIDGET, ABILITIES_WIDGET] {
+        assert!(!widget(&app, id).visible, "{id} steps aside");
+    }
+    assert!(widget(&app, ANNOUNCEMENT_WIDGET).visible);
 }

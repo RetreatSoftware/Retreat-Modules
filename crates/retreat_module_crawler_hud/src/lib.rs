@@ -9,6 +9,8 @@
 //!   its key 1 to 4 and "ready" or its cooldown in seconds, from `KnownAbilities`,
 //!   `AbilityCooldowns` and the game's `AbilityCatalog`); beside the bars it takes no height from
 //!   the item windows (above them it pushed the windows over it, seen in `combat_gear.png`).
+//! - The bottom lines (bars and abilities) step aside **while item windows are open** (the engine's
+//!   `UiGrids` shows any), so the windows keep the room they need in a short view.
 //! - **Middle:** "Protected N s" while the contract's `Protection` lasts ([`PROTECTION_WIDGET`]).
 //! - **Top center:** the newest `Announcement` this machine receives in its character's area
 //!   ([`ANNOUNCEMENT_WIDGET`]; the engine sends a dungeon's announcements only to those in it).
@@ -20,7 +22,7 @@
 use bevy::prelude::*;
 use retreat_engine_api::{
     AppHudExt, HudAnchor, HudKind, HudStyle, HudWidget, NetLocalClient, NetPose, RemoveNetEntity,
-    RetiredEntity, UiHud,
+    RetiredEntity, UiGrids, UiHud,
 };
 use retreat_gameplay_api::{
     ABILITY_KEY_COUNT, AbilityCatalog, AbilityCooldowns, Announcement, CharacterProgress, Health,
@@ -217,6 +219,12 @@ fn show_hud(world: &mut World) {
     let body = player
         .and_then(|player| playing_body(world, player))
         .map(|(body, _)| body);
+    // While item windows are open the bottom lines step aside: the windows need that room (in a
+    // short view such as a browser's 1264 x 625 they ran over the bars, 2026-11-28).
+    let windows_open = world
+        .get_resource::<UiGrids>()
+        .is_some_and(|grids| grids.views().next().is_some());
+    let bottom = body.filter(|_| !windows_open);
     let bar = |text: String, fill: f32, color: Color| Line {
         text,
         fill: Some(fill),
@@ -234,7 +242,7 @@ fn show_hud(world: &mut World) {
         },
     };
     let mut lines: Vec<(&str, Option<Line>)> = Vec::new();
-    let health = body.and_then(|body| world.get::<Health>(body).copied());
+    let health = bottom.and_then(|body| world.get::<Health>(body).copied());
     lines.push((
         HEALTH_WIDGET,
         health.map(|health| {
@@ -245,7 +253,7 @@ fn show_hud(world: &mut World) {
             )
         }),
     ));
-    let vitals = body.and_then(|body| world.get::<Vitals>(body).copied());
+    let vitals = bottom.and_then(|body| world.get::<Vitals>(body).copied());
     lines.push((
         STAMINA_WIDGET,
         vitals.map(|vitals| {
@@ -266,7 +274,7 @@ fn show_hud(world: &mut World) {
             )
         }),
     ));
-    let progress = body.and_then(|body| world.get::<CharacterProgress>(body).cloned());
+    let progress = bottom.and_then(|body| world.get::<CharacterProgress>(body).cloned());
     lines.push((
         XP_WIDGET,
         progress.map(|progress| {
@@ -294,7 +302,7 @@ fn show_hud(world: &mut World) {
     );
     lines.push((
         ABILITIES_WIDGET,
-        (!abilities.is_empty()).then(|| text(abilities, Color::WHITE)),
+        (!abilities.is_empty() && !windows_open).then(|| text(abilities, Color::WHITE)),
     ));
     let protection = body.and_then(|body| world.get::<Protection>(body).copied());
     lines.push((
