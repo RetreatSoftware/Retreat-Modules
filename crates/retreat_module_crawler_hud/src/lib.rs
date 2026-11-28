@@ -12,7 +12,8 @@
 //! - The bottom lines (bars and abilities) step aside **while item windows are open** (the engine's
 //!   `UiGrids` shows any), so the windows keep the room they need in a short view.
 //! - **Middle:** "Protected N s" while the contract's `Protection` lasts ([`PROTECTION_WIDGET`]).
-//! - **Top center:** the newest `Announcement` this machine receives in its character's area
+//! - **Top center:** the newest `Announcement` (least time gone, `Announcement::age_ticks`) this
+//!   machine receives in its character's area
 //!   ([`ANNOUNCEMENT_WIDGET`]; the engine sends a dungeon's announcements only to those in it).
 //!
 //! With [`CrawlerHudConfig::cover_text_readouts`] (on by default) the facts drawn here are left out
@@ -325,7 +326,9 @@ fn show_hud(world: &mut World) {
         query
             .iter(world)
             .filter(|(_, pose)| area.contains(pose.translation))
-            .max_by_key(|(announcement, _)| announcement.ticks_left)
+            // The newest (least time gone), not the longest-lived: a long extraction notice must
+            // not hide a later arrival.
+            .min_by_key(|(announcement, _)| (announcement.age_ticks(), announcement.text.clone()))
             .map(|(announcement, _)| announcement.text.clone())
     });
     lines.push((

@@ -105,25 +105,18 @@ fn the_hud_follows_the_character_and_hides_what_it_lacks() {
             Protection { ticks_left: 64 },
         ))
         .id();
+    // An older long-lived notice (an extraction portal, 90 s, 30 s gone) and a newer short one (an
+    // arrival, 20 s, just made): the newer shows. One in another area never does.
+    let mut old = Announcement::new("old", 5760);
+    old.ticks_left = 3840;
+    app.world_mut()
+        .spawn((old, NetPose::at(Vec3::new(480.0, 0.0, 0.0))));
     app.world_mut().spawn((
-        Announcement {
-            text: "old".to_string(),
-            ticks_left: 10,
-        },
-        NetPose::at(Vec3::new(480.0, 0.0, 0.0)),
-    ));
-    app.world_mut().spawn((
-        Announcement {
-            text: "Someone arrived".to_string(),
-            ticks_left: 900,
-        },
+        Announcement::new("Someone arrived", 1280),
         NetPose::at(Vec3::new(474.0, 0.0, 0.0)),
     ));
     app.world_mut().spawn((
-        Announcement {
-            text: "elsewhere".to_string(),
-            ticks_left: 2000,
-        },
+        Announcement::new("elsewhere", 100),
         NetPose::at(Vec3::new(0.0, 0.0, 0.0)),
     ));
     app.update();

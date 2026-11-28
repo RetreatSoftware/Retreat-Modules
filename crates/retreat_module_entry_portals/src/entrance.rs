@@ -98,10 +98,7 @@ pub(crate) fn announce_arrival(world: &mut World, entrance: &DungeonEntrance) {
         NetPose::at(entrance.feet),
         Transform::from_translation(entrance.feet),
         NetZoneWide,
-        Announcement {
-            text: ARRIVAL_TEXT.to_string(),
-            ticks_left: lifetime,
-        },
+        Announcement::new(ARRIVAL_TEXT, lifetime),
         ArrivalAnnouncement {
             ticks_left: lifetime,
         },

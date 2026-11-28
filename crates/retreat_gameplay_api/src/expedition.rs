@@ -156,11 +156,31 @@ impl NetState for MapMarker {
 }
 
 /// A message for everyone who receives the entity (shared; the engine sends it to the clients of
-/// its area). `ticks_left` counts down on the machine that decides the game; the owner removes it.
+/// its area). `ticks_left` counts down from `lifetime_ticks` on the machine that decides the game;
+/// the owner removes it. The newest announcement is the one with the least time gone
+/// ([`Announcement::age_ticks`]), whatever its lifetime.
 #[derive(Component, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Announcement {
     pub text: String,
     pub ticks_left: u32,
+    /// How long it is shown in all.
+    pub lifetime_ticks: u32,
+}
+
+impl Announcement {
+    /// A new announcement shown for `lifetime_ticks`.
+    pub fn new(text: impl Into<String>, lifetime_ticks: u32) -> Self {
+        Self {
+            text: text.into(),
+            ticks_left: lifetime_ticks,
+            lifetime_ticks,
+        }
+    }
+
+    /// Ticks since it was made (0: new).
+    pub fn age_ticks(&self) -> u32 {
+        self.lifetime_ticks.saturating_sub(self.ticks_left)
+    }
 }
 
 impl NetState for Announcement {
@@ -239,6 +259,15 @@ mod tests {
         assert_eq!(spots.near(Vec3::new(1.0, 0.0, 0.0)).unwrap().name, "a");
         assert_eq!(spots.near(Vec3::new(2.0, 0.0, 0.0)).unwrap().name, "b");
         assert!(spots.near(Vec3::new(9.0, 0.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn an_announcement_knows_its_age_whatever_its_lifetime() {
+        let mut long = Announcement::new("long", 5000);
+        long.ticks_left = 4000;
+        let short = Announcement::new("short", 100);
+        assert_eq!(long.age_ticks(), 1000);
+        assert_eq!(short.age_ticks(), 0, "the newer one, though it ends sooner");
     }
 
     #[test]

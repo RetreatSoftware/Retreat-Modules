@@ -185,10 +185,7 @@ fn open_portal(world: &mut World, spot: &ExtractionSpot) {
     if config.announced {
         portal.insert((
             NetZoneWide,
-            Announcement {
-                text: "An extraction portal opened".to_string(),
-                ticks_left: lifetime,
-            },
+            Announcement::new("An extraction portal opened", lifetime),
         ));
     }
 }
