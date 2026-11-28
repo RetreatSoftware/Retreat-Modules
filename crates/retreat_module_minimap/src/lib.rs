@@ -8,8 +8,9 @@
 //!   [`MinimapConfig::wall_min_height`] above the ground (floors are not drawn).
 //! - **Marks**, drawn in this order (the last on top): every entity with the contract's
 //!   `MapMarker` that this machine receives and that lies in the same area (by name), then the
-//!   character itself (always the last marker, so it is never hidden and scripts can find it): entrance portals (announced to the whole dungeon), extraction portals (those the
-//!   engine sends this machine), kill reveals (small and faint: the bible's "briefly and subtly").
+//!   character itself (always the last marker, so it is never hidden and scripts can find it).
+//!   Marks: the dungeon's entrance and extraction portals (both sent to the whole dungeon), kill
+//!   reveals (small and faint: the bible's "briefly and subtly").
 //!   What reaches a machine is the server's interest rule, so the minimap shows nothing it should
 //!   not know. Party members come with the party module (phase 5).
 //! - Hidden while this machine plays no character, and **while item windows are open** (the

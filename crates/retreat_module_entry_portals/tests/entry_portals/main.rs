@@ -1,5 +1,6 @@
-//! Entry portals with only Bevy and the contract crates: the maximum entry level, a random arrival
-//! point of the dungeon, the announced entrance portal and the protection that attacking ends.
+//! Entry portals with only Bevy and the contract crates: the maximum entry level, the dungeon's fixed
+//! entrance where everyone arrives, the announced arrival, the short way out and the protection that
+//! attacking ends.
 
 use bevy::prelude::*;
 use retreat_engine_api::{
@@ -24,6 +25,9 @@ fn area(id: &str, safe: bool, min: Vec2, max: Vec2, max_level: Option<u32>) -> A
         home: safe,
     }
 }
+
+/// The dungeon's fixed entrance.
+const ENTRANCE: Vec3 = Vec3::new(505.0, 0.0, 0.0);
 
 const DUNGEON_POINTS: [Vec3; 3] = [
     Vec3::new(510.0, 0.0, 0.0),
@@ -61,6 +65,12 @@ fn app() -> App {
         radius: 2.0,
         dungeon: AreaId("dungeon".to_string()),
     }]));
+    world.insert_resource(DungeonEntrances(vec![DungeonEntrance {
+        name: "gate".to_string(),
+        feet: ENTRANCE,
+        yaw: 1.0,
+        radius: 1.5,
+    }]));
     world.insert_resource(SoloPlayer(Some(PlayerId(0))));
     app
 }
@@ -96,69 +106,127 @@ fn ok(app: &mut App, line: &str) {
     run(app, line).unwrap_or_else(|error| panic!("`{line}` failed: {error}"));
 }
 
-fn entrances(app: &mut App) -> Vec<(Vec3, Announcement)> {
+/// The arrival announcements this machine has: place and text (each sent to the whole dungeon).
+fn announcements(app: &mut App) -> Vec<(Vec3, String)> {
     let world = app.world_mut();
     world
-        .query_filtered::<(&MapMarker, &Transform, &Announcement, Has<NetZoneWide>), (
+        .query_filtered::<(&Transform, &Announcement, Has<NetZoneWide>), (
             Without<RetiredEntity>,
             Without<RemoveNetEntity>,
         )>()
         .iter(world)
-        .filter(|(marker, ..)| marker.kind == MarkerKind::EntrancePortal)
-        .map(|(_, transform, announcement, zone_wide)| {
+        .map(|(transform, announcement, zone_wide)| {
             assert!(zone_wide, "the whole dungeon is told");
-            (transform.translation, announcement.clone())
+            (transform.translation, announcement.text.clone())
         })
         .collect()
 }
 
-#[test]
-fn entering_puts_the_character_at_a_random_arrival_point_announced_to_the_dungeon() {
-    let mut app = app();
-    let body = ada(&mut app, Vec3::new(0.5, 0.0, -25.0), 3);
-    ok(&mut app, "portal.enter");
-    let world = app.world();
-    let teleport = world.get::<PhysicsTeleport>(body).expect("sent").0;
-    let feet = teleport - Vec3::Y * 0.9;
-    assert!(
-        DUNGEON_POINTS
-            .iter()
-            .any(|point| point.distance(feet) < 1.0e-3),
-        "a dungeon arrival point, got {feet}"
-    );
-    assert_eq!(world.get::<InArea>(body).unwrap().0.0, "dungeon");
-    assert!(world.get::<Protection>(body).is_some(), "protected");
-    let portals = entrances(&mut app);
-    assert_eq!(portals.len(), 1);
-    assert!(
-        portals[0].0.distance(feet) < 1.0e-3,
-        "the portal is at the arrival"
-    );
-    assert_eq!(portals[0].1.text, "Someone arrived: a portal opened");
-    assert!(
-        retreat_engine_api::ui_text_width(&portals[0].1.text, 18.0)
-            <= retreat_engine_api::HUD_TEXT_WIDTH,
-        "fits the HUD's text box"
-    );
-    ok(&mut app, "assert.entrance_portals 1");
+/// Ada stands where she arrived (the physics step would put her there).
+fn stand_at_arrival(app: &mut App, body: Entity) {
+    let to = app.world().get::<PhysicsTeleport>(body).expect("sent").0;
+    app.world_mut()
+        .entity_mut(body)
+        .insert(Transform::from_translation(to))
+        .remove::<PhysicsTeleport>();
 }
 
 #[test]
-fn arrivals_are_random_among_the_dungeon_points() {
-    let mut seen = Vec::new();
-    for seed in 0..12 {
-        let mut app = app();
-        app.insert_resource(SimulationRng::from_seed(seed));
-        let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
-        ok(&mut app, "portal.enter");
-        let at = app.world().get::<PhysicsTeleport>(body).unwrap().0;
-        if !seen.iter().any(|known: &Vec3| known.distance(at) < 1.0e-3) {
-            seen.push(at);
-        }
-    }
+fn everyone_arrives_at_the_dungeons_fixed_entrance_and_the_dungeon_is_told() {
+    let mut app = app();
+    tick(&mut app);
+    ok(&mut app, "assert.entrance_portals 1");
+    let body = ada(&mut app, Vec3::new(0.5, 0.0, -25.0), 3);
+    ok(&mut app, "portal.enter");
+    let world = app.world();
+    let feet = world.get::<PhysicsTeleport>(body).expect("sent").0 - Vec3::Y * 0.9;
     assert!(
-        seen.len() >= 2,
-        "more than one arrival point is used: {seen:?}"
+        feet.distance(ENTRANCE) < 1.0e-3,
+        "at the entrance, got {feet}"
+    );
+    assert_eq!(world.get::<InArea>(body).unwrap().0.0, "dungeon");
+    assert_eq!(world.get::<LookAngles>(body).unwrap().yaw, 1.0);
+    assert!(world.get::<Protection>(body).is_some(), "protected");
+    ok(&mut app, "assert.way_out ada yes");
+    let told = announcements(&mut app);
+    assert_eq!(told.len(), 1);
+    assert!(told[0].0.distance(ENTRANCE) < 1.0e-3, "told where");
+    assert_eq!(told[0].1, ARRIVAL_TEXT);
+    assert!(
+        retreat_engine_api::ui_text_width(ARRIVAL_TEXT, 18.0) <= retreat_engine_api::HUD_TEXT_WIDTH,
+        "fits the HUD's text box"
+    );
+    // A second arrival: the same entrance, a second announcement; still one entrance portal.
+    stand_at_arrival(&mut app, body);
+    app.world_mut()
+        .entity_mut(body)
+        .insert(Transform::from_xyz(0.0, 0.9, -25.0));
+    ok(&mut app, "portal.enter");
+    let again = app.world().get::<PhysicsTeleport>(body).unwrap().0 - Vec3::Y * 0.9;
+    assert!(again.distance(ENTRANCE) < 1.0e-3);
+    assert_eq!(announcements(&mut app).len(), 2);
+    tick(&mut app);
+    ok(&mut app, "assert.entrance_portals 1");
+    assert!(
+        DUNGEON_POINTS
+            .iter()
+            .all(|point| point.distance(ENTRANCE) > 1.0),
+        "the area's spawn points are not used for arrivals"
+    );
+}
+
+#[test]
+fn the_entrance_lets_the_arrival_out_only_right_after_arriving() {
+    let mut app = app();
+    let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
+    ok(&mut app, "portal.enter");
+    stand_at_arrival(&mut app, body);
+    ok(&mut app, "portal.leave");
+    let home = app
+        .world()
+        .get::<PhysicsTeleport>(body)
+        .expect("sent home")
+        .0;
+    assert_eq!(
+        home - Vec3::Y * 0.9,
+        Vec3::new(0.0, 0.0, 8.0),
+        "the city's point"
+    );
+    assert_eq!(app.world().get::<InArea>(body).unwrap().0.0, "city");
+    ok(&mut app, "assert.way_out ada no");
+    // Again, and wait past the 5 s: the way out is closed.
+    app.world_mut()
+        .entity_mut(body)
+        .insert(Transform::from_xyz(0.0, 0.9, -25.0))
+        .remove::<PhysicsTeleport>();
+    ok(&mut app, "portal.enter");
+    stand_at_arrival(&mut app, body);
+    for _ in 0..319 {
+        tick(&mut app);
+    }
+    ok(&mut app, "assert.way_out ada yes");
+    tick(&mut app);
+    ok(&mut app, "assert.way_out ada no");
+    ok(&mut app, "portal.leave");
+    assert!(
+        app.world().get::<PhysicsTeleport>(body).is_none(),
+        "not sent"
+    );
+    ok(&mut app, "assert.portal_notice The way out is closed");
+    // In time but away from the entrance: nothing either.
+    app.world_mut()
+        .entity_mut(body)
+        .insert(Transform::from_xyz(0.0, 0.9, -25.0));
+    ok(&mut app, "portal.enter");
+    app.world_mut()
+        .entity_mut(body)
+        .insert(Transform::from_xyz(515.0, 0.9, 0.0))
+        .remove::<PhysicsTeleport>();
+    ok(&mut app, "portal.leave");
+    assert!(app.world().get::<PhysicsTeleport>(body).is_none());
+    ok(
+        &mut app,
+        "assert.portal_notice Stand in the entrance to leave",
     );
 }
 
@@ -175,7 +243,7 @@ fn a_character_above_the_maximum_entry_level_is_refused_and_underleveled_entry_i
         &mut app,
         "assert.portal_notice Level 10 is too high (at most 9)",
     );
-    assert!(entrances(&mut app).is_empty(), "nothing announced");
+    assert!(announcements(&mut app).is_empty(), "nothing announced");
     app.world_mut().entity_mut(body).insert(CharacterLevel(1));
     ok(&mut app, "portal.enter");
     assert!(app.world().get::<PhysicsTeleport>(body).is_some());
@@ -221,16 +289,18 @@ fn protection_lasts_its_time_and_ends_at_once_on_an_attack() {
 }
 
 #[test]
-fn an_entrance_portal_is_gone_after_its_time() {
+fn an_arrival_announcement_is_gone_after_its_time() {
     let mut app = app();
     app.insert_resource(EntryPortalsConfig {
-        entrance_seconds: 1.0,
+        announcement_seconds: 1.0,
         ..EntryPortalsConfig::default()
     });
     ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
     ok(&mut app, "portal.enter");
+    assert_eq!(announcements(&mut app).len(), 1);
     for _ in 0..70 {
         tick(&mut app);
     }
-    ok(&mut app, "assert.entrance_portals 0");
+    assert!(announcements(&mut app).is_empty());
+    ok(&mut app, "assert.entrance_portals 1");
 }

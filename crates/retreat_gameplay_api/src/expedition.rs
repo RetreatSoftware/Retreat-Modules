@@ -3,7 +3,7 @@
 //!
 //! | Type | Written by | Read by |
 //! |---|---|---|
-//! | [`EntryPortalSpots`], [`ExtractionSpots`] (resources, map data) | the map module | entry portals, extraction portals, minimap |
+//! | [`EntryPortalSpots`], [`DungeonEntrances`], [`ExtractionSpots`] (resources, map data) | the map module | entry portals, extraction portals, minimap |
 //! | [`Protection`] (component, shared) | entry portals (on arrival; counted down, cancelled by attacking) | `crawler_health` (no hit lands), HUD |
 //! | [`AttackStarted`] (message, written by command handlers before `GameplaySystems::Act`) | melee, ranged, abilities | entry portals (cancel the protection) |
 //! | [`Lingering`] (component, shared) | `player_spawn` (a disconnected body left in a dangerous area) | HUD, visuals |
@@ -13,11 +13,14 @@
 //! | [`GameWorld`] (resource) | `account` (its world id) | modules that save per world (corpses) |
 //!
 //! Helpers every module that moves a character between areas uses: [`city_arrival`] (where a
-//! character lands in the home area), [`random_arrival`] (a random spawn point of an area: the
-//! bible's random arrival point) and [`send_character_to`] (teleport, area and facing at once).
+//! character lands in the home area) and [`send_character_to`] (teleport, area and facing at once).
+//!
+//! **Arrival** (decided with the user 2026-11-28, changing the bible's random arrival point): each
+//! dungeon has one fixed, permanent entrance portal ([`DungeonEntrances`], map data) where every
+//! character entering it arrives.
 
 use bevy::prelude::*;
-use retreat_engine_api::{NetState, PhysicsTeleport, RetiredEntity, SimulationRng};
+use retreat_engine_api::{NetState, PhysicsTeleport, RetiredEntity};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -52,6 +55,40 @@ impl EntryPortalSpots {
                 let db = b.position.xz().distance(feet.xz());
                 da.total_cmp(&db).then_with(|| a.name.cmp(&b.name))
             })
+    }
+}
+
+/// The fixed, permanent entrance portal of a dungeon (map data; see the module docs): where every
+/// character entering the dungeon arrives (its feet and facing) and how near a character's feet must
+/// be to use it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DungeonEntrance {
+    /// Unique in the map; lowercase, digits and `_`.
+    pub name: String,
+    pub feet: Vec3,
+    pub yaw: f32,
+    pub radius: f32,
+}
+
+/// The loaded map's dungeon entrances (at most one per area).
+#[derive(Resource, Debug, Clone, Default, PartialEq)]
+pub struct DungeonEntrances(pub Vec<DungeonEntrance>);
+
+impl DungeonEntrances {
+    /// The entrance lying in area `area`.
+    pub fn of_area(&self, areas: &MapAreas, area: &AreaId) -> Option<&DungeonEntrance> {
+        self.0.iter().find(|entrance| {
+            areas
+                .at(entrance.feet)
+                .is_some_and(|found| found.id == *area)
+        })
+    }
+
+    /// The entrance whose reach holds `feet`.
+    pub fn near(&self, feet: Vec3) -> Option<&DungeonEntrance> {
+        self.0
+            .iter()
+            .find(|entrance| entrance.feet.xz().distance(feet.xz()) <= entrance.radius)
     }
 }
 
@@ -100,7 +137,7 @@ impl NetState for Lingering {
 /// What a map marker shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MarkerKind {
-    /// Where a character arrived (an announced entrance portal).
+    /// A dungeon's fixed entrance portal.
     EntrancePortal,
     /// An open extraction portal.
     ExtractionPortal,
@@ -168,18 +205,6 @@ pub fn city_arrival(world: &mut World, except: Option<Entity>) -> Option<SpawnPo
     choose_spawn_point(&points, &occupied).map(|index| points[index])
 }
 
-/// A random spawn point of area `area` (from the simulation's seeded dice). `None` when the area has
-/// none.
-pub fn random_arrival(world: &mut World, area: &AreaId) -> Option<SpawnPoint> {
-    let area = world.resource::<MapAreas>().get(&area.0)?.clone();
-    let points = MapAreas::spawn_points_in(&world.resource::<SpawnPoints>().0, &area);
-    if points.is_empty() {
-        return None;
-    }
-    let roll = world.resource_mut::<SimulationRng>().0.next_u64();
-    Some(points[(roll % points.len() as u64) as usize])
-}
-
 /// Puts `body` at `place`: a teleport (applied in the physics step), the area of the place at once
 /// and the place's facing.
 pub fn send_character_to(world: &mut World, body: Entity, place: SpawnPoint) {
@@ -214,5 +239,38 @@ mod tests {
         assert_eq!(spots.near(Vec3::new(1.0, 0.0, 0.0)).unwrap().name, "a");
         assert_eq!(spots.near(Vec3::new(2.0, 0.0, 0.0)).unwrap().name, "b");
         assert!(spots.near(Vec3::new(9.0, 0.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn each_dungeon_has_its_entrance() {
+        let area = |id: &str, x: f32| crate::Area {
+            id: AreaId(id.to_string()),
+            name: id.to_string(),
+            rules: crate::AreaRules {
+                safe: false,
+                pvp: true,
+                tier: 1,
+                max_entry_level: None,
+            },
+            min: Vec2::new(x - 10.0, -10.0),
+            max: Vec2::new(x + 10.0, 10.0),
+            home: false,
+        };
+        let areas = MapAreas(vec![area("a", 0.0), area("b", 100.0)]);
+        let entrances = DungeonEntrances(vec![DungeonEntrance {
+            name: "b_gate".to_string(),
+            feet: Vec3::new(95.0, 0.0, 0.0),
+            yaw: 0.0,
+            radius: 1.5,
+        }]);
+        let b = entrances.of_area(&areas, &AreaId("b".to_string())).unwrap();
+        assert_eq!(b.name, "b_gate");
+        assert!(
+            entrances
+                .of_area(&areas, &AreaId("a".to_string()))
+                .is_none()
+        );
+        assert!(entrances.near(Vec3::new(96.0, 0.0, 0.5)).is_some());
+        assert!(entrances.near(Vec3::new(98.0, 0.0, 0.0)).is_none());
     }
 }

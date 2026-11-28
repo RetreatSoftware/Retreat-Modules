@@ -8,23 +8,31 @@
 //!   allowed. A refusal is the player's notice ([`PortalNotice`], shown at the top center while the
 //!   character stands in the portal), never a command error. Notices and announcements are short
 //!   (they must fit the HUD's text box, `HUD_TEXT_WIDTH`, or they run over the corner panels).
-//! - **Random arrival point:** a random spawn point of the dungeon area (seeded dice,
-//!   `random_arrival`). An **entrance portal appears there and everyone in the dungeon is told
-//!   where**: an entity `entrance_<n>` with the contract's `MapMarker` (entrance portal, for the
-//!   minimap) and `Announcement`, sent to every client in that dungeon however far
-//!   (`NetZoneWide`), for [`EntryPortalsConfig::entrance_seconds`]. It is only a marker: nobody
-//!   leaves through it.
+//! - **Fixed entrance** (decided with the user 2026-11-28, changing the bible's random arrival
+//!   point): each dungeon has one permanent entrance portal (the contract's `DungeonEntrances`, map
+//!   data), an entity `entrance_<name>` with the contract's `MapMarker` sent to the whole dungeon
+//!   (`NetZoneWide`), so every minimap there shows it. **Everyone entering arrives there.** Each
+//!   arrival is **announced to everyone in the dungeon** (an `Announcement` entity `arrival_<n>` at
+//!   the entrance, zone-wide, for [`EntryPortalsConfig::announcement_seconds`]).
+//! - **The way out:** the entrance takes a character back to the city (`portal.leave`, the
+//!   "Entrance" panel while standing in it) only right after its own arrival: for
+//!   [`EntryPortalsConfig::way_out_seconds`] (the user's 5 s, placeholder; [`WayOut`], counted on
+//!   every machine). After that it cannot be used to leave (the notice says so).
 //! - **Protection:** the arriving character gets the contract's `Protection` for
 //!   [`EntryPortalsConfig::protection_seconds`] (the bible's 4 s): no hit lands on it
 //!   (`crawler_health`). It ends at once when the character attacks (the contract's
 //!   `AttackStarted`, from every attack and ability). Counted on every machine (shared state).
 //!
-//! Commands: `portal.enter`, `assert.protected <entity>`, `assert.unprotected <entity>`,
+//! Commands: `portal.enter`, `portal.leave`, `assert.protected <entity>`,
+//! `assert.unprotected <entity>`, `assert.way_out <entity> <yes|no>`,
 //! `assert.entrance_portals <count>` (entrance portals this machine sees),
 //! `assert.portal_notice <text...>` (this machine's player).
 
 mod commands;
+mod entrance;
 mod looks;
+
+pub use entrance::{ARRIVAL_TEXT, WayOut, entrance_entity_name};
 
 use bevy::prelude::*;
 use retreat_engine_api::{
@@ -39,15 +47,19 @@ use serde::{Deserialize, Serialize};
 pub struct EntryPortalsConfig {
     /// How long an arrival is protected (the bible: 4 s).
     pub protection_seconds: f32,
-    /// How long an entrance portal stays announced and on the minimap (placeholder).
-    pub entrance_seconds: f32,
+    /// How long an arrival stays announced (placeholder).
+    pub announcement_seconds: f32,
+    /// How long after arriving a character may still leave through the entrance (the user's 5 s,
+    /// placeholder).
+    pub way_out_seconds: f32,
 }
 
 impl Default for EntryPortalsConfig {
     fn default() -> Self {
         Self {
             protection_seconds: 4.0,
-            entrance_seconds: 20.0,
+            announcement_seconds: 20.0,
+            way_out_seconds: 5.0,
         }
     }
 }
@@ -64,14 +76,14 @@ impl NetState for PortalNotice {
     const ID: &'static str = "entry_portals.notice";
 }
 
-/// On an entrance portal, where the game is decided: the ticks it has left.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EntrancePortal {
-    pub ticks_left: u32,
-}
-
 pub(crate) const PANEL: &str = "entry_portal";
 pub(crate) const NOTICE_WIDGET: &str = "entry_portal_notice";
+pub(crate) const EXIT_PANEL: &str = "entrance_exit";
+const EXIT_ENTRIES: &[UiButtonEntry] = &[UiButtonEntry {
+    id: "leave",
+    label: "Leave the dungeon",
+    command_line: "portal.leave",
+}];
 const PANEL_ENTRIES: &[UiButtonEntry] = &[UiButtonEntry {
     id: "enter",
     label: "Enter the portal",
@@ -88,15 +100,32 @@ impl Plugin for EntryPortalsModulePlugin {
         let config = app.world().resource::<EntryPortalsConfig>().clone();
         for (name, value) in [
             ("protection_seconds", config.protection_seconds),
-            ("entrance_seconds", config.entrance_seconds),
+            ("announcement_seconds", config.announcement_seconds),
+            ("way_out_seconds", config.way_out_seconds),
         ] {
             if !(value.is_finite() && value >= 0.0) {
                 panic!("invalid EntryPortalsConfig: {name} must be 0 or more, got {value}");
             }
         }
         app.register_net_state::<PortalNotice>()
+            .register_net_state::<WayOut>()
             .register_command("portal.enter", "portal.enter", commands::enter_command)
             .allow_client_command("portal.enter")
+            .register_command("portal.leave", "portal.leave", entrance::leave_command)
+            .allow_client_command("portal.leave")
+            .register_command(
+                "assert.way_out",
+                "assert.way_out <entity> <yes|no>",
+                commands::assert_way_out,
+            )
+            .register_panel(UiPanel {
+                id: EXIT_PANEL,
+                title: Some("Entrance"),
+                anchor: PanelAnchor::TopLeft,
+                direction: PanelDirection::Column,
+                entries: EXIT_ENTRIES,
+                visible: false,
+            })
             .register_command(
                 "assert.protected",
                 "assert.protected <entity>",
@@ -133,7 +162,12 @@ impl Plugin for EntryPortalsModulePlugin {
             })
             .add_systems(
                 FixedUpdate,
-                (protect_until_attack, commands::age_entrance_portals)
+                (
+                    entrance::keep_entrances,
+                    protect_until_attack,
+                    count_down_way_out,
+                    entrance::age_announcements,
+                )
                     .chain()
                     .in_set(GameplaySystems::Act),
             )
@@ -160,6 +194,20 @@ fn protect_until_attack(
             commands.entity(entity).remove::<Protection>();
         } else {
             protection.ticks_left -= 1;
+        }
+    }
+}
+
+/// Every machine: the way out through the entrance closes after its time.
+fn count_down_way_out(
+    mut open: Query<(Entity, &mut WayOut), Without<RetiredEntity>>,
+    mut commands: Commands,
+) {
+    for (entity, mut way_out) in &mut open {
+        if way_out.ticks_left <= 1 {
+            commands.entity(entity).remove::<WayOut>();
+        } else {
+            way_out.ticks_left -= 1;
         }
     }
 }

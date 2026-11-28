@@ -9,7 +9,7 @@ use retreat_engine_api::{
 use retreat_gameplay_api::*;
 use retreat_module_extraction_portals::*;
 
-fn app(config: ExtractionPortalsConfig) -> App {
+fn app_with(config: ExtractionPortalsConfig) -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .init_resource::<CommandRegistry>()
@@ -55,6 +55,10 @@ fn app(config: ExtractionPortalsConfig) -> App {
             .to_vec(),
     ));
     app
+}
+
+fn app(config: ExtractionPortalsConfig) -> App {
+    app_with(config)
 }
 
 fn quick(chance: u32) -> ExtractionPortalsConfig {
@@ -116,8 +120,8 @@ fn a_sure_chance_opens_one_portal_per_area_at_a_spot_and_it_closes_after_its_tim
     assert_eq!(open.len(), 1, "at most one per area");
     assert!(["west", "middle", "east"].contains(&open[0].0.as_str()));
     assert!(
-        !open[0].2,
-        "not announced by default: only those near get it"
+        open[0].2,
+        "announced to the whole dungeon by default (decided with the user)"
     );
     for _ in 0..64 {
         tick(&mut app);
@@ -186,15 +190,18 @@ fn the_dead_and_the_far_do_not_extract() {
 }
 
 #[test]
-fn announced_portals_reach_the_whole_dungeon() {
-    let mut app = app(ExtractionPortalsConfig {
-        announced: true,
-        ..quick(0)
-    });
+fn announced_portals_reach_the_whole_dungeon_unless_turned_off() {
+    let mut app = app(quick(0));
     run(&mut app, "extraction.open_now east").unwrap();
     let open = portals(&mut app);
     assert!(open[0].2, "zone-wide");
     let world = app.world_mut();
     let announcements = world.query::<&Announcement>().iter(world).count();
     assert_eq!(announcements, 1);
+    let mut quiet = app_with(ExtractionPortalsConfig {
+        announced: false,
+        ..quick(0)
+    });
+    run(&mut quiet, "extraction.open_now east").unwrap();
+    assert!(!portals(&mut quiet)[0].2, "found by exploring");
 }

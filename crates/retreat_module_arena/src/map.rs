@@ -2,8 +2,8 @@
 
 use bevy::prelude::*;
 use retreat_gameplay_api::{
-    Area, CharacterSize, ChestSpot, EntryPortalSpot, ExtractionSpot, MAX_PLAYERS, MapAreas,
-    MonsterSpot, PickupSpot, ServiceSpot, SpawnPoint,
+    Area, CharacterSize, ChestSpot, DungeonEntrance, EntryPortalSpot, ExtractionSpot, MAX_PLAYERS,
+    MapAreas, MonsterSpot, PickupSpot, ServiceSpot, SpawnPoint,
 };
 
 /// Surfaces closer than this are touching, not overlapping (metres).
@@ -63,6 +63,9 @@ pub struct ArenaMap {
     pub entry_portals: Vec<EntryPortalSpot>,
     /// Where extraction portals may open in the dungeons (crawler phase 4).
     pub extraction_spots: Vec<ExtractionSpot>,
+    /// Each dungeon's one fixed entrance portal, where everyone entering it arrives (crawler phase
+    /// 4, decided with the user).
+    pub dungeon_entrances: Vec<DungeonEntrance>,
 }
 
 /// Why a character cannot appear at `spawn`, or `None` when it can: its bounding box (a little
@@ -162,6 +165,10 @@ pub fn validate_map(map: &ArenaMap) -> Vec<String> {
         .entry_portals
         .iter()
         .map(|spot| ("entry portal", &spot.name, spot.position));
+    let entrance_places = map
+        .dungeon_entrances
+        .iter()
+        .map(|spot| ("dungeon entrance", &spot.name, spot.feet));
     for portal in &map.entry_portals {
         let from = areas.at(portal.position);
         if from.is_some_and(|area| !area.rules.safe) {
@@ -175,19 +182,26 @@ pub fn validate_map(map: &ArenaMap) -> Vec<String> {
                 "entry portal `{}` leads to area `{}`, which the map does not have",
                 portal.name, portal.dungeon.0
             )),
-            Some(target) if MapAreas::spawn_points_in(&map.spawn_points, target).is_empty() => {
-                problems.push(format!(
-                    "entry portal `{}` leads to `{}`, which has no spawn point to arrive at",
-                    portal.name, portal.dungeon.0
-                ))
+            Some(target) => {
+                let entrances = map
+                    .dungeon_entrances
+                    .iter()
+                    .filter(|entrance| target.contains(entrance.feet))
+                    .count();
+                if entrances != 1 {
+                    problems.push(format!(
+                        "entry portal `{}` leads to `{}`, which has {entrances} entrances; a dungeon needs exactly 1 (`dungeon_entrances`)",
+                        portal.name, portal.dungeon.0
+                    ));
+                }
             }
-            Some(_) => {}
         }
     }
     for (what, name, feet) in monster_places
         .chain(chest_places)
         .chain(extraction_places)
         .chain(portal_places)
+        .chain(entrance_places)
     {
         if spot_names.contains(&name.as_str()) {
             problems.push(format!("{what} name `{name}` is used twice"));

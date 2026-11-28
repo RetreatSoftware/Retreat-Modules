@@ -10,9 +10,10 @@
 //!   spot of that area (seeded dice), so sometimes there is none. A portal is an entity
 //!   `extraction_<n>` with [`ExtractionPortal`] (shared) and the contract's `MapMarker`; it closes
 //!   after [`ExtractionPortalsConfig::lifetime_seconds`].
-//! - **Who knows:** by default the engine sends a portal only to the clients near it, like any
-//!   thing in a dungeon (found by exploring). [`ExtractionPortalsConfig::announced`] sends it to the
-//!   whole dungeon with an announcement instead (a question to the user; off until answered).
+//! - **Everyone in the dungeon is told** (decided with the user 2026-11-28): a portal is sent to
+//!   every client in its dungeon however far (`NetZoneWide`), so every minimap there shows it, with
+//!   an announcement. [`ExtractionPortalsConfig::announced`] off would leave portals to be found by
+//!   exploring (only those near receive them).
 //! - **Reaching one:** a living character whose feet come within the portal's reach is sent to the
 //!   city's arrival point (`city_arrival`) at once, carrying everything it carries (its containers
 //!   are its own and stay saved; nothing moves).
@@ -45,7 +46,8 @@ pub struct ExtractionPortalsConfig {
     pub max_open_per_area: u32,
     /// How near a character's feet must come (horizontal metres).
     pub reach: f32,
-    /// Tell the whole dungeon (see the module docs). Off: only those near see it.
+    /// Tell the whole dungeon (decided with the user: on; see the module docs). Off: only those
+    /// near see it.
     pub announced: bool,
 }
 
@@ -57,7 +59,7 @@ impl Default for ExtractionPortalsConfig {
             lifetime_seconds: 90.0,
             max_open_per_area: 1,
             reach: 1.5,
-            announced: false,
+            announced: true,
         }
     }
 }

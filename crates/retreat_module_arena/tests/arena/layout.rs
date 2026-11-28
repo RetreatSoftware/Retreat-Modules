@@ -259,8 +259,14 @@ fn the_city_portal_leads_into_the_dungeon_and_every_extraction_spot_is_reachable
     );
     assert_eq!(portal.dungeon.0, "dungeon_placeholder");
     let dungeon = areas.get("dungeon_placeholder").unwrap().clone();
-    let arrivals = retreat_gameplay_api::MapAreas::spawn_points_in(&map.spawn_points, &dungeon);
-    assert!(arrivals.len() >= 4, "arrival points in every room");
+    let mut arrivals = retreat_gameplay_api::MapAreas::spawn_points_in(&map.spawn_points, &dungeon);
+    assert!(arrivals.len() >= 4, "spawn points in every room");
+    assert_eq!(map.dungeon_entrances.len(), 1, "one fixed entrance");
+    assert!(dungeon.contains(map.dungeon_entrances[0].feet));
+    arrivals.push(retreat_gameplay_api::SpawnPoint {
+        feet: map.dungeon_entrances[0].feet,
+        yaw: map.dungeon_entrances[0].yaw,
+    });
     assert_eq!(map.extraction_spots.len(), 3);
     let boxes: Vec<(Vec3, Vec3)> = map.pieces.iter().map(|p| (p.min, p.max)).collect();
     let grid = NavGrid::from_boxes(

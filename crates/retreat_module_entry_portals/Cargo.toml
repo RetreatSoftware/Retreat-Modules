@@ -1,6 +1,6 @@
 [package]
 name = "retreat_module_entry_portals"
-description = "Retreat module: static city portals into the dungeons, the maximum entry level, a random arrival point announced to the dungeon and the arrival protection."
+description = "Retreat module: static city portals into the dungeons, the maximum entry level, the dungeons' fixed entrances with announced arrivals, a short way out and the arrival protection."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -20,9 +20,9 @@ serde.workspace = true
 manifest_version = 1
 id = "entry_portals"
 display_name = "Entry portals"
-summary = "Static portals in the city take a character into their dungeon (free; characters above the dungeon's maximum entry level are refused) at a random arrival point, where an entrance portal appears that everyone in the dungeon is told about; the arrival is protected for a few seconds unless the character attacks."
+summary = "Static portals in the city take a character into their dungeon (free; characters above the dungeon's maximum entry level are refused); everyone arrives at the dungeon's fixed entrance portal and everyone in the dungeon is told; the entrance lets the arrival out again only for a few seconds; the arrival is protected for a few seconds unless the character attacks."
 plugin = "retreat_module_entry_portals::EntryPortalsModulePlugin"
-commands = ["portal.enter", "assert.protected", "assert.unprotected", "assert.entrance_portals", "assert.portal_notice"]
+commands = ["portal.enter", "portal.leave", "assert.way_out", "assert.protected", "assert.unprotected", "assert.entrance_portals", "assert.portal_notice"]
 requires = ["networking", "physics", "ui"]
 engine_api = "0.1"
 targets = ["native", "wasm"]

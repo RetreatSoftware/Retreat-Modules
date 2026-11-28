@@ -115,6 +115,7 @@ pub fn graybox_map() -> ArenaMap {
         service_spots: Vec::new(),
         entry_portals: Vec::new(),
         extraction_spots: Vec::new(),
+        dungeon_entrances: Vec::new(),
         monster_spots: Vec::new(),
         chest_spots: Vec::new(),
         areas: Vec::new(),

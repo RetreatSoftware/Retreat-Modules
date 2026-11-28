@@ -1,20 +1,20 @@
-//! `portal.*`, the entrance portals' life and the assertions.
+//! `portal.enter` and the assertions.
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    CommandArgs, CommandOutcome, CommandResult, NetLocalClient, NetPose, NetZoneWide,
-    RemoveNetEntity, RetiredEntity,
+    CommandArgs, CommandOutcome, CommandResult, NetLocalClient, RemoveNetEntity, RetiredEntity,
 };
 use retreat_gameplay_api::{
-    Announcement, CharacterSize, EntryPortalSpots, Health, MapAreas, MapMarker, MarkerKind,
-    Protection, SoloPlayer, actor, character_level, is_authority, local_player_id, playing_body,
-    random_arrival, refused, route_request, send_character_to, ticks_from_seconds,
+    CharacterSize, DungeonEntrances, EntryPortalSpots, Health, MapAreas, MapMarker, MarkerKind,
+    Protection, SoloPlayer, SpawnPoint, actor, character_level, local_player_id, playing_body,
+    refused, route_request, send_character_to, ticks_from_seconds,
 };
 
-use crate::{EntrancePortal, EntryPortalsConfig, PortalNotice, may_enter};
+use crate::entrance::{WayOut, announce_arrival};
+use crate::{EntryPortalsConfig, PortalNotice, may_enter};
 
 /// Shows `text` to the player of `body`.
-fn notice(world: &mut World, body: Entity, text: impl Into<String>) {
+pub(crate) fn notice(world: &mut World, body: Entity, text: impl Into<String>) {
     let serial = world
         .get::<PortalNotice>(body)
         .map_or(0, |notice| notice.serial)
@@ -24,10 +24,6 @@ fn notice(world: &mut World, body: Entity, text: impl Into<String>) {
         serial,
     });
 }
-
-/// How many entrance portals were opened on this machine (numbers their names).
-#[derive(Resource, Debug, Default)]
-struct EntranceCount(u64);
 
 /// `portal.enter`: a player request (see the module docs).
 pub(crate) fn enter_command(world: &mut World, args: &CommandArgs) -> CommandResult {
@@ -69,13 +65,24 @@ pub(crate) fn enter_command(world: &mut World, args: &CommandArgs) -> CommandRes
         );
         return Ok(CommandOutcome::Continue);
     }
-    let Some(place) = random_arrival(world, &area.id) else {
+    let entrances = world.resource::<DungeonEntrances>().clone();
+    let Some(entrance) = entrances
+        .of_area(world.resource::<MapAreas>(), &area.id)
+        .cloned()
+    else {
         return Err(args.failure(format!(
-            "area `{}` has no spawn point to arrive at; add one to the map",
+            "area `{}` has no entrance to arrive at; add one to the map's `dungeon_entrances`",
             area.id.0
         )));
     };
-    send_character_to(world, body, place);
+    send_character_to(
+        world,
+        body,
+        SpawnPoint {
+            feet: entrance.feet,
+            yaw: entrance.yaw,
+        },
+    );
     let config = world.resource::<EntryPortalsConfig>().clone();
     let timestep = world.resource::<Time<Fixed>>().timestep();
     let protection = ticks_from_seconds(config.protection_seconds, timestep);
@@ -84,66 +91,20 @@ pub(crate) fn enter_command(world: &mut World, args: &CommandArgs) -> CommandRes
             ticks_left: protection,
         });
     }
+    let way_out = ticks_from_seconds(config.way_out_seconds, timestep);
+    if way_out > 0 {
+        world.entity_mut(body).insert(WayOut {
+            ticks_left: way_out,
+        });
+    }
     if world
         .get::<PortalNotice>(body)
         .is_some_and(|notice| !notice.text.is_empty())
     {
         notice(world, body, "");
     }
-    let lifetime = ticks_from_seconds(config.entrance_seconds, timestep);
-    if lifetime > 0 {
-        let number = {
-            let mut count = world.get_resource_or_insert_with(EntranceCount::default);
-            count.0 += 1;
-            count.0
-        };
-        world.spawn((
-            Name::new(format!("entrance_{number}")),
-            NetPose::at(place.feet),
-            Transform::from_translation(place.feet),
-            NetZoneWide,
-            MapMarker {
-                kind: MarkerKind::EntrancePortal,
-            },
-            Announcement {
-                text: "Someone arrived: a portal opened".to_string(),
-                ticks_left: lifetime,
-            },
-            EntrancePortal {
-                ticks_left: lifetime,
-            },
-        ));
-    }
+    announce_arrival(world, &entrance);
     Ok(CommandOutcome::Continue)
-}
-
-/// Where the game is decided: entrance portals and their announcements count down and go.
-pub(crate) fn age_entrance_portals(world: &mut World) {
-    if !is_authority(world) {
-        return;
-    }
-    let mut query = world.query_filtered::<(Entity, &EntrancePortal, Option<&Announcement>), (
-        Without<RetiredEntity>,
-        Without<RemoveNetEntity>,
-    )>();
-    let portals: Vec<(Entity, EntrancePortal, Option<Announcement>)> = query
-        .iter(world)
-        .map(|(entity, portal, announcement)| (entity, *portal, announcement.cloned()))
-        .collect();
-    for (entity, portal, announcement) in portals {
-        if portal.ticks_left <= 1 {
-            world.entity_mut(entity).insert(RemoveNetEntity);
-            continue;
-        }
-        let ticks_left = portal.ticks_left - 1;
-        world
-            .entity_mut(entity)
-            .insert(EntrancePortal { ticks_left });
-        if let Some(mut announcement) = announcement {
-            announcement.ticks_left = ticks_left;
-            world.entity_mut(entity).insert(announcement);
-        }
-    }
 }
 
 fn named_entity_arg(
@@ -217,5 +178,19 @@ pub(crate) fn assert_notice(world: &mut World, args: &CommandArgs) -> CommandRes
         Err(args.failure(format!(
             "the portal notice is `{text}`, expected `{expected}`"
         )))
+    }
+}
+
+/// `assert.way_out <entity> <yes|no>`: whether that character may still leave through the entrance.
+pub(crate) fn assert_way_out(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let entity = named_entity_arg(world, args)?;
+    let wanted: String = args.parse(1, "yes or no")?;
+    let open = world.get::<WayOut>(entity).is_some();
+    match (wanted.as_str(), open) {
+        ("yes", true) | ("no", false) => Ok(CommandOutcome::Continue),
+        ("yes", false) => Err(args.failure("its way out is closed")),
+        ("no", true) => Err(args.failure("its way out is still open")),
+        (other, _) => Err(args.failure(format!("say yes or no, not `{other}`"))),
     }
 }

@@ -56,7 +56,7 @@
 //! | combat ([`CombatFaction`], [`HitRequested`], [`HitApplied`], [`CombatantDied`], [`Guard`], [`ForcedMotion`], [`Vitals`]) | see `combat.rs` | |
 //! | progression ([`XpAwarded`], [`CharacterProgress`], [`KnownAbilities`], [`ClassCatalog`], [`AbilityCatalog`]) | see `progression.rs` | |
 //! | loot ([`LootTables`], [`LootPile`], [`LootPileContents`], [`LootPileOpened`], [`LootPileRecord`]) | see `loot.rs` | |
-//! | expedition ([`Protection`], [`AttackStarted`], [`Lingering`], [`MapMarker`], [`Announcement`], [`ReviveRequested`], [`GameWorld`], [`EntryPortalSpots`], [`ExtractionSpots`]) | see `expedition.rs` | |
+//! | expedition ([`Protection`], [`AttackStarted`], [`Lingering`], [`MapMarker`], [`Announcement`], [`ReviveRequested`], [`GameWorld`], [`EntryPortalSpots`], [`DungeonEntrances`], [`ExtractionSpots`]) | see `expedition.rs` | |
 //! | [`AbilityCooldowns`] (component, shared) | abilities | HUD |
 //! | [`ReadoutsCovered`] (resource) | a HUD module (the facts it draws) | modules with a text readout |
 
@@ -114,9 +114,9 @@ pub use damage::{
     DamageApplied, DamageCause, DamageRequested, PlayerDied, PlayerFired, PlayerRespawned,
 };
 pub use expedition::{
-    Announcement, AttackStarted, EntryPortalSpot, EntryPortalSpots, ExtractionSpot,
-    ExtractionSpots, GameWorld, Lingering, MapMarker, MarkerKind, Protection, ReviveRequested,
-    city_arrival, random_arrival, send_character_to,
+    Announcement, AttackStarted, DungeonEntrance, DungeonEntrances, EntryPortalSpot,
+    EntryPortalSpots, ExtractionSpot, ExtractionSpots, GameWorld, Lingering, MapMarker, MarkerKind,
+    Protection, ReviveRequested, city_arrival, send_character_to,
 };
 pub use grid_item::{
     CharacterLevel, EquipSlot, GridItem, GridItemCatalog, ItemAffix, ItemBase, ItemRarity, ItemUid,
@@ -256,6 +256,7 @@ pub fn add_gameplay_contract(app: &mut App) {
         .init_resource::<GameWorld>()
         .init_resource::<ReadoutsCovered>()
         .init_resource::<EntryPortalSpots>()
+        .init_resource::<DungeonEntrances>()
         .init_resource::<ExtractionSpots>()
         .init_resource::<MonsterSpots>()
         .init_resource::<ChestSpots>()

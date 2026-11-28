@@ -3,11 +3,11 @@
 use bevy::prelude::*;
 use retreat_engine_api::{BoxVisual, HudStyle, NetLocalClient, UiHud, UiPanels, VisualMotion};
 use retreat_gameplay_api::{
-    CharacterSize, EntryPortalSpots, MapMarker, MarkerKind, SoloPlayer, local_player_id,
-    playing_body,
+    CharacterSize, DungeonEntrances, EntryPortalSpots, MapMarker, MarkerKind, SoloPlayer,
+    local_player_id, playing_body,
 };
 
-use crate::{NOTICE_WIDGET, PANEL, PortalNotice};
+use crate::{EXIT_PANEL, NOTICE_WIDGET, PANEL, PortalNotice, WayOut};
 
 /// The look of a city portal (render only; one per spot of the loaded map).
 #[derive(Component)]
@@ -44,7 +44,7 @@ pub(crate) fn place_city_portals(
     }
 }
 
-/// An entrance portal (where someone arrived): a glowing blue gate that turns slowly.
+/// A dungeon's entrance portal: a glowing blue gate that turns slowly.
 pub(crate) fn dress_entrance_portals(
     markers: Query<(Entity, &MapMarker), Added<MapMarker>>,
     mut commands: Commands,
@@ -69,33 +69,42 @@ pub(crate) fn dress_entrance_portals(
     }
 }
 
-/// The panel shows while this machine's character stands in a city portal; under it the last
-/// refusal.
+/// The "Portal" panel shows while this machine's character stands in a city portal, the
+/// "Entrance" panel while it stands in a dungeon entrance with its way out open; the last refusal
+/// shows at the top center while it stands in either.
 pub(crate) fn show_panel(world: &mut World) {
     let player = local_player_id(
         *world.resource::<NetLocalClient>(),
         *world.resource::<SoloPlayer>(),
     );
     let size = *world.resource::<CharacterSize>();
-    let standing = player
+    let place = player
         .and_then(|player| playing_body(world, player))
         .and_then(|(body, _)| {
             let feet = size.feet(world.get::<Transform>(body)?.translation);
-            let near = world.resource::<EntryPortalSpots>().near(feet).is_some();
-            near.then(|| {
-                world
-                    .get::<PortalNotice>(body)
-                    .map_or(String::new(), |notice| notice.text.clone())
-            })
+            let in_city_portal = world.resource::<EntryPortalSpots>().near(feet).is_some();
+            let in_entrance = world.resource::<DungeonEntrances>().near(feet).is_some();
+            let way_out = world.get::<WayOut>(body).is_some();
+            let text = world
+                .get::<PortalNotice>(body)
+                .map_or(String::new(), |notice| notice.text.clone());
+            Some((
+                in_city_portal,
+                in_entrance && way_out,
+                in_city_portal || in_entrance,
+                text,
+            ))
         });
-    let wanted = standing.is_some();
-    if world.resource::<UiPanels>().is_visible(PANEL) != wanted {
-        world
-            .resource_mut::<UiPanels>()
-            .set_visible(PANEL, wanted)
-            .expect("registered");
+    let (enter, leave, near, text) = place.unwrap_or((false, false, false, String::new()));
+    for (panel, wanted) in [(PANEL, enter), (EXIT_PANEL, leave)] {
+        if world.resource::<UiPanels>().is_visible(panel) != wanted {
+            world
+                .resource_mut::<UiPanels>()
+                .set_visible(panel, wanted)
+                .expect("registered");
+        }
     }
-    let text = standing.unwrap_or_default();
+    let text = if near { text } else { String::new() };
     let mut hud = world.resource_mut::<UiHud>();
     if !hud.has_text(NOTICE_WIDGET, &text) {
         hud.set_text(NOTICE_WIDGET, text).expect("registered");

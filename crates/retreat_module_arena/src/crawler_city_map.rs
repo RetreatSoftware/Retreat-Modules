@@ -3,15 +3,16 @@
 //! and market stalls; new characters start on the plaza) and the placeholder dungeon 500 m east
 //! (60 x 50 m: an entrance hall, a pillared middle room and a back room joined by doorways, with
 //! monster spots and two chest spots; decided with the user: dungeons are hand-built later, one
-//! placeholder map for now). Phase 4: a city portal into the dungeon north of the plaza, arrival
-//! points in every room of the dungeon and three extraction spots. Metres, Y up. Every shape, size, spot and rule number here is a
+//! placeholder map for now). Phase 4: a city portal into the dungeon north of the plaza, the
+//! dungeon's fixed entrance at the west end of its hall, spawn points in every room and three
+//! extraction spots. Metres, Y up. Every shape, size, spot and rule number here is a
 //! placeholder.
 
 use bevy::math::ops;
 use bevy::prelude::*;
 use retreat_gameplay_api::{
-    Area, AreaId, AreaRules, ChestSpot, EntryPortalSpot, ExtractionSpot, MonsterSpot, ServiceSpot,
-    SpawnPoint,
+    Area, AreaId, AreaRules, ChestSpot, DungeonEntrance, EntryPortalSpot, ExtractionSpot,
+    MonsterSpot, ServiceSpot, SpawnPoint,
 };
 
 use crate::map::{ArenaMap, MapPiece, PieceKind};
@@ -98,8 +99,9 @@ const SERVICE_REACH: f32 = 2.5;
 /// Where characters start in the city: a ring around the fountain, looking at it.
 const CITY_SPAWN_RADIUS: f32 = 8.0;
 const CITY_SPAWN_COUNT: usize = 8;
-/// Arrival points of the placeholder dungeon `(x, z)`, looking east: the entrance hall first (the
-/// test travel lands on the first), then one in each room (crawler phase 4: a random arrival point).
+/// Spawn points of the placeholder dungeon `(x, z)`, looking east: the entrance hall first (the
+/// test travel lands on the first), then one in each room. Real entries arrive at the dungeon's
+/// fixed entrance (`DUNGEON_ENTRANCES`).
 const DUNGEON_ARRIVALS: &[(f32, f32)] = &[
     (474.0, -6.0),
     (474.0, 0.0),
@@ -113,6 +115,11 @@ const ENTRY_PORTALS: &[(&str, f32, f32, &str)] =
     &[("dungeon_gate", 0.0, -25.0, "dungeon_placeholder")];
 /// How near a character must stand to use a city portal (placeholder).
 const PORTAL_REACH: f32 = 2.0;
+/// The placeholder dungeon's fixed entrance portal `(name, x, z)`, at the west end of the entrance
+/// hall, facing east: everyone entering the dungeon arrives here (decided with the user).
+const DUNGEON_ENTRANCES: &[(&str, f32, f32)] = &[("hall_entrance", 472.5, 0.0)];
+/// How near a character must stand to leave through the entrance (placeholder).
+const ENTRANCE_REACH: f32 = 1.5;
 /// Where extraction portals may open in the placeholder dungeon `(name, x, z)`: one in each room,
 /// each outside the notice radius of the monsters around it (placeholders).
 const EXTRACTION_SPOTS: &[(&str, f32, f32)] = &[
@@ -190,6 +197,16 @@ pub fn crawler_city_map() -> ArenaMap {
                 position: Vec3::new(x, 0.0, z),
                 radius: PORTAL_REACH,
                 dungeon: AreaId(area.to_string()),
+            })
+            .collect(),
+        dungeon_entrances: DUNGEON_ENTRANCES
+            .iter()
+            .map(|&(name, x, z)| DungeonEntrance {
+                name: name.to_string(),
+                feet: Vec3::new(x, 0.0, z),
+                // Looking along +X (east, into the hall).
+                yaw: -std::f32::consts::FRAC_PI_2,
+                radius: ENTRANCE_REACH,
             })
             .collect(),
         extraction_spots: EXTRACTION_SPOTS
