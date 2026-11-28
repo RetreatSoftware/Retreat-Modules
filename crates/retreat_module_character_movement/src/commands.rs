@@ -81,6 +81,25 @@ pub(crate) fn assert_grounded_command(world: &mut World, args: &CommandArgs) -> 
     Ok(CommandOutcome::Continue)
 }
 
+/// `assert.movement_sprinting <player> <true|false>`: the contract's `Sprinting` of the character.
+pub(crate) fn assert_sprinting_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let player = PlayerId(args.parse(0, "player")?);
+    let expected: bool = args.parse(1, "sprinting")?;
+    let body = retreat_gameplay_api::character_of(world, player)
+        .ok_or_else(|| args.failure(format!("player {} has no character", player.0)))?;
+    let sprinting = world
+        .get::<retreat_gameplay_api::Sprinting>(body)
+        .is_some_and(|sprinting| sprinting.0);
+    if sprinting != expected {
+        return Err(args.failure(format!(
+            "player {} sprinting is {sprinting}, expected {expected}",
+            player.0
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
 pub(crate) fn assert_speed_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(3)?;
     let player = PlayerId(args.parse(0, "player")?);

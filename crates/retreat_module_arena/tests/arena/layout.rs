@@ -200,3 +200,48 @@ fn a_map_with_areas_needs_every_spawn_point_inside_one_and_a_single_home() {
         "{problems:?}"
     );
 }
+
+#[test]
+fn the_placeholder_dungeon_has_monster_and_chest_spots_reachable_from_the_arrivals() {
+    use retreat_engine_api::{NavGrid, NavGridSettings};
+    let map = crawler_city_map();
+    let areas = retreat_gameplay_api::MapAreas(map.areas.clone());
+    let dungeon = areas.get("dungeon_placeholder").unwrap().clone();
+    assert_eq!(map.monster_spots.len(), 6);
+    assert_eq!(map.chest_spots.len(), 2);
+    let boxes: Vec<(Vec3, Vec3)> = map.pieces.iter().map(|p| (p.min, p.max)).collect();
+    let grid = NavGrid::from_boxes(
+        NavGridSettings {
+            min: dungeon.min,
+            max: dungeon.max,
+            cell: 0.5,
+            floor_y: 0.0,
+            agent_radius: 0.35,
+            agent_height: 1.2,
+            step_height: 0.35,
+        },
+        &boxes,
+    );
+    let arrival = Vec3::new(474.0, 0.0, 0.0);
+    for spot in &map.monster_spots {
+        assert!(
+            grid.find_path(arrival, spot.feet).is_some(),
+            "no path to {}",
+            spot.name
+        );
+    }
+    for spot in &map.chest_spots {
+        assert!(
+            grid.find_path(arrival, spot.feet).is_some(),
+            "no path to {}",
+            spot.name
+        );
+    }
+    let mut bad = crawler_city_map();
+    bad.monster_spots[0].feet = Vec3::new(497.5, 0.0, -11.0);
+    let problems = validate_map(&bad).join("\n");
+    assert!(
+        problems.contains("monster spot `hall_rat_north`"),
+        "{problems}"
+    );
+}

@@ -352,3 +352,37 @@ pub(crate) fn assert_playing_command(world: &mut World, args: &CommandArgs) -> C
         )))
     }
 }
+
+/// `assert.account_played <character name> <yes|no>`: whether any session (any player, as this
+/// machine knows them) is playing a character of that name. A client knows every session, so it
+/// can wait for another player to leave.
+pub(crate) fn assert_played_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let name: String = args.parse(0, "character name")?;
+    let answer: String = args.parse(1, "yes or no")?;
+    let expected = match answer.as_str() {
+        "yes" => true,
+        "no" => false,
+        _ => return Err(args.failure("give yes or no")),
+    };
+    let played = world
+        .query_filtered::<&AccountSession, (
+            Without<retreat_engine_api::RetiredEntity>,
+            Without<retreat_engine_api::RemoveNetEntity>,
+        )>()
+        .iter(world)
+        .any(|session| {
+            session
+                .playing
+                .as_ref()
+                .and_then(|id| session.character(id))
+                .is_some_and(|character| character.name.eq_ignore_ascii_case(&name))
+        });
+    if played != expected {
+        return Err(args.failure(format!(
+            "{name} is {}played",
+            if played { "" } else { "not " }
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}

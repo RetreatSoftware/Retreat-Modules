@@ -1,0 +1,28 @@
+[package]
+name = "retreat_module_dungeon_chests"
+description = "Retreat module: dungeon chests at map spots that refill on a timer with rolled loot and give every opener experience once per refill."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "dungeon_chests"
+display_name = "Dungeon chests"
+summary = "Puts a chest at every chest spot of the map, filled from its kind's loot table; every character that opens it gets experience once per fill, and some time after the first opening it fills again."
+plugin = "retreat_module_dungeon_chests::DungeonChestsModulePlugin"
+commands = ["chests.refill_now", "assert.chest_refills"]
+requires = ["networking"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "server"

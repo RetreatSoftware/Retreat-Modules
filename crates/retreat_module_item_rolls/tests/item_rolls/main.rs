@@ -24,6 +24,7 @@ fn catalog() -> GridItemCatalog {
                 affix_pool: vec!["strength".to_string(), "speed".to_string()],
                 icon: None,
                 color: [0.5; 3],
+                ..Default::default()
             },
             ItemBase {
                 id: "gold".to_string(),
@@ -36,6 +37,7 @@ fn catalog() -> GridItemCatalog {
                 affix_pool: Vec::new(),
                 icon: None,
                 color: [0.9, 0.8, 0.2],
+                ..Default::default()
             },
         ],
         rarities: vec![

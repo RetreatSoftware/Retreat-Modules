@@ -7,6 +7,22 @@ use retreat_gameplay_api::{
     choose_spawn_point,
 };
 
+/// `areas.travel_test <area>`: a player request (test travel); moves the sender's character.
+pub(crate) fn travel_test_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(1)?;
+    let target: String = args.parse(0, "area")?;
+    if !retreat_gameplay_api::route_request(world, format!("areas.travel_test {target}")) {
+        return Ok(CommandOutcome::Continue);
+    }
+    let player = retreat_gameplay_api::actor(world, args)?;
+    let moved = CommandArgs::new(
+        "areas.move",
+        "areas.move <player> <area>",
+        vec![player.0.to_string(), target],
+    );
+    move_command(world, &moved)
+}
+
 /// `areas.move <player> <area>`: puts the player's character at a spawn point of the area.
 pub(crate) fn move_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(2)?;

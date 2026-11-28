@@ -17,8 +17,6 @@
 //!
 //! Numbers and the level-requirement rule (requirement = item level) are placeholders.
 
-mod roll;
-
 use bevy::prelude::*;
 use retreat_engine_api::{
     AppCommandExt, AppNetExt, AppUiExt, CommandArgs, CommandOutcome, CommandResult, NetLocalClient,
@@ -30,7 +28,7 @@ use retreat_gameplay_api::{
     playing_body, refused, route_request, show_item_notice,
 };
 
-pub use roll::{Dice, pick_rarity, roll_item, roll_random};
+pub use retreat_gameplay_api::{Dice, SimulationDice, pick_rarity, roll_item, roll_random};
 
 /// Placeholder numbers and switches of item rolls (insert before adding the plugin to change).
 #[derive(Resource, Debug, Clone, PartialEq)]
@@ -104,15 +102,6 @@ impl Plugin for ItemRollsModulePlugin {
                 .allow_client_command("items.grant_test")
                 .allow_client_command("items.grant_gold");
         }
-    }
-}
-
-/// `SimulationRng` as [`Dice`].
-struct SimulationDice<'a>(&'a mut SimulationRng);
-
-impl Dice for SimulationDice<'_> {
-    fn below(&mut self, n: u64) -> u64 {
-        self.0.0.next_u64() % n
     }
 }
 

@@ -191,3 +191,132 @@ fn a_view_can_be_asserted_the_short_way_round() {
         .to_string();
     assert!(error.contains("looks towards yaw 0"), "{error}");
 }
+
+/// Runs an input line as sent by player 0 (no local devices involved).
+fn as_player(app: &mut App, line: &str) -> CommandResult {
+    app.world_mut()
+        .insert_resource(retreat_engine_api::NetCommandSender(Some(0)));
+    let result = run(app, line);
+    app.world_mut()
+        .insert_resource(retreat_engine_api::NetCommandSender(None));
+    result
+}
+
+#[test]
+fn sprint_and_dash_spend_stamina_and_stop_without_it() {
+    let mut app = app();
+    let entity = character(&mut app, 0);
+    app.world_mut()
+        .entity_mut(entity)
+        .insert(Vitals::full(10, 0));
+    tick(&mut app);
+    // Sprint forward, then dash.
+    as_player(&mut app, "movement.input 0 1 0 0 1 0 0").unwrap();
+    for _ in 0..32 {
+        tick(&mut app);
+    }
+    let after_sprint = *app.world().get::<Vitals>(entity).unwrap();
+    assert!(after_sprint.stamina() < 10, "{after_sprint:?}");
+    assert!(after_sprint.stamina_rest_ticks > 0);
+    as_player(&mut app, "movement.input 0 1 0 0 0 0 1").unwrap();
+    tick(&mut app);
+    let dashes = app.world().get::<MovementState>(entity).unwrap().dashes;
+    let after_dash = *app.world().get::<Vitals>(entity).unwrap();
+    assert_eq!(dashes, 0, "not enough stamina for a dash: {after_dash:?}");
+    app.world_mut()
+        .entity_mut(entity)
+        .insert(Vitals::full(30, 0));
+    as_player(&mut app, "movement.input 0 1 0 0 0 0 0").unwrap();
+    tick(&mut app);
+    as_player(&mut app, "movement.input 0 1 0 0 0 0 1").unwrap();
+    tick(&mut app);
+    assert_eq!(app.world().get::<MovementState>(entity).unwrap().dashes, 1);
+    assert_eq!(app.world().get::<Vitals>(entity).unwrap().stamina(), 10);
+}
+
+#[test]
+fn forced_motion_moves_the_body_for_its_ticks() {
+    let mut app = app();
+    let entity = character(&mut app, 0);
+    tick(&mut app);
+    app.world_mut().entity_mut(entity).insert(ForcedMotion {
+        velocity: Vec3::new(20.0, 0.0, 0.0),
+        ticks_left: 2,
+    });
+    tick(&mut app);
+    assert_eq!(
+        app.world().get::<PhysicsVelocitySet>(entity).unwrap().0,
+        Vec3::new(20.0, 0.0, 0.0)
+    );
+    tick(&mut app);
+    tick(&mut app);
+    assert_eq!(
+        app.world().get::<ForcedMotion>(entity).unwrap().ticks_left,
+        0
+    );
+    assert_ne!(
+        app.world().get::<PhysicsVelocitySet>(entity).unwrap().0,
+        Vec3::new(20.0, 0.0, 0.0)
+    );
+}
+
+#[test]
+fn an_attack_slows_walking_stops_sprinting_and_sprinting_is_shared() {
+    let mut app = app();
+    let entity = character(&mut app, 0);
+    tick(&mut app);
+    as_player(&mut app, "movement.input 0 1 0 0 1 0 0").unwrap();
+    for _ in 0..64 {
+        tick(&mut app);
+    }
+    assert_eq!(app.world().get::<Sprinting>(entity), Some(&Sprinting(true)));
+    app.world_mut().entity_mut(entity).insert(AttackSlow {
+        ticks_left: 200,
+        speed_percent: 50,
+    });
+    for _ in 0..128 {
+        tick(&mut app);
+    }
+    assert_eq!(
+        app.world().get::<Sprinting>(entity),
+        Some(&Sprinting(false))
+    );
+    assert_eq!(
+        app.world().get::<AttackSlow>(entity).unwrap().ticks_left,
+        72
+    );
+}
+
+#[test]
+fn an_attack_cancels_the_sprint_until_the_button_is_pressed_again() {
+    let mut app = app();
+    let entity = character(&mut app, 0);
+    tick(&mut app);
+    as_player(&mut app, "movement.input 0 1 0 0 1 0 0").unwrap();
+    tick(&mut app);
+    assert_eq!(app.world().get::<Sprinting>(entity), Some(&Sprinting(true)));
+    app.world_mut().entity_mut(entity).insert(StopSprint);
+    tick(&mut app);
+    assert_eq!(
+        app.world().get::<Sprinting>(entity),
+        Some(&Sprinting(false))
+    );
+    assert!(
+        app.world().get::<StopSprint>(entity).is_none(),
+        "taken away"
+    );
+    // Still held: still no sprint.
+    for _ in 0..10 {
+        tick(&mut app);
+    }
+    assert_eq!(
+        app.world().get::<Sprinting>(entity),
+        Some(&Sprinting(false))
+    );
+    // Let go and pressed again: sprinting.
+    as_player(&mut app, "movement.input 0 1 0 0 0 0 0").unwrap();
+    tick(&mut app);
+    as_player(&mut app, "movement.input 0 1 0 0 1 0 0").unwrap();
+    tick(&mut app);
+    assert_eq!(app.world().get::<Sprinting>(entity), Some(&Sprinting(true)));
+}

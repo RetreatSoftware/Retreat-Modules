@@ -4746,9 +4746,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
+name = "retreat_combat_kit"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
 name = "retreat_engine_api"
 version = "0.1.0"
-source = "git+https://github.com/RetreatSoftware/Retreat-Engine-3D#866b61dced0f80165d00001a5ad2004daa6af3c6"
+source = "git+https://github.com/RetreatSoftware/Retreat-Engine-3D#a90cb4b743f83f1fd3a1fa4d3b79b8e1cd79d4e8"
 dependencies = [
  "bevy",
  "postcard",
@@ -4773,6 +4782,17 @@ dependencies = [
  "semver",
  "serde",
  "toml",
+]
+
+[[package]]
+name = "retreat_module_abilities"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_combat_kit",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+ "serde",
 ]
 
 [[package]]
@@ -4833,6 +4853,26 @@ dependencies = [
 
 [[package]]
 name = "retreat_module_container_ui"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
+name = "retreat_module_crawler_health"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_combat_kit",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+ "serde",
+]
+
+[[package]]
+name = "retreat_module_dungeon_chests"
 version = "0.1.0"
 dependencies = [
  "bevy",
@@ -4924,11 +4964,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "retreat_module_melee"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_combat_kit",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+ "serde",
+]
+
+[[package]]
 name = "retreat_module_menu"
 version = "0.1.0"
 dependencies = [
  "bevy",
  "retreat_engine_api",
+]
+
+[[package]]
+name = "retreat_module_monsters"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_combat_kit",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+ "serde",
 ]
 
 [[package]]
@@ -4957,6 +5019,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "retreat_module_progression"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_combat_kit",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
 name = "retreat_module_projectile_launcher"
 version = "0.1.0"
 dependencies = [
@@ -4964,6 +5036,17 @@ dependencies = [
  "retreat_engine_api",
  "retreat_gameplay_api",
  "retreat_weapon_kit",
+ "serde",
+]
+
+[[package]]
+name = "retreat_module_ranged"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_combat_kit",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
  "serde",
 ]
 
@@ -5013,7 +5096,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "retreat_module_vitals"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_combat_kit",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
 name = "retreat_module_wallet"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
+name = "retreat_module_world_loot"
 version = "0.1.0"
 dependencies = [
  "bevy",

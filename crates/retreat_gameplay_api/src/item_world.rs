@@ -741,6 +741,45 @@ pub fn move_item(
     apply_item_transaction(world, player, transaction)
 }
 
+/// What a character has equipped (its open equipment container; empty when it has none here).
+pub fn equipped_items(world: &mut World, character: &CharacterId) -> Vec<GridItem> {
+    let id = crate::container_id(crate::ContainerKind::Equipment, character);
+    container_items(world, &id)
+        .into_iter()
+        .map(|placed| placed.item)
+        .collect()
+}
+
+/// What `body` holds in `slot`, if anything (and if this machine sees its equipment).
+pub fn equipped_in(world: &mut World, body: Entity, slot: crate::EquipSlot) -> Option<GridItem> {
+    let character = world.get::<PlayingCharacter>(body)?.id.clone();
+    let id = crate::container_id(crate::ContainerKind::Equipment, &character);
+    container_items(world, &id)
+        .into_iter()
+        .find(|placed| placed.place.x == slot.index())
+        .map(|placed| placed.item)
+}
+
+/// The weapon in `body`'s main hand and what it does (`None`: bare hands, or no equipment here).
+pub fn wielded_weapon(world: &mut World, body: Entity) -> Option<(GridItem, crate::WeaponProfile)> {
+    let item = equipped_in(world, body, crate::EquipSlot::MainHand)?;
+    let profile = world
+        .resource::<GridItemCatalog>()
+        .base(&item.base)?
+        .weapon?;
+    Some((item, profile))
+}
+
+/// Whether `body` holds a shield in its off hand.
+pub fn holds_shield(world: &mut World, body: Entity) -> bool {
+    equipped_in(world, body, crate::EquipSlot::OffHand).is_some_and(|item| {
+        world
+            .resource::<GridItemCatalog>()
+            .base(&item.base)
+            .is_some_and(|base| base.shield)
+    })
+}
+
 /// Whether this machine decides the game (a server, or a game without a network).
 pub fn is_authority(world: &World) -> bool {
     !world

@@ -1,0 +1,277 @@
+//! Melee with only Bevy and the contract crates. A stand-in caster says a ball meets the rat when
+//! it is swept towards it within reach (the engine's real casts are checked by the testbed's
+//! scripts).
+
+use bevy::prelude::*;
+use retreat_engine_api::{
+    CastHit, CommandRegistry, CommandResult, LagCaster, NetCommandSender, RayCast, RetiredEntity,
+    ShapeCast, SimulationRng, run_command_line,
+};
+use retreat_gameplay_api::*;
+use retreat_module_melee::*;
+
+fn rat(world: &mut World) -> Option<(Entity, Vec3)> {
+    world
+        .query_filtered::<(Entity, &Name, &Transform), Without<RetiredEntity>>()
+        .iter(world)
+        .find(|(_, name, _)| name.as_str() == "rat")
+        .map(|(entity, _, transform)| (entity, transform.translation))
+}
+
+/// Meets the rat (a ball of radius 0.4) when the sweep points within 10 degrees of it.
+fn towards_rat(world: &mut World, cast: &ShapeCast, _view_tick: f64) -> Option<CastHit> {
+    let (entity, at) = rat(world)?;
+    let to = at - cast.origin;
+    let distance = to.length() - 0.4;
+    let angle = cast.direction.angle_between(to);
+    (distance <= cast.max_distance && angle < 10.0_f32.to_radians()).then(|| CastHit {
+        entity,
+        name: "rat".to_string(),
+        distance,
+        point: at,
+        normal: Vec3::Y,
+    })
+}
+
+fn no_ray(_: &mut World, _: &RayCast, _: f64) -> Option<CastHit> {
+    None
+}
+
+#[derive(Resource, Default)]
+struct Hits(Vec<(Entity, u32)>);
+
+fn collect(mut hits: MessageReader<HitRequested>, mut seen: ResMut<Hits>) {
+    for hit in hits.read() {
+        seen.0.push((hit.target, hit.amount));
+    }
+}
+
+fn catalog() -> GridItemCatalog {
+    GridItemCatalog {
+        bases: vec![
+            ItemBase {
+                id: "shield".to_string(),
+                name: "Shield".to_string(),
+                size: UVec2::new(2, 2),
+                slots: vec![EquipSlot::OffHand],
+                max_stack: 1,
+                shield: true,
+                ..Default::default()
+            },
+            ItemBase {
+                id: "axe".to_string(),
+                name: "Axe".to_string(),
+                size: UVec2::new(2, 3),
+                slots: vec![EquipSlot::MainHand],
+                two_handed: true,
+                max_stack: 1,
+                weapon: Some(WeaponProfile {
+                    style: WeaponStyle::TwoHanded,
+                    damage: 20,
+                    attack_seconds: 1.0,
+                    reach: 2.2,
+                    cost: 15,
+                }),
+                ..Default::default()
+            },
+        ],
+        rarities: vec![ItemRarity {
+            id: "common".to_string(),
+            name: "Common".to_string(),
+            weight: 1,
+            affixes: (0, 0),
+            color: [1.0; 3],
+        }],
+        affixes: Vec::new(),
+    }
+}
+
+fn character() -> PlayingCharacter {
+    PlayingCharacter {
+        id: CharacterId("ada-1".to_string()),
+        name: "Ada".to_string(),
+        account: AccountId("ada".to_string()),
+    }
+}
+
+fn app() -> (App, Entity) {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(SimulationRng::from_seed(1))
+        .insert_resource(catalog())
+        .insert_resource(LagCaster {
+            ray: no_ray,
+            shape: towards_rat,
+        })
+        .init_resource::<Hits>()
+        .add_plugins(MeleeModulePlugin)
+        .add_systems(FixedUpdate, collect.after(GameplaySystems::Act));
+    let ada = app
+        .world_mut()
+        .spawn((
+            Name::new("ada"),
+            PlayerId(0),
+            character(),
+            Transform::from_xyz(0.0, 1.0, 0.0),
+            Health::full(100),
+            CombatFaction::Player,
+            Vitals::full(30, 0),
+        ))
+        .id();
+    app.world_mut().spawn((
+        Name::new("rat"),
+        Transform::from_xyz(0.0, 1.0, -1.5),
+        Health::full(20),
+        CombatFaction::Monster,
+    ));
+    tick(&mut app);
+    (app, ada)
+}
+
+fn tick(app: &mut App) {
+    app.world_mut().run_schedule(FixedUpdate);
+}
+
+/// Runs a line as player 0's input, as the server does.
+fn send(app: &mut App, line: &str) -> CommandResult {
+    app.world_mut().insert_resource(NetCommandSender(Some(0)));
+    let result = run_command_line(app.world_mut(), line);
+    app.world_mut().insert_resource(NetCommandSender(None));
+    tick(app);
+    result
+}
+
+fn ok(app: &mut App, line: &str) {
+    run_command_line(app.world_mut(), line)
+        .unwrap_or_else(|error| panic!("`{line}` failed: {error}"));
+}
+
+fn hits(app: &App) -> Vec<(Entity, u32)> {
+    app.world().resource::<Hits>().0.clone()
+}
+
+/// Yaw 0 looks along -Z, where the rat is; yaw pi looks away.
+const AT_RAT: &str = "melee.swing 0 0 0";
+const AWAY: &str = "melee.swing 3.14159 0 0";
+
+#[test]
+fn bare_hands_hit_what_the_swing_touches_and_cost_stamina() {
+    let (mut app, ada) = app();
+    send(&mut app, AWAY).unwrap();
+    assert!(hits(&app).is_empty(), "the rat is behind");
+    ok(&mut app, "assert.melee_swings ada 1");
+    assert_eq!(app.world().get::<Vitals>(ada).unwrap().stamina(), 25);
+    for _ in 0..64 {
+        tick(&mut app);
+    }
+    send(&mut app, AT_RAT).unwrap();
+    let rat = rat(app.world_mut()).unwrap().0;
+    assert_eq!(hits(&app), [(rat, 4)], "bare hands: 4 at 100% power");
+    // Not ready yet: the swing is ignored (a refusal is normal for a network input).
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_swings ada 2");
+}
+
+#[test]
+fn without_stamina_there_is_no_swing() {
+    let (mut app, ada) = app();
+    app.world_mut().entity_mut(ada).insert(Vitals::full(4, 0));
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_swings ada 0");
+    assert!(hits(&app).is_empty());
+}
+
+fn equip(app: &mut App, base: &str, slot: EquipSlot) {
+    let equipment = container_id(ContainerKind::Equipment, &character().id);
+    if container_entity(app.world_mut(), &equipment).is_none() {
+        spawn_container(
+            app.world_mut(),
+            ItemContainer {
+                id: equipment.clone(),
+                kind: ContainerKind::Equipment,
+                title: "Equipment".to_string(),
+                layout: ContainerLayout::Equipment,
+                character: character().id,
+                only_in_safe_area: false,
+                drop_command: "equipment.put".to_string(),
+                record_owner: "character/ada-1".to_string(),
+                record_part: "equipment".to_string(),
+            },
+            PlayerId(0),
+            None,
+        );
+    }
+    let size = catalog().base(base).unwrap().size;
+    spawn_item(
+        app.world_mut(),
+        PlacedItem {
+            item: GridItem {
+                uid: ItemUid(slot.index() as u64 + 1),
+                base: base.to_string(),
+                rarity: "common".to_string(),
+                affixes: Vec::new(),
+                level_requirement: 1,
+                quantity: 1,
+                size,
+            },
+            place: ItemPlace {
+                container: equipment,
+                x: slot.index(),
+                y: 0,
+                rotated: false,
+            },
+        },
+        PlayerId(0),
+    );
+}
+
+#[test]
+fn a_two_handed_weapon_hits_harder_scaled_by_power() {
+    let (mut app, ada) = app();
+    equip(&mut app, "axe", EquipSlot::MainHand);
+    app.world_mut().entity_mut(ada).insert(CharacterStats {
+        melee_power: 150,
+        ..Default::default()
+    });
+    send(&mut app, AT_RAT).unwrap();
+    let rat = rat(app.world_mut()).unwrap().0;
+    assert_eq!(hits(&app), [(rat, 30)]);
+    assert_eq!(app.world().get::<Vitals>(ada).unwrap().stamina(), 15);
+}
+
+#[test]
+fn a_shield_raises_the_guard_which_drains_stamina_and_stops_swings() {
+    let (mut app, ada) = app();
+    send(&mut app, "melee.guard 1").unwrap();
+    ok(&mut app, "assert.guard ada down");
+    equip(&mut app, "shield", EquipSlot::OffHand);
+    send(&mut app, "melee.guard 1").unwrap();
+    ok(&mut app, "assert.guard ada up");
+    let guard = *app.world().get::<Guard>(ada).unwrap();
+    assert_eq!((guard.arc_degrees, guard.stamina_per_block), (120.0, 10));
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_swings ada 0");
+    // 30 stamina at 6 per second: down within six seconds.
+    for _ in 0..(64 * 6) {
+        tick(&mut app);
+    }
+    ok(&mut app, "assert.guard ada down");
+    send(&mut app, "melee.guard 0").unwrap();
+    ok(&mut app, "assert.guard ada down");
+}
+
+#[test]
+fn a_swing_while_sprinting_stops_the_sprint_and_slows_the_swinger() {
+    let (mut app, ada) = app();
+    app.world_mut().entity_mut(ada).insert(Sprinting(true));
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_swings ada 1");
+    assert!(
+        app.world().get::<StopSprint>(ada).is_some(),
+        "the sprint is asked to stop"
+    );
+    let slow = *app.world().get::<AttackSlow>(ada).unwrap();
+    // 0.45 s at 64 ticks per second, at half speed.
+    assert_eq!((slow.ticks_left, slow.speed_percent), (29, 50));
+}

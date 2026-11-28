@@ -6,6 +6,7 @@ use crate::problem::Problem;
 /// Everything a module's `Cargo.toml` may depend on, in any dependency table.
 pub const MODULE_DEPENDENCIES: &[&str] = &[
     "bevy",
+    "retreat_combat_kit",
     "retreat_engine_api",
     "retreat_gameplay_api",
     "retreat_rng",
@@ -23,7 +24,7 @@ pub const CONTRACT_CRATES: &[&str] = &["retreat_gameplay_api"];
 pub const LIBRARY_DEPENDENCIES: &[&str] = &["bevy", "retreat_engine_api", "retreat_gameplay_api"];
 
 /// The libraries modules share code through (`crates/<name>`): not modules, they register nothing.
-pub const LIBRARY_CRATES: &[&str] = &["retreat_weapon_kit"];
+pub const LIBRARY_CRATES: &[&str] = &["retreat_combat_kit", "retreat_weapon_kit"];
 
 const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
 

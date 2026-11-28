@@ -1,0 +1,29 @@
+[package]
+name = "retreat_module_progression"
+description = "Retreat module: crawler experience, levels, per-level stats, the Adventurer phase, a class at level 10 and its abilities, saved per character."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+retreat_combat_kit.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "progression"
+display_name = "Progression"
+summary = "Experience from kills and chests, levels with automatic stat gains, an Adventurer phase, a class chosen at level 10 with its abilities at 10, 15, 20 and 25, and stats from gear and buffs; saved with the character."
+plugin = "retreat_module_progression::ProgressionModulePlugin"
+commands = ["progression.choose_class", "progression.test_xp", "assert.progress", "assert.class", "assert.stats", "assert.knows"]
+requires = ["networking", "storage", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

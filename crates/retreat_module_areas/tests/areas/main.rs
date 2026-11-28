@@ -154,3 +154,39 @@ fn moving_puts_the_character_at_a_spawn_point_of_the_other_area() {
     assert!(error.contains("player 9 has no character"), "{error}");
     run(&mut app, "areas.list").unwrap();
 }
+
+#[test]
+fn everything_in_the_world_gets_its_area_as_interest_zone_and_players_are_viewers() {
+    let mut app = app();
+    let ada = character(&mut app, 0, Vec3::new(100.0, 0.0, 0.0));
+    let loot = app
+        .world_mut()
+        .spawn((
+            Name::new("loot_a"),
+            retreat_engine_api::NetPose::at(Vec3::new(1.0, 0.0, 1.0)),
+            Transform::from_xyz(1.0, 0.0, 1.0),
+        ))
+        .id();
+    app.world_mut().run_schedule(FixedUpdate);
+    let world = app.world();
+    assert_eq!(
+        world
+            .get::<retreat_engine_api::NetInterestZone>(ada)
+            .map(|zone| zone.0.as_str()),
+        Some("cave")
+    );
+    assert_eq!(
+        world.get::<retreat_engine_api::NetViewer>(ada),
+        Some(&retreat_engine_api::NetViewer { client_id: 0 })
+    );
+    assert_eq!(
+        world
+            .get::<retreat_engine_api::NetInterestZone>(loot)
+            .map(|zone| zone.0.as_str()),
+        Some("city")
+    );
+    assert_eq!(
+        world.resource::<retreat_engine_api::NetInterestRadius>().0,
+        Some(60.0)
+    );
+}

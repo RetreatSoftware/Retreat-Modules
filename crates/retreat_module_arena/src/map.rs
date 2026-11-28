@@ -2,7 +2,8 @@
 
 use bevy::prelude::*;
 use retreat_gameplay_api::{
-    Area, CharacterSize, MAX_PLAYERS, MapAreas, PickupSpot, ServiceSpot, SpawnPoint,
+    Area, CharacterSize, ChestSpot, MAX_PLAYERS, MapAreas, MonsterSpot, PickupSpot, ServiceSpot,
+    SpawnPoint,
 };
 
 /// Surfaces closer than this are touching, not overlapping (metres).
@@ -54,6 +55,10 @@ pub struct ArenaMap {
     /// The map's areas (city, dungeons) with their rules; empty for a map without areas. When there
     /// are areas, every spawn point lies in one.
     pub areas: Vec<Area>,
+    /// Where monsters live (crawler phase 3), each naming a kind of the game's monster data.
+    pub monster_spots: Vec<MonsterSpot>,
+    /// Where dungeon chests stand, each naming a kind of the game's chest data.
+    pub chest_spots: Vec<ChestSpot>,
 }
 
 /// Why a character cannot appear at `spawn`, or `None` when it can: its bounding box (a little
@@ -134,6 +139,28 @@ pub fn validate_map(map: &ArenaMap) -> Vec<String> {
                 "the home area `{}` has no spawn point for new characters",
                 home.id.0
             ));
+        }
+    }
+    let mut spot_names: Vec<&str> = Vec::new();
+    let monster_places = map
+        .monster_spots
+        .iter()
+        .map(|spot| ("monster spot", &spot.name, spot.feet));
+    let chest_places = map
+        .chest_spots
+        .iter()
+        .map(|spot| ("chest spot", &spot.name, spot.feet));
+    for (what, name, feet) in monster_places.chain(chest_places) {
+        if spot_names.contains(&name.as_str()) {
+            problems.push(format!("{what} name `{name}` is used twice"));
+        }
+        spot_names.push(name);
+        let standing = SpawnPoint { feet, yaw: 0.0 };
+        if let Some(problem) = spawn_point_problem(map, &standing) {
+            problems.push(format!("{what} `{name}` at {feet} {problem}"));
+        }
+        if !areas.0.is_empty() && areas.at(feet).is_none() {
+            problems.push(format!("{what} `{name}` at {feet} is in no area"));
         }
     }
     for (index, spot) in map.pickup_spots.iter().enumerate() {

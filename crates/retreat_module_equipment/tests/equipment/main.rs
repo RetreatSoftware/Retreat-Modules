@@ -20,6 +20,7 @@ fn catalog() -> GridItemCatalog {
         affix_pool: Vec::new(),
         icon: None,
         color: [0.5; 3],
+        ..Default::default()
     };
     GridItemCatalog {
         bases: vec![

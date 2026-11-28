@@ -1,15 +1,25 @@
-//! Rolling an item instance (pure, from one random source).
+//! Rolling item instances (pure, from one random source). Moved here from `item_rolls` in phase 3,
+//! because loot (monsters, dungeon chests) rolls items too.
 
+use crate::{GridItem, GridItemCatalog, ItemBase, ItemRarity, ItemUid, RolledAffix};
 use bevy::prelude::*;
-use retreat_gameplay_api::{GridItem, GridItemCatalog, ItemBase, ItemRarity, ItemUid, RolledAffix};
 
 /// A random source: `below(n)` is a number in `0..n` (`n > 0`).
 pub trait Dice {
     fn below(&mut self, n: u64) -> u64;
 }
 
+/// `SimulationRng` as [`Dice`]: every roll that changes the game draws from it.
+pub struct SimulationDice<'a>(pub &'a mut retreat_engine_api::SimulationRng);
+
+impl Dice for SimulationDice<'_> {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0.0.next_u64() % n
+    }
+}
+
 /// A number in `min..=max`.
-fn between(dice: &mut impl Dice, min: i64, max: i64) -> i64 {
+pub fn between(dice: &mut impl Dice, min: i64, max: i64) -> i64 {
     min + dice.below((max - min + 1) as u64) as i64
 }
 
@@ -96,7 +106,7 @@ pub fn roll_random(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use retreat_gameplay_api::{EquipSlot, ItemAffix};
+    use crate::{EquipSlot, ItemAffix};
 
     /// Returns the listed numbers in turn (each kept below `n`).
     struct Fixed(Vec<u64>, usize);
@@ -135,6 +145,7 @@ mod tests {
                 affix_pool: vec!["strength".to_string(), "speed".to_string()],
                 icon: None,
                 color: [0.5; 3],
+                ..Default::default()
             }],
             rarities: vec![rarity("common", 3, (0, 0)), rarity("rare", 1, (2, 2))],
             affixes: vec![affix("strength"), affix("speed")],

@@ -23,6 +23,13 @@ pub struct MovementConfig {
     pub dash_speed: f32,
     pub dash_seconds: f32,
     pub dash_cooldown_seconds: f32,
+    /// Stamina a sprint drains per second while the character moves (characters with the
+    /// contract's `Vitals` only; without stamina left there is no sprint).
+    pub sprint_stamina_per_second: f32,
+    /// Stamina one dash (the dodge) costs; without that much it does not start.
+    pub dash_stamina: u32,
+    /// How long stamina rests after a sprint or dash before it regenerates.
+    pub stamina_rest_seconds: f32,
     /// Radians of view per count of mouse movement.
     pub mouse_sensitivity: f32,
     /// Furthest a player can look up or down.
@@ -53,6 +60,9 @@ impl Default for MovementConfig {
             dash_speed: 18.0,
             dash_seconds: 0.15,
             dash_cooldown_seconds: 3.0,
+            sprint_stamina_per_second: 12.0,
+            dash_stamina: 20,
+            stamina_rest_seconds: 0.8,
             mouse_sensitivity: 0.0022,
             max_pitch: 85.0_f32.to_radians(),
             step_height: 0.35,
@@ -80,6 +90,8 @@ impl MovementConfig {
             ("dash_speed", self.dash_speed),
             ("dash_seconds", self.dash_seconds),
             ("dash_cooldown_seconds", self.dash_cooldown_seconds),
+            ("sprint_stamina_per_second", self.sprint_stamina_per_second),
+            ("stamina_rest_seconds", self.stamina_rest_seconds),
             ("mouse_sensitivity", self.mouse_sensitivity),
             ("max_pitch", self.max_pitch),
             ("step_height", self.step_height),

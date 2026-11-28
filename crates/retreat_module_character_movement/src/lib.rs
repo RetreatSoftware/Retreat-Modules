@@ -9,6 +9,19 @@
 //! 2. `move_characters` (every player, in id order) sets the body's velocity with the pure rule
 //!    [`step_movement`]. The engine's stepping (`CharacterStepping`) then walks it over stairs and
 //!    slopes and reports the ground. The dead do not steer.
+//!    **Stamina** (crawler plan phase 3; only for a body with the contract's `Vitals`): a sprint
+//!    drains [`MovementConfig::sprint_stamina_per_second`] while the character moves and needs
+//!    stamina left; the dash (the dodge: a fast move, no invulnerability) costs
+//!    [`MovementConfig::dash_stamina`] and does not start without it. Both pause regeneration for
+//!    [`MovementConfig::stamina_rest_seconds`]. A body without `Vitals` moves as before.
+//!    **Forced motion:** while a body has a contract `ForcedMotion` with ticks left (an ability's
+//!    dash), it moves at that velocity instead and the count goes down.
+//!    **Attacks slow** (decided with the user 2026-11-28): while a body has a contract `AttackSlow`
+//!    with ticks left (written by a weapon when it attacks), it walks at that percent of its speed
+//!    and cannot sprint; the count goes down here. A contract `StopSprint` on the body (an attack
+//!    or ability started; decided with the user 2026-11-28) ends the sprint until the sprint
+//!    button is let go and pressed again. Every tick the contract's `Sprinting` says whether the
+//!    body sprints.
 //! 3. A player that respawned (`PlayerRespawned`) is teleported to its spawn point, facing its way.
 //!
 //! All three run after the gameplay sets, so the tick's spawns, deaths and respawns are known.
@@ -67,6 +80,11 @@ impl Plugin for CharacterMovementModulePlugin {
                 "assert.movement_grounded",
                 "assert.movement_grounded <player> <true|false>",
                 commands::assert_grounded_command,
+            )
+            .register_command(
+                "assert.movement_sprinting",
+                "assert.movement_sprinting <player> <true|false>",
+                commands::assert_sprinting_command,
             )
             .register_command(
                 "assert.movement_speed",

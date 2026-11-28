@@ -69,6 +69,17 @@ impl Health {
     pub fn restore(&mut self) {
         self.current = self.max;
     }
+
+    /// A new maximum (at least 1): the living keep their distance to the top (a character that
+    /// grows stronger does not lose hit points), never below 1; the dead stay dead.
+    pub fn set_max(&mut self, max: u32) {
+        let max = max.max(1);
+        if self.is_alive() {
+            let missing = self.max - self.current;
+            self.current = max.saturating_sub(missing).max(1);
+        }
+        self.max = max;
+    }
 }
 
 /// On a dead player: ticks until it respawns. Owned by the health module.
@@ -79,4 +90,22 @@ pub struct RespawnTimer {
 
 impl NetState for RespawnTimer {
     const ID: &'static str = "gameplay.respawn";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_maximum_keeps_the_missing_points() {
+        let mut health = Health::full(100);
+        health.apply_damage(30);
+        health.set_max(150);
+        assert_eq!((health.current(), health.max()), (120, 150));
+        health.set_max(20);
+        assert_eq!((health.current(), health.max()), (1, 20));
+        health.apply_damage(5);
+        health.set_max(80);
+        assert!(!health.is_alive());
+    }
 }

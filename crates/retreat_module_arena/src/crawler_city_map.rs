@@ -1,12 +1,16 @@
-//! `crawler_city`: a **placeholder** graybox for the crawler (crawler plan, phase 1). Two areas of
-//! one map, far apart: the safe city (80 x 80 m, walled, a plaza with a fountain, houses and market
-//! stalls; new characters start on the plaza) and a small placeholder dungeon 500 m east (a walled
-//! room with pillars), there only so characters can be moved between areas until the real dungeon
-//! map (phase 3). Metres, Y up. Every shape, size and rule number here is a placeholder.
+//! `crawler_city`: a **placeholder** graybox for the crawler (crawler plan, phases 1 and 3). Two
+//! areas of one map, far apart: the safe city (80 x 80 m, walled, a plaza with a fountain, houses
+//! and market stalls; new characters start on the plaza) and the placeholder dungeon 500 m east
+//! (60 x 50 m: an entrance hall, a pillared middle room and a back room joined by doorways, with
+//! monster spots and two chest spots; decided with the user: dungeons are hand-built later, one
+//! placeholder map for now). Metres, Y up. Every shape, size, spot and rule number here is a
+//! placeholder.
 
 use bevy::math::ops;
 use bevy::prelude::*;
-use retreat_gameplay_api::{Area, AreaId, AreaRules, ServiceSpot, SpawnPoint};
+use retreat_gameplay_api::{
+    Area, AreaId, AreaRules, ChestSpot, MonsterSpot, ServiceSpot, SpawnPoint,
+};
 
 use crate::map::{ArenaMap, MapPiece, PieceKind};
 
@@ -19,8 +23,8 @@ type MetreBox = (&'static str, PieceKind, [f32; 3], [f32; 3]);
 const CITY_HALF: f32 = 40.0;
 /// Where the placeholder dungeon's middle is on x, and its half sizes.
 const DUNGEON_X: f32 = 500.0;
-const DUNGEON_HALF_X: f32 = 20.0;
-const DUNGEON_HALF_Z: f32 = 12.0;
+const DUNGEON_HALF_X: f32 = 30.0;
+const DUNGEON_HALF_Z: f32 = 25.0;
 const WALL_HEIGHT: f32 = 4.0;
 
 #[rustfmt::skip]
@@ -51,13 +55,37 @@ const CITY_BOXES: &[MetreBox] = &[
 
 #[rustfmt::skip]
 const DUNGEON_BOXES: &[MetreBox] = &[
-    ("dungeon_floor", Floor, [480.0, -2.0, -12.0], [520.0, 0.0, 12.0]),
-    ("dungeon_wall_north", Wall, [479.0, 0.0, -13.0], [521.0, WALL_HEIGHT, -12.0]),
-    ("dungeon_wall_south", Wall, [479.0, 0.0, 12.0], [521.0, WALL_HEIGHT, 13.0]),
-    ("dungeon_wall_west", Wall, [479.0, 0.0, -12.0], [480.0, WALL_HEIGHT, 12.0]),
-    ("dungeon_wall_east", Wall, [520.0, 0.0, -12.0], [521.0, WALL_HEIGHT, 12.0]),
-    ("dungeon_pillar_1", Pillar, [492.0, 0.0, -6.0], [494.0, WALL_HEIGHT, -4.0]),
-    ("dungeon_pillar_2", Pillar, [506.0, 0.0, 4.0], [508.0, WALL_HEIGHT, 6.0]),
+    ("dungeon_floor", Floor, [470.0, -2.0, -25.0], [530.0, 0.0, 25.0]),
+    ("dungeon_wall_north", Wall, [469.0, 0.0, -26.0], [531.0, WALL_HEIGHT, -25.0]),
+    ("dungeon_wall_south", Wall, [469.0, 0.0, 25.0], [531.0, WALL_HEIGHT, 26.0]),
+    ("dungeon_wall_west", Wall, [469.0, 0.0, -25.0], [470.0, WALL_HEIGHT, 25.0]),
+    ("dungeon_wall_east", Wall, [530.0, 0.0, -25.0], [531.0, WALL_HEIGHT, 25.0]),
+    // Between the entrance hall and the middle room, a doorway at z -4..4.
+    ("dungeon_wall_a_north", Wall, [490.0, 0.0, -25.0], [491.0, WALL_HEIGHT, -4.0]),
+    ("dungeon_wall_a_south", Wall, [490.0, 0.0, 4.0], [491.0, WALL_HEIGHT, 25.0]),
+    // Between the middle room and the back room, a doorway at z 6..12.
+    ("dungeon_wall_b_north", Wall, [510.0, 0.0, -25.0], [511.0, WALL_HEIGHT, 6.0]),
+    ("dungeon_wall_b_south", Wall, [510.0, 0.0, 12.0], [511.0, WALL_HEIGHT, 25.0]),
+    ("dungeon_pillar_1", Pillar, [497.0, 0.0, -12.0], [499.0, WALL_HEIGHT, -10.0]),
+    ("dungeon_pillar_2", Pillar, [502.0, 0.0, 10.0], [504.0, WALL_HEIGHT, 12.0]),
+    ("dungeon_crates", Cover, [520.0, 0.0, -18.0], [523.0, 1.2, -15.0]),
+];
+
+/// Monster spots of the placeholder dungeon `(name, kind, x, z)`; kinds are the testbed's
+/// placeholder data (`rat`, `skeleton`, `brute`).
+const MONSTER_SPOTS: &[(&str, &str, f32, f32)] = &[
+    ("hall_rat_north", "rat", 484.0, -15.0),
+    ("hall_rat_south", "rat", 484.0, 15.0),
+    ("middle_skeleton_north", "skeleton", 500.0, -18.0),
+    ("middle_skeleton_south", "skeleton", 500.0, 18.0),
+    ("middle_rat", "rat", 505.0, 0.0),
+    ("back_brute", "brute", 522.0, 5.0),
+];
+
+/// Chest spots `(name, kind, x, z)` (kinds: the testbed's `small` and `big`).
+const CHEST_SPOTS: &[(&str, &str, f32, f32)] = &[
+    ("middle_chest", "small", 495.0, 20.0),
+    ("back_chest", "big", 526.0, -21.0),
 ];
 
 /// Services `(kind, x, z)` in the city (feet height 0), in front of their boxes (placeholders).
@@ -69,7 +97,7 @@ const SERVICE_REACH: f32 = 2.5;
 const CITY_SPAWN_RADIUS: f32 = 8.0;
 const CITY_SPAWN_COUNT: usize = 8;
 /// Arrival points of the placeholder dungeon `(x, z)`, looking east.
-const DUNGEON_ARRIVALS: &[(f32, f32)] = &[(484.0, -6.0), (484.0, 0.0), (484.0, 6.0)];
+const DUNGEON_ARRIVALS: &[(f32, f32)] = &[(474.0, -6.0), (474.0, 0.0), (474.0, 6.0)];
 
 pub fn crawler_city_map() -> ArenaMap {
     let pieces = CITY_BOXES
@@ -112,6 +140,25 @@ pub fn crawler_city_map() -> ArenaMap {
                 kind: kind.to_string(),
                 position: Vec3::new(x, 0.0, z),
                 radius: SERVICE_REACH,
+            })
+            .collect(),
+        monster_spots: MONSTER_SPOTS
+            .iter()
+            .map(|&(name, kind, x, z)| MonsterSpot {
+                name: name.to_string(),
+                kind: kind.to_string(),
+                feet: Vec3::new(x, 0.0, z),
+                // Facing the entrance (west).
+                yaw: std::f32::consts::FRAC_PI_2,
+            })
+            .collect(),
+        chest_spots: CHEST_SPOTS
+            .iter()
+            .map(|&(name, kind, x, z)| ChestSpot {
+                name: name.to_string(),
+                kind: kind.to_string(),
+                feet: Vec3::new(x, 0.0, z),
+                yaw: 0.0,
             })
             .collect(),
         areas: vec![

@@ -29,6 +29,8 @@ pub enum ContainerKind {
     Bag,
     Equipment,
     Chest,
+    /// What a player sees of an open loot pile (`loot.rs`).
+    Loot,
 }
 
 impl ContainerKind {
@@ -38,6 +40,7 @@ impl ContainerKind {
             ContainerKind::Bag => "bag",
             ContainerKind::Equipment => "equipment",
             ContainerKind::Chest => "chest",
+            ContainerKind::Loot => "loot",
         }
     }
 }
@@ -441,6 +444,7 @@ mod tests {
             affix_pool: Vec::new(),
             icon: None,
             color: [0.5; 3],
+            ..Default::default()
         }
     }
 

@@ -29,12 +29,19 @@ impl Body {
     }
 
     fn tick_as(&mut self, input: PlayerInput, can_act: bool) -> Vec3 {
+        self.tick_slowed(input, can_act, 100)
+    }
+
+    fn tick_slowed(&mut self, input: PlayerInput, can_act: bool, speed_percent: u32) -> Vec3 {
         self.state.input = input;
         let step = MovementStep {
             velocity: self.velocity,
             grounded: self.height <= 0.0 && self.velocity.y <= 0.0,
             yaw: 0.0,
             can_act,
+            can_sprint: true,
+            can_dash: true,
+            speed_percent,
             tick: TICK,
         };
         self.velocity = step_movement(&mut self.state, step, &MovementConfig::default());
@@ -183,4 +190,23 @@ fn every_jump_and_dash_is_counted_once() {
     };
     body.run(dash, 3);
     assert_eq!((body.state.jumps, body.state.dashes), (1, 1));
+}
+
+#[test]
+fn a_slowed_character_walks_at_its_percent_and_cannot_sprint() {
+    let mut body = Body::standing();
+    let sprint_forward = PlayerInput {
+        advance: 1.0,
+        sprint: true,
+        ..Default::default()
+    };
+    let mut velocity = Vec3::ZERO;
+    for _ in 0..200 {
+        velocity = body.tick_slowed(sprint_forward, true, 50);
+    }
+    let config = MovementConfig::default();
+    assert!(
+        (velocity.length() - config.walk_speed * 0.5).abs() < 0.01,
+        "{velocity}"
+    );
 }

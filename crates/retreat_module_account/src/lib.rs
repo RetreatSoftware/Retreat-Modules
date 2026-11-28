@@ -142,6 +142,11 @@ impl Plugin for AccountModulePlugin {
                 commands::assert_playing_command,
             )
             .register_command(
+                "assert.account_played",
+                "assert.account_played <character name> <yes|no>",
+                commands::assert_played_command,
+            )
+            .register_command(
                 "assert.account_screen",
                 "assert.account_screen <login|joining|characters|playing>",
                 screen::assert_screen_command,

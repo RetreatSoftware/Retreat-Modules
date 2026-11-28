@@ -50,27 +50,39 @@
 //! | [`ItemNotice`] (component, on a body) | item modules (refusals) | container UI |
 //! | [`Wallet`] (component of `wallet_<character>`, private) | wallet | container UI |
 //! | [`ServiceSpots`] (resource) | the map module | town chest, wallet |
+//! | [`MonsterSpots`], [`ChestSpots`] (resources) | the map module | monsters, dungeon chests |
+//! | [`CharacterStats`] (component, on a body), [`StatRules`] | progression ([`derive_stats`]) | health, vitals, weapons, abilities, UI |
+//! | [`ActiveBuffs`] (component) | abilities | progression |
+//! | combat ([`CombatFaction`], [`HitRequested`], [`HitApplied`], [`CombatantDied`], [`Guard`], [`ForcedMotion`], [`Vitals`]) | see `combat.rs` | |
+//! | progression ([`XpAwarded`], [`CharacterProgress`], [`KnownAbilities`], [`ClassCatalog`], [`AbilityCatalog`]) | see `progression.rs` | |
+//! | loot ([`LootTables`], [`LootPile`], [`LootPileContents`], [`LootPileOpened`]) | see `loot.rs` | |
 
 mod account;
 mod acting;
 mod area;
+mod combat;
 mod container;
 mod damage;
 mod grid_item;
 mod health;
 mod item;
+mod item_roll;
 mod item_world;
 mod kill_log;
 mod local_player;
 mod look;
+mod loot;
 mod match_state;
 mod player;
+mod progression;
+mod projectile;
 mod roster;
 mod schedule;
 mod score;
 mod sound;
 mod spawn;
 mod spawn_choice;
+mod stats;
 mod time;
 mod wallet;
 mod weapon;
@@ -84,6 +96,10 @@ pub use account::{
 };
 pub use acting::{Route, actor, character_of, issue, refused, route, route_request};
 pub use area::{Area, AreaId, AreaRules, InArea, MapAreas};
+pub use combat::{
+    AttackSlow, CombatFaction, CombatantDied, ForcedMotion, Guard, HitApplied, HitKind,
+    HitRequested, MILLI, Sprinting, StopSprint, Vitals, can_harm, guard_blocks,
+};
 pub use container::{
     ContainerId, ContainerKind, ContainerLayout, ItemContainer, ItemPlace, MoveContext,
     MoveOutcome, NewStack, PlacedItem, check_equip, container_entity_name, container_id,
@@ -94,34 +110,52 @@ pub use damage::{
 };
 pub use grid_item::{
     CharacterLevel, EquipSlot, GridItem, GridItemCatalog, ItemAffix, ItemBase, ItemRarity, ItemUid,
-    RolledAffix, item_entity_name,
+    RolledAffix, WeaponProfile, WeaponStyle, item_entity_name,
 };
 pub use health::{DamageOutcome, Health, RespawnTimer};
 pub use item::{
     AmmoSource, GrantRequested, HealRequested, Inventory, ItemCatalog, ItemDefinition, ItemId,
     ItemKind, ItemStack, ItemsLost, LastPickup, owns_weapon, reserve_of,
 };
+pub use item_roll::{Dice, SimulationDice, between, pick_rarity, roll_item, roll_random};
 pub use item_world::{
     CONTAINER_RECORD_VERSION, ContainerRecordSeen, ExtraRecords, ITEM_UID_BLOCK,
     ITEM_UID_RECORD_OWNER, ITEM_UID_RECORD_PART, ItemNotice, ItemTransaction, NewItems,
     add_to_container, allocate_item_uids, apply_item_transaction, body_of_character,
     character_level, clear_item_notice, close_orphan_containers, container_entity, container_items,
-    container_key, container_of, container_record, in_safe_area, is_authority, items_from_record,
-    keep_character_containers, move_item, named_entity, open_container, placed_item, playing_body,
-    playing_characters, put_request, read_container, refresh_container_from_record,
-    remove_container, show_item_notice, spawn_container, spawn_item, sync_item_privacy,
+    container_key, container_of, container_record, equipped_in, equipped_items, holds_shield,
+    in_safe_area, is_authority, items_from_record, keep_character_containers, move_item,
+    named_entity, open_container, placed_item, playing_body, playing_characters, put_request,
+    read_container, refresh_container_from_record, remove_container, show_item_notice,
+    spawn_container, spawn_item, sync_item_privacy, wielded_weapon,
 };
 pub use kill_log::{KillEntry, KillLog};
 pub use local_player::{SoloPlayer, local_player_id};
 pub use look::{LookAngles, horizontal_axes, view_direction};
+pub use loot::{
+    LootLook, LootPile, LootPileContents, LootPileOpened, LootTable, LootTables,
+    loot_pile_entity_name, roll_loot, set_loot_pile_contents, spawn_loot_pile,
+};
 pub use match_state::{MATCH_ENTITY_NAME, MatchEnded, MatchPhase, MatchRestarted, MatchState};
 pub use player::{CharacterSize, MAX_PLAYERS, PlayerId, player_entity_name};
+pub use progression::{
+    AbilityCatalog, AbilityDef, AbilityEffect, CharacterProgress, ClassAbility, ClassCatalog,
+    ClassDef, KnownAbilities, XpAwarded, XpSource, unlocked_abilities,
+};
+pub use projectile::{Projectile, ProjectileLook, ProjectileSource};
 pub use roster::{PlayerRoster, RosterEntry};
 pub use schedule::GameplaySystems;
 pub use score::{ScoreEntry, Scoreboard};
 pub use sound::{SoundCue, event_time, validate_cues};
-pub use spawn::{PickupSpot, PickupSpots, SpawnPoint, SpawnPoints};
+pub use spawn::{
+    ChestSpot, ChestSpots, MonsterSpot, MonsterSpots, PickupSpot, PickupSpots, SpawnPoint,
+    SpawnPoints,
+};
 pub use spawn_choice::choose_spawn_point;
+pub use stats::{
+    ActiveBuffs, Buff, CharacterStats, StatKind, StatRules, Stats, derive_stats, gear_stats,
+    scaled_damage,
+};
 pub use time::ticks_from_seconds;
 pub use wallet::{ServiceSpot, ServiceSpots, Wallet, wallet_entity_name};
 pub use weapon::{WeaponKind, WeaponStatus, Weapons};
@@ -144,6 +178,24 @@ pub fn add_gameplay_contract(app: &mut App) {
         let problems = catalog.problems();
         if !problems.is_empty() {
             panic!("invalid GridItemCatalog:\n{}", problems.join("\n"));
+        }
+    }
+    if let Some(abilities) = app.world().get_resource::<AbilityCatalog>() {
+        let mut problems = abilities.problems();
+        if let Some(classes) = app.world().get_resource::<ClassCatalog>() {
+            problems.extend(classes.problems(abilities));
+        }
+        if !problems.is_empty() {
+            panic!("invalid class or ability data:\n{}", problems.join("\n"));
+        }
+    }
+    if let (Some(tables), Some(catalog)) = (
+        app.world().get_resource::<LootTables>(),
+        app.world().get_resource::<GridItemCatalog>(),
+    ) {
+        let problems = tables.problems(catalog);
+        if !problems.is_empty() {
+            panic!("invalid LootTables:\n{}", problems.join("\n"));
         }
     }
     if let Some(size) = app.world().get_resource::<CharacterSize>()
@@ -169,6 +221,29 @@ pub fn add_gameplay_contract(app: &mut App) {
         .register_net_state::<CharacterLevel>()
         .register_net_state::<ItemNotice>()
         .register_net_state::<Wallet>()
+        .register_net_state::<CharacterStats>()
+        .register_net_state::<ActiveBuffs>()
+        .register_net_state::<CombatFaction>()
+        .register_net_state::<Guard>()
+        .register_net_state::<ForcedMotion>()
+        .register_net_state::<Vitals>()
+        .register_net_state::<Sprinting>()
+        .register_net_state::<StopSprint>()
+        .register_net_state::<AttackSlow>()
+        .register_net_state::<CharacterProgress>()
+        .register_net_state::<KnownAbilities>()
+        .register_net_state::<LootPile>()
+        .register_net_state::<Projectile>()
+        .init_resource::<MonsterSpots>()
+        .init_resource::<ChestSpots>()
+        .init_resource::<ClassCatalog>()
+        .init_resource::<AbilityCatalog>()
+        .init_resource::<LootTables>()
+        .add_message::<HitRequested>()
+        .add_message::<HitApplied>()
+        .add_message::<CombatantDied>()
+        .add_message::<XpAwarded>()
+        .add_message::<LootPileOpened>()
         .init_resource::<GridItemCatalog>()
         .init_resource::<ServiceSpots>()
         .add_message::<CharacterEntered>()
@@ -196,8 +271,10 @@ pub fn add_gameplay_contract(app: &mut App) {
             (
                 GameplaySystems::Act,
                 GameplaySystems::Damage,
+                GameplaySystems::Rewards,
                 GameplaySystems::Pickup,
                 GameplaySystems::Items,
+                GameplaySystems::Progress,
                 GameplaySystems::Drops,
                 GameplaySystems::Match,
                 GameplaySystems::Restart,

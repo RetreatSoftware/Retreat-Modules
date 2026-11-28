@@ -1,0 +1,31 @@
+[package]
+name = "retreat_module_ranged"
+description = "Retreat module: free-aim bows (stamina) and staff bolts (mana) as predicted projectiles."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+retreat_combat_kit.workspace = true
+serde.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "ranged"
+display_name = "Ranged"
+summary = "Shoots the main-hand bow (arrows, stamina) or staff (bolts, mana) where the player aims; projectiles fly, predicted on the shooter's machine, and hurt what they meet first."
+plugin = "retreat_module_ranged::RangedModulePlugin"
+commands = ["ranged.shoot", "assert.ranged_shots", "assert.projectiles"]
+actions = ["ranged_attack"]
+requires = ["input", "networking", "physics", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

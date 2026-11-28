@@ -1,0 +1,31 @@
+[package]
+name = "retreat_module_melee"
+description = "Retreat module: free-aim melee swings (one-handed, two-handed, bare hands) judged by lag-compensated arc casts, and blocking with a shield."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+retreat_combat_kit.workspace = true
+serde.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "melee"
+display_name = "Melee"
+summary = "Swings the main-hand melee weapon (or bare hands) where the player aims: what the arc touches is hurt, judged against what the attacker saw; costs stamina. A shield in the off hand blocks hits from the front."
+plugin = "retreat_module_melee::MeleeModulePlugin"
+commands = ["melee.swing", "melee.guard", "assert.melee_swings", "assert.guard"]
+actions = ["melee_attack", "melee_block"]
+requires = ["input", "networking", "physics", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

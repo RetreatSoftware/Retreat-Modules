@@ -114,8 +114,15 @@ fn the_contract_registers_the_shared_net_state() {
             // The contract's networking types bring the engine's own shared state.
             "engine.intangible",
             "engine.pose",
+            "gameplay.active_buffs",
+            "gameplay.attack_slow",
             "gameplay.character_level",
+            "gameplay.character_progress",
+            "gameplay.character_stats",
+            "gameplay.faction",
+            "gameplay.forced_motion",
             "gameplay.grid_item",
+            "gameplay.guard",
             "gameplay.health",
             "gameplay.in_area",
             "gameplay.inventory",
@@ -123,15 +130,22 @@ fn the_contract_registers_the_shared_net_state() {
             "gameplay.item_notice",
             "gameplay.item_place",
             "gameplay.kill_log",
+            "gameplay.known_abilities",
             "gameplay.last_pickup",
             "gameplay.look",
+            "gameplay.loot_pile",
             "gameplay.match",
             "gameplay.player",
             "gameplay.playing_character",
+            "gameplay.projectile",
             "gameplay.respawn",
             "gameplay.scoreboard",
+            "gameplay.sprinting",
+            "gameplay.stop_sprint",
+            "gameplay.vitals",
             "gameplay.wallet",
-            "gameplay.weapons"
+            "gameplay.weapons",
+            "net.server_driven"
         ]
     );
 }

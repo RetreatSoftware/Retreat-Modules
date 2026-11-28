@@ -1,0 +1,128 @@
+//! World loot (crawler plan phase 3; the orchestrator allowed items on the ground as world loot):
+//! a player opens the contract `LootPile` in reach (a monster's drop, a dungeon chest; later a
+//! corpse) and takes its items.
+//!
+//! - **Opening** (`loot.open`, key `E` toggles with `loot.use`, or the "Loot" panel's button; a
+//!   player request routed to the server): the nearest pile whose reach covers the character's
+//!   feet, not open for someone else. Its items (`LootPileContents`, server only) appear in the
+//!   character's container `loot/<character>` (kind `Loot`, a grid of [`WorldLootConfig::columns`]
+//!   with as many rows as they need), saved like every container (record part `world_loot` of the
+//!   character) in one atomic transaction; items get their unique ids then. The pile is marked
+//!   open for the character (`LootPile::opened_by`) and `LootPileOpened` tells the pile's owner.
+//! - **Taking** is the usual drag into the bag (`bag.put`, one atomic move of both containers);
+//!   dropping onto the window (`loot.put`) puts an item back.
+//! - While open, the pile's contents follow the window every tick. It closes on `loot.close`,
+//!   when the character walks beyond [`WorldLootConfig::close_reach_factor`] times the reach, dies
+//!   or stops playing, or when the pile goes; what is left stays in the pile.
+//! - **Looks:** a chest is a box (lighter while it holds something), a drop a small glowing box.
+//!
+//! The module that makes a pile owns its life (a drop vanishes when empty, a chest refills).
+//! Assertions: `assert.loot_open`, `assert.loot_closed` (this machine's player),
+//! `assert.loot_piles <count>`, `assert.loot_items <pile> <count>`.
+
+mod commands;
+mod looks;
+mod sync;
+
+use bevy::prelude::*;
+use retreat_engine_api::{
+    AppCommandExt, AppInputExt, AppNetExt, AppUiExt, InputAction, InputKey, PanelAnchor,
+    PanelDirection, UiButtonEntry, UiPanel,
+};
+use retreat_gameplay_api::{GameplaySystems, add_gameplay_contract};
+
+/// This module's record part (and id).
+pub const LOOT_RECORD_PART: &str = "world_loot";
+
+/// Placeholder numbers (insert before adding the plugin to change).
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct WorldLootConfig {
+    pub columns: u32,
+    /// The fewest rows a loot window has.
+    pub min_rows: u32,
+    /// An open pile closes when the character is farther than this many times its reach.
+    pub close_reach_factor: f32,
+}
+
+impl Default for WorldLootConfig {
+    fn default() -> Self {
+        Self {
+            columns: 6,
+            min_rows: 4,
+            close_reach_factor: 1.5,
+        }
+    }
+}
+
+const PANEL: &str = "world_loot";
+const PANEL_ENTRIES: &[UiButtonEntry] = &[
+    UiButtonEntry {
+        id: "open",
+        label: "Open (E)",
+        command_line: "loot.open",
+    },
+    UiButtonEntry {
+        id: "close",
+        label: "Close",
+        command_line: "loot.close",
+    },
+];
+
+/// Adds world loot.
+pub struct WorldLootModulePlugin;
+
+impl Plugin for WorldLootModulePlugin {
+    fn build(&self, app: &mut App) {
+        add_gameplay_contract(app);
+        app.init_resource::<WorldLootConfig>()
+            .register_command("loot.open", "loot.open", commands::open_command)
+            .register_command("loot.close", "loot.close", commands::close_command)
+            .register_command("loot.use", "loot.use", commands::use_command)
+            .register_command(
+                "loot.put",
+                "loot.put <uid> <x> <y> <0|1>",
+                commands::put_command,
+            )
+            .allow_client_command("loot.open")
+            .allow_client_command("loot.close")
+            .allow_client_command("loot.put")
+            .register_command(
+                "assert.loot_open",
+                "assert.loot_open",
+                commands::assert_open,
+            )
+            .register_command(
+                "assert.loot_closed",
+                "assert.loot_closed",
+                commands::assert_closed,
+            )
+            .register_command(
+                "assert.loot_piles",
+                "assert.loot_piles <count>",
+                commands::assert_piles,
+            )
+            .register_command(
+                "assert.loot_items",
+                "assert.loot_items <pile> <count>",
+                commands::assert_items,
+            )
+            .register_action(InputAction {
+                id: "loot_use",
+                command_line: "loot.use",
+                default_keys: &[InputKey::E],
+            })
+            .register_panel(UiPanel {
+                id: PANEL,
+                title: Some("Loot"),
+                anchor: PanelAnchor::TopRight,
+                direction: PanelDirection::Column,
+                entries: PANEL_ENTRIES,
+                visible: false,
+            })
+            .add_systems(
+                FixedUpdate,
+                sync::follow_open_piles.in_set(GameplaySystems::Drops),
+            )
+            .add_systems(Update, (looks::dress_piles, looks::show_panel));
+    }
+}

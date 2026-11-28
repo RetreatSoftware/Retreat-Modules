@@ -113,6 +113,8 @@ pub fn graybox_map() -> ArenaMap {
             })
             .collect(),
         service_spots: Vec::new(),
+        monster_spots: Vec::new(),
+        chest_spots: Vec::new(),
         areas: Vec::new(),
     }
 }

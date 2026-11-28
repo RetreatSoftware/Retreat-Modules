@@ -17,6 +17,13 @@ pub struct MovementStep {
     pub yaw: f32,
     /// False for the dead: they fall and slide to a stop but do not steer.
     pub can_act: bool,
+    /// Sprinting is possible (stamina left, or no stamina pool at all).
+    pub can_sprint: bool,
+    /// A dash may start (stamina for it, or no stamina pool at all).
+    pub can_dash: bool,
+    /// Walking speed in percent of normal (100; less while the character's own attack slows it,
+    /// which also stops sprinting).
+    pub speed_percent: u32,
     pub tick: Duration,
 }
 
@@ -27,11 +34,15 @@ pub fn step_movement(
     config: &MovementConfig,
 ) -> Vec3 {
     let dt = step.tick.as_secs_f32();
-    let input = if step.can_act {
+    let mut input = if step.can_act {
         state.input
     } else {
         Default::default()
     };
+    if !input.sprint {
+        state.sprint_cancelled = false;
+    }
+    input.sprint &= step.can_sprint && step.speed_percent >= 100 && !state.sprint_cancelled;
     let jump_pressed = input.jump && !state.jump_was_down;
     let dash_pressed = input.dash && !state.dash_was_down;
     state.jump_was_down = input.jump;
@@ -50,10 +61,16 @@ pub fn step_movement(
             config.sprint_speed
         } else {
             config.walk_speed
-        };
+        }
+        * step.speed_percent.min(100) as f32
+        / 100.0;
     let wish_direction = wish.normalize_or_zero().xz();
 
-    if dash_pressed && state.dash_cooldown_ticks == 0 && (state.grounded || !state.air_dash_used) {
+    if dash_pressed
+        && step.can_dash
+        && state.dash_cooldown_ticks == 0
+        && (state.grounded || !state.air_dash_used)
+    {
         // Towards the movement keys, or where the character faces.
         state.dash_direction = if wish_direction == Vec2::ZERO {
             forward.xz()

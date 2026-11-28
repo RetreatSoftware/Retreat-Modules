@@ -1,0 +1,31 @@
+[package]
+name = "retreat_module_crawler_health"
+description = "Retreat module: crawler hit points for players and monsters, hits judged by area rules and guards, death without a respawn timer."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+retreat_combat_kit.workspace = true
+serde.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 2
+id = "crawler_health"
+# The arena's health owns player hit points with respawn timers: a game uses one of the two.
+conflicts = ["health"]
+display_name = "Crawler health"
+summary = "Hit points for players and monsters: hits (by entity) are judged by area rules and raised guards, the last hit point kills, and there is no respawn timer."
+plugin = "retreat_module_crawler_health::CrawlerHealthModulePlugin"
+commands = ["crawler_health.hurt", "crawler_health.test_heal", "assert.crawler_health", "assert.crawler_dead"]
+requires = ["networking", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

@@ -1,13 +1,14 @@
 //! Container UI (crawler plan, phase 2): one grid UI for every item container of this machine's
-//! character (bag, equipment, town chest; later corpse, vendor, trade). It draws through the
+//! character (bag, equipment, town chest, an open loot pile (phase 3); later corpse, vendor, trade). It draws through the
 //! engine's item grid windows: icons, drag and drop with `R` / right button to turn, scrolling,
 //! tooltips. It decides nothing about items: a drop runs the container's own drop command
 //! (`<drop_command> <uid> <x> <y> <0|1>`), which the owning module routes to the server.
 //!
 //! **Opening.** `I` (action `container_ui_toggle`), the "Inventory" button or
 //! `container_ui.toggle|open|close` show the windows of the character's open containers (equipment
-//! left, bag, chest right); opening releases the cursor. The windows open by themselves when a
-//! chest opens. They show only what this machine sees (containers are private to their player).
+//! left, bag, chest or loot right); opening releases the cursor. The windows open by themselves when
+//! a chest or a loot pile opens. The equipment's footer shows the level and, with progression, the
+//! stats (`CharacterStats`, gear included). They show only what this machine sees (containers are private to their player).
 //!
 //! **What a window shows** (pure [`container_view`]): items with their base's icon and color (a
 //! hint of the rarity color), stack counts; tooltips with the name in the rarity's color, rarity
@@ -28,9 +29,9 @@ use retreat_engine_api::{
     UiGridShape, UiGridSlot, UiGridView, UiGrids, UiHud, UiPanel, UiPanels, UiTooltipLine,
 };
 use retreat_gameplay_api::{
-    ContainerKind, ContainerLayout, EquipSlot, GridItemCatalog, ItemContainer, ItemNotice,
-    PlacedItem, SoloPlayer, Wallet, add_gameplay_contract, character_level, container_items,
-    local_player_id, playing_body,
+    CharacterStats, ContainerKind, ContainerLayout, EquipSlot, GridItemCatalog, ItemContainer,
+    ItemNotice, PlacedItem, SoloPlayer, Wallet, add_gameplay_contract, character_level,
+    container_items, local_player_id, playing_body,
 };
 
 /// Numbers of the container UI (placeholders; insert before adding the plugin to change).
@@ -301,11 +302,13 @@ pub fn container_view(
         }
         ContainerKind::Equipment => format!("Level {level}"),
         ContainerKind::Chest => "Safe: never lost".to_string(),
+        ContainerKind::Loot => "Drag what you want into the bag".to_string(),
     };
     let order = match container.kind {
         ContainerKind::Equipment => 0,
         ContainerKind::Bag => 1,
         ContainerKind::Chest => 2,
+        ContainerKind::Loot => 3,
     };
     UiGridView {
         title: container.title.clone(),
@@ -342,7 +345,9 @@ fn show_containers(world: &mut World, mut chest_was_open: Local<bool>) {
             .filter(|container| container.character == character.id)
             .cloned()
             .collect();
-        let chest_open = containers.iter().any(|c| c.kind == ContainerKind::Chest);
+        let chest_open = containers
+            .iter()
+            .any(|c| matches!(c.kind, ContainerKind::Chest | ContainerKind::Loot));
         if chest_open && !*chest_was_open {
             set_open(world, true);
         }
@@ -358,7 +363,14 @@ fn show_containers(world: &mut World, mut chest_was_open: Local<bool>) {
             let config = world.resource::<ContainerUiConfig>().clone();
             for container in containers {
                 let items = container_items(world, &container.id);
-                let view = container_view(&catalog, &config, &container, &items, level, balance);
+                let mut view =
+                    container_view(&catalog, &config, &container, &items, level, balance);
+                // Gear gives stats (crawler phase 3): the equipment shows what they come to.
+                if container.kind == ContainerKind::Equipment
+                    && let Some(stats) = world.get::<CharacterStats>(body)
+                {
+                    view.footer = format!("Level {level}   {}", stats.stats.describe());
+                }
                 wanted.push((window_id(container.kind), view));
             }
         }
@@ -374,6 +386,7 @@ fn show_containers(world: &mut World, mut chest_was_open: Local<bool>) {
         ContainerKind::Bag,
         ContainerKind::Equipment,
         ContainerKind::Chest,
+        ContainerKind::Loot,
     ] {
         let id = window_id(kind);
         match wanted.iter().find(|(wanted_id, _)| *wanted_id == id) {

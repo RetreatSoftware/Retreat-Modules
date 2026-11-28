@@ -1,0 +1,29 @@
+[package]
+name = "retreat_module_world_loot"
+description = "Retreat module: open loot piles lying in the world (monster drops, dungeon chests) and take their items into the bag."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "world_loot"
+display_name = "World loot"
+summary = "Lets a player open the loot pile in reach (a monster's drop, a dungeon chest), see its items in a window and drag them into the bag; one player at a time, saved atomically."
+plugin = "retreat_module_world_loot::WorldLootModulePlugin"
+commands = ["loot.open", "loot.close", "loot.use", "loot.put", "assert.loot_open", "assert.loot_closed", "assert.loot_piles", "assert.loot_items"]
+actions = ["loot_use"]
+requires = ["input", "networking", "storage", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

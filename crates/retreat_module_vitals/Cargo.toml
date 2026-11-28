@@ -1,0 +1,29 @@
+[package]
+name = "retreat_module_vitals"
+description = "Retreat module: stamina and mana pools of crawler characters, their maximums from stats and their regeneration."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+retreat_combat_kit.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "vitals"
+display_name = "Vitals"
+summary = "Gives every character stamina (attacks, sprint, dodge) and mana (spells) with maximums from its stats; they regenerate, stamina after a short rest."
+plugin = "retreat_module_vitals::VitalsModulePlugin"
+commands = ["vitals.set", "assert.vitals"]
+requires = ["networking", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

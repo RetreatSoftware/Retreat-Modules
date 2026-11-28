@@ -10,16 +10,27 @@
 //!   farthest from others, like spawning). Decided where the game is decided; clients cannot send
 //!   it (portals will, in a later phase, through their own rules).
 //! - This machine's player sees the name of its area at the top left (`AreasConfig::show_area_name`).
+//! - **Interest** (crawler plan phase 3, engine CE3): where the game is decided, every replicated
+//!   thing in the world (a moving body, or an entity with a `NetPose`) gets the engine's
+//!   `NetInterestZone` of the area it stands in (a character: its `InArea`), and every player's
+//!   character is its client's `NetViewer`; the engine then sends a client only what is in its
+//!   character's area and within [`AreasConfig::interest_radius`] of it (the city does not receive
+//!   the dungeon's monsters). A thing outside every area keeps its last zone.
+//! - **Test travel** (until the portals of phase 4): with [`AreasConfig::test_travel`] listed, a
+//!   "Travel (test)" panel moves this machine's character with `areas.travel_test <area>`, a player
+//!   request clients may send.
 //!
 //! The city and the dungeons are areas of one physics world for now; this module is the seam where
 //! areas later move to servers of their own.
 
 mod commands;
 mod hud;
+mod interest;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    AppCommandExt, AppHudExt, HudAnchor, HudKind, HudWidget, PhysicsTeleport,
+    AppCommandExt, AppHudExt, AppNetExt, AppUiExt, HudAnchor, HudKind, HudWidget,
+    NetInterestRadius, PanelAnchor, PanelDirection, PhysicsTeleport, UiPanel,
 };
 use retreat_gameplay_api::{
     Area, AreaId, CharacterSize, GameplaySystems, InArea, MapAreas, PlayerId, add_gameplay_contract,
@@ -28,16 +39,22 @@ use retreat_gameplay_api::{
 pub use hud::AREA_NAME_WIDGET;
 
 /// Insert before adding the plugin to change it.
-#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Resource, Debug, Clone, PartialEq)]
 pub struct AreasConfig {
     /// Show this machine's area name at the top left.
     pub show_area_name: bool,
+    /// How far a client sees in its area (metres; `None`: the whole area). Placeholder.
+    pub interest_radius: Option<f32>,
+    /// Test travel buttons: (label, area id). Empty: no panel, and clients cannot travel.
+    pub test_travel: Vec<(String, String)>,
 }
 
 impl Default for AreasConfig {
     fn default() -> Self {
         Self {
             show_area_name: true,
+            interest_radius: Some(60.0),
+            test_travel: Vec::new(),
         }
     }
 }
@@ -58,7 +75,7 @@ impl Plugin for AreasModulePlugin {
     fn build(&self, app: &mut App) {
         add_gameplay_contract(app);
         app.init_resource::<AreasConfig>();
-        let config = *app.world().resource::<AreasConfig>();
+        let config = app.world().resource::<AreasConfig>().clone();
         app.register_command(
             "areas.move",
             "areas.move <player> <area>",
@@ -76,11 +93,31 @@ impl Plugin for AreasModulePlugin {
             kind: HudKind::Text { font_size: 20.0 },
             visible: false,
         })
+        .insert_resource(NetInterestRadius(config.interest_radius))
         .add_systems(
             FixedUpdate,
             // After spawning (Act) so a new character has its area in the tick it appears.
-            keep_characters_in_areas.after(GameplaySystems::Act),
+            (keep_characters_in_areas, interest::zone_everything)
+                .chain()
+                .after(GameplaySystems::Act),
         );
+        if !config.test_travel.is_empty() {
+            app.register_command(
+                "areas.travel_test",
+                "areas.travel_test <area>",
+                commands::travel_test_command,
+            )
+            .allow_client_command("areas.travel_test")
+            .register_panel(UiPanel {
+                id: interest::TRAVEL_PANEL,
+                title: Some("Travel (test)"),
+                anchor: PanelAnchor::TopLeft,
+                direction: PanelDirection::Row,
+                entries: interest::travel_entries(&config.test_travel),
+                visible: false,
+            })
+            .add_systems(Update, interest::show_travel_panel);
+        }
         if config.show_area_name {
             app.add_systems(Update, hud::show_area_name);
         }

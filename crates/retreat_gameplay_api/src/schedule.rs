@@ -14,10 +14,14 @@ pub enum GameplaySystems {
     /// Health applies damage, runs respawn timers; writes [`crate::DamageApplied`],
     /// [`crate::PlayerDied`] and [`crate::PlayerRespawned`].
     Damage,
+    /// Deaths turn into rewards: experience ([`crate::XpAwarded`]) and loot (crawler).
+    Rewards,
     /// Things in the world are picked up: they write [`crate::GrantRequested`].
     Pickup,
     /// Inventories take in grants and lose their items to deaths; writes [`crate::ItemsLost`].
     Items,
+    /// Progression takes in this tick's experience (crawler).
+    Progress,
     /// What was lost appears in the world.
     Drops,
     /// The match counts deaths and time; writes [`crate::MatchEnded`] and

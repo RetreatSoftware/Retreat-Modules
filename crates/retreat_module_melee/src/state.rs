@@ -1,0 +1,86 @@
+//! A character's melee state and its timers.
+
+use bevy::prelude::*;
+use retreat_engine_api::{NetState, RemovePhysicsBody, RetiredEntity};
+use retreat_gameplay_api::{
+    Guard, Health, MILLI, PlayerId, PlayingCharacter, Vitals, ticks_from_seconds,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::MeleeConfig;
+
+/// On every playing character (shared): the swing cooldown and the last swing, which every
+/// machine shows.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct MeleeState {
+    pub cooldown_ticks: u32,
+    /// Swings so far; a rise shows the swing on other machines.
+    pub swings: u32,
+    /// The last swing: where it went, how wide and how far.
+    pub last_origin: Vec3,
+    pub last_direction: Vec3,
+    pub last_arc_degrees: f32,
+    pub last_reach: f32,
+}
+
+impl NetState for MeleeState {
+    const ID: &'static str = "melee.state";
+}
+
+type NewBodies = (
+    With<PlayingCharacter>,
+    With<PlayerId>,
+    Without<MeleeState>,
+    Without<RetiredEntity>,
+    Without<RemovePhysicsBody>,
+);
+
+pub(crate) fn attach_state(bodies: Query<Entity, NewBodies>, mut commands: Commands) {
+    for body in &bodies {
+        commands
+            .entity(body)
+            .insert((MeleeState::default(), Guard::default()));
+    }
+}
+
+pub(crate) fn advance_timers(mut bodies: Query<&mut MeleeState, Without<RetiredEntity>>) {
+    for mut state in &mut bodies {
+        if state.cooldown_ticks > 0 {
+            state.cooldown_ticks -= 1;
+        }
+    }
+}
+
+type Guards = (
+    &'static mut Guard,
+    Option<&'static mut Vitals>,
+    Option<&'static Health>,
+);
+
+/// A raised guard drains stamina; it drops when the stamina is gone or the character died.
+pub(crate) fn drain_guards(
+    mut bodies: Query<Guards, Without<RetiredEntity>>,
+    config: Res<MeleeConfig>,
+    time: Res<Time<Fixed>>,
+) {
+    let drain = (config.guard_stamina_per_second * MILLI as f32 * time.timestep().as_secs_f32())
+        .round() as u32;
+    let rest = ticks_from_seconds(config.stamina_rest_seconds, time.timestep());
+    for (mut guard, vitals, health) in &mut bodies {
+        if !guard.raised {
+            continue;
+        }
+        let dead = health.is_some_and(|health| !health.is_alive());
+        let mut drop = dead;
+        if let Some(mut vitals) = vitals {
+            let mut next = *vitals;
+            if !next.drain_stamina(drain, rest) || next.stamina_milli == 0 {
+                drop = true;
+            }
+            vitals.set_if_neq(next);
+        }
+        if drop {
+            guard.raised = false;
+        }
+    }
+}

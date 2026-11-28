@@ -77,8 +77,52 @@ impl EquipSlot {
     }
 }
 
+/// How a weapon is used (crawler plan phase 3, decided with the user: one-handed melee with a
+/// shield, two-handed melee, bows, spells with a staff).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum WeaponStyle {
+    /// A melee weapon in the main hand; the off hand may hold a shield.
+    OneHanded,
+    /// A melee weapon in both hands.
+    TwoHanded,
+    /// Shoots arrows.
+    Bow,
+    /// Casts a bolt with mana.
+    Staff,
+}
+
+impl WeaponStyle {
+    /// Swung (the melee module) rather than shot (the ranged module).
+    pub fn is_melee(self) -> bool {
+        matches!(self, WeaponStyle::OneHanded | WeaponStyle::TwoHanded)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            WeaponStyle::OneHanded => "One-handed",
+            WeaponStyle::TwoHanded => "Two-handed",
+            WeaponStyle::Bow => "Bow",
+            WeaponStyle::Staff => "Staff",
+        }
+    }
+}
+
+/// What a weapon does (game data, on its [`ItemBase`]). Numbers are the game's placeholders.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeaponProfile {
+    pub style: WeaponStyle,
+    /// Hit points one hit takes before stats scale it.
+    pub damage: u32,
+    /// Time between two attacks.
+    pub attack_seconds: f32,
+    /// Melee: how far a swing reaches. Bow and staff: how far a shot flies.
+    pub reach: f32,
+    /// Stamina (melee, bow) or mana (staff) one attack costs.
+    pub cost: u32,
+}
+
 /// A kind of item (game data).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ItemBase {
     /// Stable id, one word (`short_sword`); saved in records.
     pub id: String,
@@ -99,6 +143,10 @@ pub struct ItemBase {
     pub icon: Option<String>,
     /// Background of its cells (sRGB).
     pub color: [f32; 3],
+    /// A weapon: how it attacks (`None`: not a weapon).
+    pub weapon: Option<WeaponProfile>,
+    /// A shield: held in the off hand, it blocks (the melee module).
+    pub shield: bool,
 }
 
 /// A rarity tier (game data).
@@ -145,7 +193,7 @@ pub struct GridItemCatalog {
     pub affixes: Vec<ItemAffix>,
 }
 
-fn is_word(id: &str) -> bool {
+pub(crate) fn is_word(id: &str) -> bool {
     !id.is_empty()
         && id
             .chars()
@@ -202,6 +250,40 @@ impl GridItemCatalog {
             if base.two_handed && !base.slots.contains(&EquipSlot::MainHand) {
                 problems.push(format!(
                     "item base `{}` is two-handed but cannot go in the main hand",
+                    base.id
+                ));
+            }
+            if let Some(weapon) = &base.weapon {
+                if !base.slots.contains(&EquipSlot::MainHand) {
+                    problems.push(format!(
+                        "item base `{}` is a weapon but cannot go in the main hand",
+                        base.id
+                    ));
+                }
+                if weapon.style == WeaponStyle::TwoHanded && !base.two_handed {
+                    problems.push(format!(
+                        "item base `{}` is a two-handed weapon, so set two_handed",
+                        base.id
+                    ));
+                }
+                if weapon.style == WeaponStyle::OneHanded && base.two_handed {
+                    problems.push(format!(
+                        "item base `{}` is a one-handed weapon but two_handed is set",
+                        base.id
+                    ));
+                }
+                if !(weapon.attack_seconds.is_finite() && weapon.attack_seconds > 0.0)
+                    || !(weapon.reach.is_finite() && weapon.reach > 0.0)
+                {
+                    problems.push(format!(
+                        "item base `{}` needs attack_seconds and reach above 0",
+                        base.id
+                    ));
+                }
+            }
+            if base.shield && !base.slots.contains(&EquipSlot::OffHand) {
+                problems.push(format!(
+                    "item base `{}` is a shield but cannot go in the off hand",
                     base.id
                 ));
             }
@@ -299,6 +381,7 @@ mod tests {
             affix_pool: vec!["strength".to_string()],
             icon: None,
             color: [0.5, 0.5, 0.5],
+            ..Default::default()
         }
     }
 
