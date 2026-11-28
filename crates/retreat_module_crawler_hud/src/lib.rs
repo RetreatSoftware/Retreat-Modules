@@ -5,9 +5,10 @@
 //!
 //! - **Bottom center** (lowest first, by widget id): the experience bar ([`XP_WIDGET`]: level, XP
 //!   and the next level's need, from `CharacterProgress`), mana and stamina (`Vitals`), health
-//!   (`Health`), then the ability line ([`ABILITIES_WIDGET`]: each known ability with its key 1 to
-//!   4 and "ready" or its cooldown in seconds, from `KnownAbilities`, `AbilityCooldowns` and the
-//!   game's `AbilityCatalog`).
+//!   (`Health`). **Bottom left:** the ability line ([`ABILITIES_WIDGET`]: each known ability with
+//!   its key 1 to 4 and "ready" or its cooldown in seconds, from `KnownAbilities`,
+//!   `AbilityCooldowns` and the game's `AbilityCatalog`); beside the bars it takes no height from
+//!   the item windows (above them it pushed the windows over it, seen in `combat_gear.png`).
 //! - **Middle:** "Protected N s" while the contract's `Protection` lasts ([`PROTECTION_WIDGET`]).
 //! - **Top center:** the newest `Announcement` this machine receives in its character's area
 //!   ([`ANNOUNCEMENT_WIDGET`]; the engine sends a dungeon's announcements only to those in it).
@@ -106,9 +107,10 @@ impl Plugin for CrawlerHudModulePlugin {
                 visible: false,
             });
         }
+        // Beside the bars, not above them: above, it took the height the item windows need.
         app.register_hud_widget(HudWidget {
             id: ABILITIES_WIDGET,
-            anchor: HudAnchor::BottomCenter,
+            anchor: HudAnchor::BottomLeft,
             kind: HudKind::Text { font_size: 18.0 },
             visible: false,
         })
