@@ -423,6 +423,30 @@ fn listing_needs_the_market_a_price_the_fee_and_no_gold() {
 }
 
 #[test]
+fn a_character_has_at_most_max_listings() {
+    let mut app = app_on(RecordStore::in_memory());
+    app.insert_resource(MarketConfig {
+        max_listings: 1,
+        fee_percent: 10,
+        listing_seconds: 2.0,
+        clock_save_seconds: 0.5,
+        refresh_seconds: 0.1,
+        ..MarketConfig::default()
+    });
+    let ada = start(&mut app, 0, "Ada", 50);
+    let first = give_sword(&mut app, 0, "Ada");
+    let second = give_sword(&mut app, 0, "Ada");
+    send(&mut app, 0, &format!("market.list {} 30", first.0));
+    assert_eq!(notice(&app, ada), "");
+    send(&mut app, 0, &format!("market.list {} 30", second.0));
+    assert_eq!(notice(&app, ada), "you have 1 listings already (at most 1)");
+    assert!(
+        placed_item(app.world_mut(), second).is_some(),
+        "still in the bag"
+    );
+}
+
+#[test]
 fn the_offer_drop_lists_at_this_machines_price() {
     let mut app = app_on(RecordStore::in_memory());
     let ada = start(&mut app, 0, "Ada", 10);

@@ -258,9 +258,15 @@ pub(crate) fn show_party(world: &mut World, mut notice_since: Local<Option<(u32,
         }
     }
     let wanted = world.resource::<PanelWanted>().0;
-    let visible = view
-        .as_ref()
-        .is_some_and(|view| wanted || !view.invited_by.is_empty());
+    // The panel steps aside while item windows are open (with a trade or shop panel above the
+    // readouts the windows no longer fit); an invitation waits for them to close.
+    let windows_open = world
+        .get_resource::<retreat_engine_api::UiGrids>()
+        .is_some_and(|grids| grids.views().next().is_some());
+    let visible = !windows_open
+        && view
+            .as_ref()
+            .is_some_and(|view| wanted || !view.invited_by.is_empty());
     if world.resource::<UiPanels>().is_visible(PANEL) != visible {
         world
             .resource_mut::<UiPanels>()

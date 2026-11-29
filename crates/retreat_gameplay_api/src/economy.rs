@@ -24,8 +24,7 @@
 use bevy::prelude::*;
 use retreat_engine_api::serde_json::{Value, json};
 use retreat_engine_api::{
-    NetState, RecordBatch, RecordError, RecordKey, RecordStore, RemoveNetEntity, RetiredEntity,
-    StoredRecord,
+    NetState, RecordKey, RecordStore, RemoveNetEntity, RetiredEntity, StoredRecord,
 };
 use serde::{Deserialize, Serialize};
 
@@ -333,33 +332,28 @@ pub fn chest_place_below(items: &[PlacedItem]) -> UVec2 {
     UVec2::new(0, bottom)
 }
 
-/// Puts `item` (its own uid) into `account`'s town chest, plus `also`, **in one atomic write**.
-/// When the chest is open here (an `ItemContainer` saved at the chest's record), through the item
-/// transaction of that container; otherwise straight into its record (only if unchanged), and an
-/// open chest in another world reads it again on its own (the town chest's refresh). Fails, changing
-/// nothing, when another server wrote the chest or `also`'s records at the same moment.
+/// Puts `item` (its own uid) into `account`'s town chest, plus `also`, **in one atomic write**
+/// (the contract's item transaction). The item may be in an open container here (it leaves it: a
+/// trade offer that does not fit back into the bag) or nowhere in the world (a market listing that
+/// ended). When the chest is open here (an `ItemContainer` saved at the chest's record) the item
+/// goes into that container; otherwise its record is written (only if unchanged), and an open chest
+/// in another world reads it again on its own (the town chest's refresh). Either way it lands below
+/// the chest's lowest item ([`chest_place_below`]). Fails, changing nothing, when another server
+/// wrote the chest or `also`'s records at the same moment.
 pub fn deliver_to_town_chest(
     world: &mut World,
+    player: PlayerId,
     account: &AccountId,
     item: GridItem,
     also: ExtraRecords,
 ) -> Result<(), String> {
     let key = town_chest_key(account);
     let open = world
-        .query_filtered::<(
-            &ItemContainer,
-            &crate::ContainerRecordSeen,
-            Option<&retreat_engine_api::NetPrivateTo>,
-        ), (Without<RetiredEntity>, Without<RemoveNetEntity>)>()
+        .query_filtered::<&ItemContainer, (Without<RetiredEntity>, Without<RemoveNetEntity>)>()
         .iter(world)
-        .find(|(container, ..)| container_key(container) == key)
-        .map(|(container, _, private)| {
-            (
-                container.id.clone(),
-                PlayerId(private.map_or(0, |private| private.client_id)),
-            )
-        });
-    if let Some((id, player)) = open {
+        .find(|container| container_key(container) == key)
+        .map(|container| container.id.clone());
+    if let Some(id) = open {
         let items = container_items(world, &id);
         let at = chest_place_below(&items);
         return apply_item_transaction(
@@ -380,16 +374,17 @@ pub fn deliver_to_town_chest(
             },
         );
     }
-    let Some(store) = world.get_resource::<RecordStore>() else {
-        return Err("this app has no records".to_string());
+    let seen = match world.get_resource::<RecordStore>() {
+        Some(store) => store.read(&key).map_err(|error| error.to_string())?,
+        None => return Err("this app has no records".to_string()),
     };
-    let seen = store.read(&key).map_err(|error| error.to_string())?;
     let chest = ContainerId("chest".to_string());
     let mut items = match &seen {
         Some(record) => items_from_record(&record.data, &chest)?,
         None => Vec::new(),
     };
     let at = chest_place_below(&items);
+    let uid = item.uid;
     items.push(PlacedItem {
         item,
         place: ItemPlace {
@@ -400,28 +395,31 @@ pub fn deliver_to_town_chest(
         },
     });
     items.sort_by_key(|placed| placed.item.uid);
-    let mut batch = RecordBatch::new().expect_unchanged(key.clone(), seen).put(
-        key,
-        CONTAINER_RECORD_VERSION,
-        container_record(&items),
-    );
-    for (key, seen) in also.expect_unchanged {
-        batch = batch.expect_unchanged(key, seen);
-    }
-    for (key, version, data) in also.put {
-        batch = batch.put(key, version, data);
-    }
-    for key in also.delete {
-        batch = batch.delete(key);
-    }
-    let mut store = world.resource_mut::<RecordStore>();
-    match store.write(batch) {
-        Ok(()) => Ok(()),
-        Err(RecordError::Conflict { key }) => Err(format!(
-            "{key} changed on another server at the same moment; nothing moved"
-        )),
-        Err(error) => Err(format!("nothing moved: {error}")),
-    }
+    let mut records = ExtraRecords {
+        put: vec![(
+            key.clone(),
+            CONTAINER_RECORD_VERSION,
+            container_record(&items),
+        )],
+        expect_unchanged: vec![(key, seen)],
+        delete: Vec::new(),
+    };
+    merge_records(&mut records, also);
+    // An item in a container here leaves it in the same batch.
+    let remove = if crate::placed_item(world, uid).is_some() {
+        vec![uid]
+    } else {
+        Vec::new()
+    };
+    apply_item_transaction(
+        world,
+        player,
+        ItemTransaction {
+            put: Vec::new(),
+            remove,
+            records,
+        },
+    )
 }
 
 /// The next display uid (see the module docs). Server-local and never saved.

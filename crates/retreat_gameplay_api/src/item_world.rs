@@ -909,6 +909,25 @@ pub fn playing_characters(world: &mut World) -> Vec<(PlayerId, PlayingCharacter)
     found
 }
 
+/// Whether `character` has a service window other than one of `own` kind open: a chest, a loot
+/// pile, a shop or a trade (the containers that open item windows by themselves). A shop's panel
+/// steps aside then, so the windows fit below the top-right panels in a short view.
+pub fn other_service_window_open(
+    world: &mut World,
+    character: &CharacterId,
+    own: crate::ContainerKind,
+) -> bool {
+    use crate::ContainerKind::{Chest, Loot, Market, TradeView, Vendor};
+    world
+        .query_filtered::<&ItemContainer, (Without<RetiredEntity>, Without<RemoveNetEntity>)>()
+        .iter(world)
+        .any(|container| {
+            container.character == *character
+                && container.kind != own
+                && matches!(container.kind, Chest | Loot | Vendor | Market | TradeView)
+        })
+}
+
 /// The playing character named `name` (names are unique per world, compared ignoring case) and its
 /// player (crawler phase 5: party invitations, whispers, trade requests name the other player).
 pub fn playing_character_named(

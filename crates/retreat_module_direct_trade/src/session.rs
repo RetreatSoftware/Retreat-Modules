@@ -5,17 +5,18 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    CommandArgs, CommandError, CommandOutcome, CommandResult, HudStyle, NetLocalClient,
-    NetPrivateTo, RemoveNetEntity, RetiredEntity, UiHud, UiPanels,
+    CommandArgs, CommandError, CommandOutcome, CommandResult, HudStyle, NetInputQueue,
+    NetLocalClient, NetPrivateTo, RemoveNetEntity, RetiredEntity, UiHud, UiPanels,
 };
 use retreat_gameplay_api::{
     CharacterId, ContainerFooter, ContainerId, ContainerKind, ContainerLayout, ItemContainer,
-    ItemPlace, ItemTransaction, ItemUid, PlacedItem, PlayerId, PlayingCharacter, SoloPlayer, actor,
-    allocate_display_uid, apply_item_transaction, body_of_character, character_record_owner,
-    container_entity, container_id, container_items, container_of, first_free_spot, in_safe_area,
-    is_authority, keep_character_containers, local_player_id, move_item, named_entity,
-    playing_body, playing_character_named, playing_characters, refused, remove_container,
-    route_request, spawn_container, spawn_item, sync_item_privacy, ticks_from_seconds,
+    ItemPlace, ItemTransaction, ItemUid, PlacedItem, PlayerId, PlayingCharacter, Route, SoloPlayer,
+    actor, allocate_display_uid, apply_item_transaction, body_of_character, character_record_owner,
+    container_entity, container_id, container_items, container_of, deliver_to_town_chest,
+    first_free_spot, in_safe_area, is_authority, keep_character_containers, local_player_id,
+    move_item, named_entity, playing_body, playing_character_named, playing_characters, refused,
+    remove_container, route, route_request, spawn_container, spawn_item, sync_item_privacy,
+    ticks_from_seconds,
 };
 
 use crate::book::{OfferSeen, TradeBook};
@@ -146,17 +147,94 @@ pub(crate) fn decline_command(world: &mut World, args: &CommandArgs) -> CommandR
 }
 
 /// `trade.confirm`.
+///
+/// A client sends the signature of the partner's offer as it shows it (`trade.confirm <signature>`),
+/// so a confirmation counts only for the offer the player saw: if the offer changed on the way, the
+/// server refuses. Without a signature (a game without a network, a script on the server) it
+/// confirms the offers as they are.
 pub(crate) fn confirm_command(world: &mut World, args: &CommandArgs) -> CommandResult {
-    args.expect_count(0)?;
-    if !route_request(world, "trade.confirm".to_string()) {
-        return Ok(CommandOutcome::Continue);
+    if args.rest(0).len() > 1 {
+        return Err(args.failure("expected at most the offer's signature"));
+    }
+    let seen: Option<u64> = if args.rest(0).len() == 1 {
+        Some(args.parse(0, "offer signature")?)
+    } else {
+        None
+    };
+    match route(world) {
+        Route::SendToServer => {
+            let signature = own_view_signature(world);
+            world
+                .resource_mut::<NetInputQueue>()
+                .push(format!("trade.confirm {signature}"));
+            return Ok(CommandOutcome::Continue);
+        }
+        Route::Ignore => return Ok(CommandOutcome::Continue),
+        Route::Decide => {}
     }
     let (_, me) = match requester(world, args) {
         Ok(found) => found,
         Err(answer) => return answer,
     };
-    let result = world.resource_mut::<TradeBook>().confirm(&me.id);
+    let partner = world
+        .resource::<TradeBook>()
+        .trade_of(&me.id)
+        .and_then(|trade| trade.partner_of(&me.id).cloned());
+    let changed = match (seen, &partner) {
+        (Some(seen), Some(partner)) => {
+            seen != offer_signature(&offer_lines(world, &offer_id(partner)))
+        }
+        _ => false,
+    };
+    let result = if changed {
+        Err("the offer changed; look again before confirming".to_string())
+    } else {
+        world.resource_mut::<TradeBook>().confirm(&me.id)
+    };
     answer(world, &me.id, result)
+}
+
+/// (base, quantity, x, y) of every item in `container`, the facts both machines see of an offer.
+fn offer_lines(world: &mut World, container: &ContainerId) -> Vec<(String, u32, u32, u32)> {
+    container_items(world, container)
+        .into_iter()
+        .map(|placed| {
+            (
+                placed.item.base,
+                placed.item.quantity,
+                placed.place.x,
+                placed.place.y,
+            )
+        })
+        .collect()
+}
+
+/// The signature of the partner's offer as this machine's player sees it (its trade view).
+fn own_view_signature(world: &mut World) -> u64 {
+    let player = local_player_id(
+        *world.resource::<NetLocalClient>(),
+        *world.resource::<SoloPlayer>(),
+    );
+    let Some((_, playing)) = player.and_then(|player| playing_body(world, player)) else {
+        return offer_signature(&[]);
+    };
+    offer_signature(&offer_lines(world, &view_id(&playing.id)))
+}
+
+/// A signature of an offer's items (FNV-1a over them, sorted, so the order of reading does not
+/// matter). Pure.
+pub fn offer_signature(lines: &[(String, u32, u32, u32)]) -> u64 {
+    let mut sorted = lines.to_vec();
+    sorted.sort();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for (base, quantity, x, y) in sorted {
+        let text = format!("{base}:{quantity}:{x}:{y};");
+        for byte in text.bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    hash
 }
 
 /// `trade.cancel`.
@@ -392,8 +470,16 @@ fn return_leftovers(world: &mut World, playing: &[(PlayerId, PlayingCharacter)])
         }
         let mut placed = container_items(world, &bag_id);
         let mut put = Vec::new();
+        // What does not fit back into the bag goes to the account's town chest (so an offer is
+        // never extra room to carry; session choice, told to the orchestrator).
+        let mut to_chest = Vec::new();
         for item in offered {
-            if let Some((at, rotated)) = first_free_spot(columns, rows, &placed, item.item.size) {
+            let Some((at, rotated)) = first_free_spot(columns, rows, &placed, item.item.size)
+            else {
+                to_chest.push(item.item);
+                continue;
+            };
+            {
                 let moved = PlacedItem {
                     item: item.item,
                     place: ItemPlace {
@@ -405,6 +491,14 @@ fn return_leftovers(world: &mut World, playing: &[(PlayerId, PlayingCharacter)])
                 };
                 placed.push(moved.clone());
                 put.push(moved);
+            }
+        }
+        for item in to_chest {
+            let uid = item.uid.0;
+            if let Err(problem) =
+                deliver_to_town_chest(world, *player, &character.account, item, Default::default())
+            {
+                warn!("offered item {uid} cannot go to the town chest yet: {problem}");
             }
         }
         if put.is_empty() {
@@ -454,7 +548,7 @@ fn keep_views(world: &mut World, playing: &[(PlayerId, PlayingCharacter)]) {
             let text = if trade.confirmed(&character.id) {
                 "You confirmed".to_string()
             } else {
-                "Drag here what you offer, then confirm".to_string()
+                "Drag here, then confirm".to_string()
             };
             set_footer(world, offer, text);
         }

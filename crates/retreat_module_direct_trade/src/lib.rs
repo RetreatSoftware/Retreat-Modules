@@ -13,14 +13,16 @@
 //!   item moves; carried gold is offered as its gold stacks (split a stack first to offer part).
 //!   The other side sees a display copy of the offer (`trade_view/<character>`, kind `TradeView`,
 //!   not saved), titled with the partner's name, its footer saying whether the partner confirmed.
-//! - **Confirming** (`trade.confirm`): any change of either offer takes both confirmations back.
+//! - **Confirming** (`trade.confirm`): any change of either offer takes both confirmations back,
+//!   and a client's confirmation carries the signature of the partner's offer as it showed it
+//!   ([`offer_signature`]), so it never counts for an offer that changed on the way.
 //!   When both confirmed, everything changes hands in **one atomic write** of both offers and both
 //!   bags (each item keeps its uid, placed at the first free place of the other's bag); if it does
 //!   not fit, nothing moves, both confirmations are taken back and both are told.
 //! - **Ending:** `trade.cancel`, leaving the city, walking out of reach of each other, or stopping
-//!   playing ends the trade; whatever
-//!   stays in an offer outside a trade goes back to the bag (as soon as it fits; until then the
-//!   offer window shows it and the player may drag it back).
+//!   playing ends the trade; whatever stays in an offer outside a trade goes back to the bag, and
+//!   what does not fit there goes to the account's town chest (the contract's
+//!   `deliver_to_town_chest`; session choice: an offer is never extra room to carry).
 //! - **What a player sees:** [`TradeState`] on `trade_state_<character>` (private) and one HUD line
 //!   at the bottom right ([`trade_line`]).
 //!
@@ -42,7 +44,7 @@ use retreat_gameplay_api::{CharacterId, GameplaySystems, add_gameplay_contract};
 use serde::{Deserialize, Serialize};
 
 pub use book::{OfferSeen, Trade, TradeBook, TradeRequest};
-pub use session::trade_line;
+pub use session::{offer_signature, trade_line};
 
 /// This module's record part (the offer container).
 pub const TRADE_RECORD_PART: &str = "direct_trade";
@@ -155,7 +157,11 @@ impl Plugin for DirectTradeModulePlugin {
                 "trade.put <uid> <x> <y> <0|1>",
                 session::put_command,
             )
-            .register_command("trade.confirm", "trade.confirm", session::confirm_command)
+            .register_command(
+                "trade.confirm",
+                "trade.confirm [offer signature]",
+                session::confirm_command,
+            )
             .register_command("trade.cancel", "trade.cancel", session::cancel_command)
             .allow_client_command("trade.request")
             .allow_client_command("trade.accept")

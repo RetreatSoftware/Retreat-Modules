@@ -23,7 +23,8 @@ pub struct Listing {
     pub seller_character: CharacterId,
     pub seller_name: String,
     pub price: u64,
-    /// Market-clock second at which it stops being offered to others.
+    /// Market-clock second at which it stops being offered (then it goes back to the seller's town
+    /// chest).
     pub expires_at: u64,
 }
 

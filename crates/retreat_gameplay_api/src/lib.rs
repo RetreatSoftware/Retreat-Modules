@@ -147,8 +147,8 @@ pub use item_world::{
     character_level, clear_item_notice, close_orphan_containers, container_entity, container_items,
     container_key, container_of, container_record, equipped_in, equipped_items, holds_shield,
     in_safe_area, is_authority, items_from_record, keep_character_containers, move_item,
-    named_entity, open_container, pack_into_record, placed_item, playing_body,
-    playing_character_named, playing_characters, put_request, read_container,
+    named_entity, open_container, other_service_window_open, pack_into_record, placed_item,
+    playing_body, playing_character_named, playing_characters, put_request, read_container,
     refresh_container_from_record, remove_container, show_item_notice, spawn_container, spawn_item,
     sync_item_privacy, wielded_weapon,
 };

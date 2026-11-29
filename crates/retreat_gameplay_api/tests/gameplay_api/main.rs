@@ -510,6 +510,30 @@ mod shops {
     }
 
     #[test]
+    fn another_service_window_counts_but_the_own_kind_does_not() {
+        let mut app = world_with(ContainerKind::Market, DISPLAY_UID_BASE);
+        let ada = character().id;
+        assert!(!other_service_window_open(
+            app.world_mut(),
+            &ada,
+            ContainerKind::Market
+        ));
+        assert!(other_service_window_open(
+            app.world_mut(),
+            &ada,
+            ContainerKind::Vendor
+        ));
+        assert!(
+            !other_service_window_open(
+                app.world_mut(),
+                &CharacterId("bob-1".to_string()),
+                ContainerKind::Vendor
+            ),
+            "only the character's own windows"
+        );
+    }
+
+    #[test]
     fn the_trade_offer_is_carried_and_shops_are_not_saved() {
         assert!(ContainerKind::TradeOffer.is_carried());
         assert!(ContainerKind::TradeOffer.is_saved());

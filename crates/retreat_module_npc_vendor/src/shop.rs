@@ -303,7 +303,24 @@ pub(crate) fn show_panel_at_vendor(world: &mut World) {
         let near = at_vendor(world, body);
         (near, container_entity(world, &id).is_some())
     });
-    let (visible, open) = state.unwrap_or((false, false));
+    let (near, open) = state.unwrap_or((false, false));
+    // While another service window is open (a trade, a chest) it steps aside unless its own window
+    // is open, so the windows fit below the top-right panels in a short view (seen in
+    // `network_social_trade_ola.png`, 1264 x 625).
+    let busy = match own_shop(world) {
+        Some((body, _)) => world
+            .get::<retreat_gameplay_api::PlayingCharacter>(body)
+            .cloned()
+            .is_some_and(|playing| {
+                retreat_gameplay_api::other_service_window_open(
+                    world,
+                    &playing.id,
+                    ContainerKind::Vendor,
+                )
+            }),
+        None => false,
+    };
+    let visible = near && (open || !busy);
     let mut panels = world.resource_mut::<UiPanels>();
     if panels.is_visible(PANEL) != visible {
         panels.set_visible(PANEL, visible).expect("registered");

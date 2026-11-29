@@ -498,3 +498,62 @@ fn the_hud_line_says_who_confirmed() {
         "Trading with Bob: you confirmed, Bob has not confirmed"
     );
 }
+
+#[test]
+fn a_confirmation_for_an_offer_that_changed_on_the_way_is_refused() {
+    let (mut app, _, _) = trading();
+    let lines = |base: &str, quantity: u32| vec![(base.to_string(), quantity, 0, 0)];
+    let seen = offer_signature(&lines("gold", 150));
+    assert_eq!(
+        seen,
+        offer_signature(&lines("gold", 150)),
+        "the same offer, the same signature"
+    );
+    assert_ne!(seen, offer_signature(&lines("gold", 100)));
+    // Ada confirms what she saw of Bob's offer: 150 gold at (0, 0).
+    send(&mut app, 0, &format!("trade.confirm {seen}"));
+    assert!(state(&mut app, "Ada").you_confirmed);
+    send(&mut app, 0, "trade.cancel");
+    let (mut app, _, _) = trading();
+    let stale = offer_signature(&lines("gold", 100));
+    send(&mut app, 0, &format!("trade.confirm {stale}"));
+    assert!(!state(&mut app, "Ada").you_confirmed);
+    assert_eq!(
+        state(&mut app, "Ada").notice,
+        "the offer changed; look again before confirming"
+    );
+}
+
+#[test]
+fn an_offer_that_does_not_fit_back_into_the_bag_goes_to_the_town_chest() {
+    let (mut app, sword, _) = trading();
+    // Ada's bag fills up while the sword is offered, then the trade ends.
+    give(&mut app, 0, "Ada", "greatsword", UVec2::new(1, 4));
+    give(&mut app, 0, "Ada", "greatsword", UVec2::new(1, 4));
+    give(&mut app, 0, "Ada", "greatsword", UVec2::new(1, 4));
+    give(&mut app, 0, "Ada", "greatsword", UVec2::new(1, 4));
+    send(&mut app, 0, "trade.cancel");
+    assert!(container_items(app.world_mut(), &offer_of("Ada")).is_empty());
+    assert!(
+        placed_item(app.world_mut(), sword).is_none(),
+        "it left the world here"
+    );
+    let chest = app
+        .world()
+        .resource::<RecordStore>()
+        .read(&town_chest_key(&character("Ada").account))
+        .unwrap()
+        .expect("the account's chest record");
+    assert_eq!(chest.data["items"][0]["uid"], sword.0);
+    let offer = app
+        .world()
+        .resource::<RecordStore>()
+        .read(&RecordKey::new("character/ada-1", TRADE_RECORD_PART))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        offer.data["items"].as_array().unwrap().len(),
+        0,
+        "the offer was saved empty in the same write"
+    );
+}
