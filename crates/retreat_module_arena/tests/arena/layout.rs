@@ -336,3 +336,71 @@ fn the_city_portal_leads_into_the_dungeon_and_every_extraction_spot_is_reachable
         "{problems}"
     );
 }
+
+/// The first city block (2026-11-29): the art-sized boxes stand inside the city, overlap no other
+/// piece, and every city spawn point still reaches every service and the portal.
+#[test]
+fn the_first_city_block_leaves_every_city_spot_reachable() {
+    use retreat_engine_api::{NavGrid, NavGridSettings};
+    let map = crawler_city_map();
+    let block = [
+        "house_1",
+        "tavern",
+        "street_light_west",
+        "street_light_east",
+        "barrel_1",
+        "barrel_2",
+        "barrel_open",
+        "grain_bag",
+        "crate_1",
+        "barrow",
+        "bench",
+        "well",
+    ];
+    for name in block {
+        let box_ = piece(&map, name);
+        assert!(
+            box_.min.x >= -40.0 && box_.max.x <= 40.0 && box_.min.z >= -40.0 && box_.max.z <= 40.0,
+            "{name} stands inside the city walls"
+        );
+        assert_eq!(box_.min.y, 0.0, "{name} stands on the street");
+        for other in map.pieces.iter().filter(|other| other.name != name) {
+            let overlap = box_.max.min(other.max) - box_.min.max(other.min);
+            assert!(
+                overlap.min_element() <= 1.0e-3,
+                "{name} overlaps {}",
+                other.name
+            );
+        }
+    }
+    let areas = retreat_gameplay_api::MapAreas(map.areas.clone());
+    let city = areas.home().unwrap().clone();
+    let boxes: Vec<(Vec3, Vec3)> = map.pieces.iter().map(|p| (p.min, p.max)).collect();
+    let grid = NavGrid::from_boxes(
+        NavGridSettings {
+            min: city.min,
+            max: city.max,
+            cell: 0.5,
+            floor_y: 0.0,
+            agent_radius: 0.35,
+            agent_height: 1.2,
+            step_height: 0.35,
+        },
+        &boxes,
+    );
+    let targets: Vec<Vec3> = map
+        .service_spots
+        .iter()
+        .map(|spot| spot.position)
+        .chain(map.entry_portals.iter().map(|portal| portal.position))
+        .collect();
+    for spawn in retreat_gameplay_api::MapAreas::spawn_points_in(&map.spawn_points, &city) {
+        for target in &targets {
+            assert!(
+                grid.find_path(spawn.feet, *target).is_some(),
+                "no path from {} to {target}",
+                spawn.feet
+            );
+        }
+    }
+}

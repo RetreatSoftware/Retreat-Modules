@@ -7,7 +7,9 @@
 //! vendor's stall and the market board south of the plaza. Phase 4: a city portal into the dungeon north of the plaza, the
 //! dungeon's fixed entrance at the west end of its hall, spawn points in every room and three
 //! extraction spots. Metres, Y up. Every shape, size, spot and rule number here is a
-//! placeholder.
+//! placeholder. The first city block (2026-11-29): the two northern houses, a well and street props
+//! are sized for licensed art a game may draw over them (`house_1`, `tavern` and the props; see the
+//! note at `CITY_BOXES`).
 
 use bevy::math::ops;
 use bevy::prelude::*;
@@ -41,9 +43,23 @@ const CITY_BOXES: &[MetreBox] = &[
     ("city_wall_east", Wall, [40.0, 0.0, -40.0], [41.0, WALL_HEIGHT, 40.0]),
     // The plaza's fountain.
     ("fountain", Cover, [-2.0, 0.0, -2.0], [2.0, 0.8, 2.0]),
-    // Houses around the plaza.
-    ("house_northwest", Wall, [-30.0, 0.0, -30.0], [-18.0, 6.0, -20.0]),
-    ("house_northeast", Wall, [18.0, 0.0, -32.0], [32.0, 7.0, -20.0]),
+    // Houses around the plaza. The first city block (2026-11-29) sizes the two northern ones and the
+    // street props after licensed art a game may draw in their place (Dungeon-Crawler's Medieval
+    // Town pack: `house_1` a 10 x 16 m house, `tavern` the 27.5 x 23 m tavern); the boxes are their
+    // collisions and stay the look wherever the art is missing.
+    ("house_1", Wall, [-30.0, 0.0, -35.0], [-20.0, 8.0, -19.0]),
+    ("tavern", Wall, [11.25, 0.0, -38.5], [38.75, 8.0, -15.5]),
+    // Street props of the first block, in front of the tavern and the house.
+    ("street_light_west", Pillar, [-10.7, 0.0, -17.7], [-9.3, 3.8, -16.3]),
+    ("street_light_east", Pillar, [9.3, 0.0, -17.7], [10.7, 3.8, -16.3]),
+    ("barrel_1", Cover, [12.35, 0.0, -14.15], [13.65, 1.5, -12.85]),
+    ("barrel_2", Cover, [13.75, 0.0, -14.15], [15.05, 1.5, -12.85]),
+    ("barrel_open", Cover, [15.35, 0.0, -14.15], [16.65, 1.5, -12.85]),
+    ("grain_bag", Cover, [17.3, 0.0, -13.9], [17.9, 0.6, -13.3]),
+    ("crate_1", Cover, [19.0, 0.0, -14.1], [20.0, 1.0, -13.1]),
+    ("barrow", Cover, [22.27, 0.0, -13.9], [25.73, 1.0, -12.5]),
+    ("bench", Cover, [-25.77, 0.0, -17.83], [-24.23, 1.1, -17.17]),
+    ("well", Cover, [-16.95, 0.0, -0.8], [-15.05, 1.2, 0.8]),
     ("house_southwest", Wall, [-32.0, 0.0, 18.0], [-20.0, 5.0, 30.0]),
     ("house_southeast", Wall, [20.0, 0.0, 20.0], [30.0, 6.0, 32.0]),
     // Market stalls south of the fountain (phase 5): the NPC vendor's stall at the west end and
