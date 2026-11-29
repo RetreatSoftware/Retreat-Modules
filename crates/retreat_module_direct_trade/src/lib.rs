@@ -144,6 +144,7 @@ const PANEL_FIELDS: &[UiTextField] = &[UiTextField {
     max_chars: 16,
     submit_command: "trade.request",
     clear_on_submit: true,
+    empty_submit_line: None,
 }];
 /// The HUD line of trading (bottom right).
 pub const TRADE_WIDGET: &str = "trade_line";

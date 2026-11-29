@@ -119,6 +119,7 @@ const PANEL_FIELDS: &[UiTextField] = &[
         max_chars: 16,
         submit_command: "party.invite",
         clear_on_submit: true,
+        empty_submit_line: None,
     },
     UiTextField {
         id: "kick",
@@ -126,6 +127,7 @@ const PANEL_FIELDS: &[UiTextField] = &[
         max_chars: 16,
         submit_command: "party.kick",
         clear_on_submit: true,
+        empty_submit_line: None,
     },
 ];
 /// The HUD line of the party (bottom right, above the minimap).

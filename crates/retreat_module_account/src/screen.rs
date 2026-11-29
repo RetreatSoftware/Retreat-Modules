@@ -30,6 +30,8 @@ const LOGIN_FIELDS: &[UiTextField] = &[UiTextField {
     max_chars: 32,
     submit_command: "account.login",
     clear_on_submit: false,
+    // "Log in" (or Enter) with no name says so instead of doing nothing (decided 2026-11-29).
+    empty_submit_line: Some("account.show_notice Type a name first, then press Log in"),
 }];
 const LOGIN_ENTRIES: &[UiButtonEntry] = &[UiButtonEntry {
     id: "log_in",
@@ -42,6 +44,9 @@ const CHARACTER_FIELDS: &[UiTextField] = &[UiTextField {
     max_chars: 32,
     submit_command: "account.create",
     clear_on_submit: true,
+    empty_submit_line: Some(
+        "account.show_notice Type a name for the new character first, then press Create character",
+    ),
 }];
 const CHARACTER_ENTRIES: &[UiButtonEntry] = &[
     UiButtonEntry {
@@ -401,6 +406,18 @@ pub(crate) fn delete_picked_command(world: &mut World, args: &CommandArgs) -> Co
             delete_listed_character(world, entity, &character).map_err(|why| args.failure(why))?
         }
     }
+    Ok(CommandOutcome::Continue)
+}
+
+/// `account.show_notice <text...>`: shows a line to this machine's player at the bottom of the
+/// login or character screen (local; the screen's next change of state replaces it). Text fields
+/// run it when submitted empty.
+pub(crate) fn show_notice_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    let text = args.rest(0).join(" ");
+    if text.is_empty() {
+        return Err(args.failure("give the text to show after the command"));
+    }
+    world.resource_mut::<AccountPicker>().local_notice = text;
     Ok(CommandOutcome::Continue)
 }
 

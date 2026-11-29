@@ -5,8 +5,8 @@ use crate::input::LocalAim;
 use crate::state::{MovementState, PlayerInput};
 use bevy::prelude::*;
 use retreat_engine_api::{
-    CommandArgs, CommandError, CommandOutcome, CommandResult, NetCommandSender, NetLocalClient,
-    PhysicsVelocity, RetiredEntity,
+    CommandArgs, CommandError, CommandOutcome, CommandResult, CursorCapture, NetCommandSender,
+    NetLocalClient, PhysicsVelocity, RetiredEntity,
 };
 use retreat_gameplay_api::{CharacterSize, LookAngles, PlayerId, SoloPlayer, local_player_id};
 
@@ -49,6 +49,34 @@ pub(crate) fn input_command(world: &mut World, args: &CommandArgs) -> CommandRes
         pitch: pitch.clamp(-max_pitch, max_pitch),
     };
     Ok(CommandOutcome::Continue)
+}
+
+/// `movement.capture_cursor` (the left mouse button): takes the cursor for mouse look, but only
+/// while this machine's player has a character to move. Before that (a login or character screen)
+/// a click does nothing here, so the cursor stays visible for the screen's buttons and fields
+/// (decided 2026-11-29: the user's first hand play; a click beside the login field hid and locked
+/// the cursor).
+pub(crate) fn capture_cursor_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(0)?;
+    if !has_local_character(world) {
+        return Ok(CommandOutcome::Continue);
+    }
+    if let Some(mut cursor) = world.get_resource_mut::<CursorCapture>()
+        && !cursor.wanted
+    {
+        cursor.wanted = true;
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// Whether this machine's player has a character with movement (not retired).
+fn has_local_character(world: &mut World) -> bool {
+    let Some(local) = local_player(world) else {
+        return false;
+    };
+    let mut players =
+        world.query_filtered::<&PlayerId, (With<MovementState>, Without<RetiredEntity>)>();
+    players.iter(world).any(|player| *player == local)
 }
 
 /// `movement.look`: turns this machine's view, as the mouse would.

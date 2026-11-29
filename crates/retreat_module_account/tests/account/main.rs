@@ -7,7 +7,7 @@ use retreat_engine_api::{
     CommandRegistry, CommandResult, NetClientIdentity, NetClientJoined, NetClientLeft,
     NetClientRejoined, NetCommandSender, NetIdentityCheck, NetIdentityDecision, NetIdentityRequest,
     NetInputQueue, NetPlayerIds, RecordKey, RecordStore, RemoveNetEntity,
-    SharedMemoryRecordBackend, run_command_line,
+    SharedMemoryRecordBackend, UiHud, UiPanels, run_command_line,
 };
 use retreat_gameplay_api::*;
 use retreat_module_account::*;
@@ -441,4 +441,46 @@ fn on_a_client_requests_go_to_the_server_and_predictions_do_nothing() {
             .unwrap()
             .is_empty()
     );
+}
+
+/// The notice line at the bottom of the login and character screens.
+fn notice(app: &mut App) -> String {
+    app.world_mut().run_schedule(Update);
+    let hud = app.world().resource::<UiHud>();
+    let line = hud.widget("account_notice").expect("the notice widget");
+    if line.visible {
+        line.text.clone()
+    } else {
+        String::new()
+    }
+}
+
+/// The line a field runs when it is submitted empty (Enter, or its button).
+fn empty_submit_line(app: &App, panel: &str, field: &str) -> &'static str {
+    app.world()
+        .resource::<UiPanels>()
+        .text_field(panel, field)
+        .unwrap()
+        .empty_submit_line
+        .unwrap_or_else(|| panic!("{panel}/{field} says nothing when submitted empty"))
+}
+
+#[test]
+fn log_in_and_create_with_an_empty_name_say_to_type_one() {
+    let mut app = app();
+    assert_eq!(notice(&mut app), "");
+    let line = empty_submit_line(&app, "account_login", "name");
+    ok(&mut app, line);
+    assert_eq!(notice(&mut app), "Type a name first, then press Log in");
+    ok(&mut app, "account.login alice");
+    assert_eq!(notice(&mut app), "", "logging in clears the hint");
+    let line = empty_submit_line(&app, "account_characters", "new_name");
+    ok(&mut app, line);
+    assert_eq!(
+        notice(&mut app),
+        "Type a name for the new character first, then press Create character"
+    );
+    ok(&mut app, "account.create Hero");
+    assert_eq!(notice(&mut app), "", "a create replaces the hint");
+    assert!(failure(&mut app, "account.show_notice").contains("give the text"));
 }

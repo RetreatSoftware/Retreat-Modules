@@ -2,9 +2,9 @@
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    AnalogInput, CharacterGround, CharacterStepping, CommandRegistry, CommandResult, InputActions,
-    NetInputQueue, NetLocalClient, PhysicsBody, PhysicsTeleport, PhysicsVelocitySet,
-    run_command_line,
+    AnalogInput, CharacterGround, CharacterStepping, CommandRegistry, CommandResult, CursorCapture,
+    InputActions, InputKey, NetInputQueue, NetLocalClient, PhysicsBody, PhysicsTeleport,
+    PhysicsVelocitySet, run_command_line,
 };
 use retreat_gameplay_api::*;
 use retreat_module_character_movement::{
@@ -321,4 +321,37 @@ fn an_attack_cancels_the_sprint_until_the_button_is_pressed_again() {
     as_player(&mut app, "movement.input 0 1 0 0 1 0 0").unwrap();
     tick(&mut app);
     assert_eq!(app.world().get::<Sprinting>(entity), Some(&Sprinting(true)));
+}
+
+#[test]
+fn a_click_takes_the_cursor_only_while_this_machines_player_has_a_character() {
+    let mut app = app();
+    app.world_mut().init_resource::<CursorCapture>();
+    let wanted = |app: &App| app.world().resource::<CursorCapture>().wanted;
+    let actions = app.world().resource::<InputActions>();
+    assert_eq!(
+        actions.actions_for_key(InputKey::MouseLeft),
+        vec!["movement_capture_cursor"]
+    );
+    assert_eq!(
+        actions.command_line("movement_capture_cursor"),
+        Some("movement.capture_cursor")
+    );
+    // A login screen: nobody plays on this machine yet.
+    run(&mut app, "movement.capture_cursor").unwrap();
+    assert!(!wanted(&app));
+    // Logged in, on the character list: still no character.
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(0))));
+    run(&mut app, "movement.capture_cursor").unwrap();
+    assert!(!wanted(&app));
+    // Another player's character does not count.
+    character(&mut app, 1);
+    tick(&mut app);
+    run(&mut app, "movement.capture_cursor").unwrap();
+    assert!(!wanted(&app));
+    character(&mut app, 0);
+    tick(&mut app);
+    run(&mut app, "movement.capture_cursor").unwrap();
+    assert!(wanted(&app));
 }

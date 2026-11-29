@@ -72,6 +72,7 @@ const PANEL_FIELDS: &[UiTextField] = &[UiTextField {
     max_chars: 9,
     submit_command: "wallet.withdraw",
     clear_on_submit: true,
+    empty_submit_line: None,
 }];
 
 /// Adds wallets and the `wallet.*` commands.

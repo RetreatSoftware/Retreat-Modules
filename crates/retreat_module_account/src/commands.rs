@@ -161,6 +161,8 @@ pub(crate) fn sign_out_command(world: &mut World, args: &CommandArgs) -> Command
 pub(crate) fn create_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(1)?;
     let name: String = args.parse(0, "character name")?;
+    // A new attempt replaces this machine's hint ("type a name first").
+    world.resource_mut::<AccountPicker>().local_notice.clear();
     match route(world) {
         Route::SendToServer => {
             send_to_server(world, format!("account.create {name}"));

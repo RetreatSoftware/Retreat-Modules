@@ -155,6 +155,11 @@ impl Plugin for AccountModulePlugin {
                 commands::assert_played_command,
             )
             .register_command(
+                "account.show_notice",
+                "account.show_notice <text...>",
+                screen::show_notice_command,
+            )
+            .register_command(
                 "assert.account_screen",
                 "assert.account_screen <login|joining|characters|playing>",
                 screen::assert_screen_command,

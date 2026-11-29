@@ -72,6 +72,11 @@ impl Plugin for CharacterMovementModulePlugin {
             )
             .allow_client_command("movement.input")
             .register_command(
+                "movement.capture_cursor",
+                "movement.capture_cursor",
+                commands::capture_cursor_command,
+            )
+            .register_command(
                 "movement.look",
                 "movement.look <yaw> <pitch>",
                 commands::look_command,
@@ -108,10 +113,11 @@ impl Plugin for CharacterMovementModulePlugin {
             .register_action(held("movement_sprint", &[InputKey::ShiftLeft]))
             .register_action(held("movement_jump", &[InputKey::Space]))
             .register_action(held("movement_dash", &[InputKey::ControlLeft]))
-            // Mouse look needs the cursor: a click takes it, Escape gives it back.
+            // Mouse look needs the cursor: a click takes it (only with a character to move),
+            // Escape gives it back.
             .register_action(InputAction {
                 id: "movement_capture_cursor",
-                command_line: "input.capture_cursor",
+                command_line: "movement.capture_cursor",
                 default_keys: &[InputKey::MouseLeft],
             })
             .register_action(InputAction {

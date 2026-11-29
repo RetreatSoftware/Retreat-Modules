@@ -126,6 +126,7 @@ const PANEL_FIELDS: &[UiTextField] = &[UiTextField {
     max_chars: CHAT_FIELD_CHARS,
     submit_command: "chat.say",
     clear_on_submit: true,
+    empty_submit_line: None,
 }];
 
 /// Adds the chat and the `chat.*` commands.

@@ -147,6 +147,7 @@ const PANEL_FIELDS: &[UiTextField] = &[UiTextField {
     max_chars: 9,
     submit_command: "market.price",
     clear_on_submit: false,
+    empty_submit_line: None,
 }];
 
 /// Adds the market and the `market.*` commands.
