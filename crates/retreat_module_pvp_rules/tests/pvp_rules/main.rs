@@ -68,10 +68,20 @@ fn a_player_kill_reveals_the_killer_for_a_while_and_the_mark_follows_it() {
         .insert(Transform::from_xyz(520.0, 0.9, 4.0));
     app.world_mut().run_schedule(FixedUpdate);
     assert_eq!(reveals(&mut app), vec![Vec3::new(520.0, 0.0, 4.0)]);
+    app.world_mut().run_schedule(Last);
     for _ in 0..70 {
         app.world_mut().run_schedule(FixedUpdate);
     }
     assert!(reveals(&mut app).is_empty(), "gone after a second");
+    // Gone now, but this machine had it (crawler phase 6: scripts on loaded machines).
+    app.world_mut().run_schedule(Last);
+    run_command_line(app.world_mut(), "assert.kill_reveals 0").unwrap();
+    run_command_line(app.world_mut(), "assert.kill_reveals_seen 1").unwrap();
+    let error = run_command_line(app.world_mut(), "assert.kill_reveals_seen 2").unwrap_err();
+    assert!(
+        error.to_string().contains("1 different kill reveals"),
+        "{error}"
+    );
 }
 
 #[test]

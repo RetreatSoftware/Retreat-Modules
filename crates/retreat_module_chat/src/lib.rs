@@ -22,11 +22,16 @@
 //!   step aside while item windows are open (the engine's `UiGrids` shows any), like the crawler
 //!   HUD's bars, because the windows reach down to the bottom of the view.
 //!
+//! - **Sound** (crawler phase 6): [`ChatConfig::line_sound`] (default `None`: silent), heard by
+//!   the player whose log a line from someone else (or a `[System]` line) reaches, the same
+//!   everywhere; the player's own lines are silent (`sounds.rs`).
+//!
 //! Assertions (this machine's player): `assert.chat_line <text...>` (a line of its log reads
 //! exactly so, e.g. `[From Ada] hi`), `assert.chat_no_line <text...>` (no line contains it).
 
 mod deliver;
 mod rules;
+mod sounds;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
@@ -34,7 +39,9 @@ use retreat_engine_api::{
     HudAnchor, HudKind, HudWidget, InputAction, InputKey, NetState, PanelAnchor, PanelDirection,
     UI_FONT_ADVANCE, UiPanel, UiTextField,
 };
-use retreat_gameplay_api::{CharacterId, GameplaySystems, add_gameplay_contract};
+use retreat_gameplay_api::{
+    CharacterId, GameplaySystems, SoundCue, add_gameplay_contract, validate_cues,
+};
 use serde::{Deserialize, Serialize};
 
 pub use rules::{
@@ -58,6 +65,8 @@ pub struct ChatConfig {
     pub shown_rows: usize,
     /// Font size of the rows.
     pub font_size: f32,
+    /// A new line from someone else in the player's log, heard by that player (`None`: silent).
+    pub line_sound: Option<SoundCue>,
 }
 
 impl Default for ChatConfig {
@@ -70,6 +79,7 @@ impl Default for ChatConfig {
             log_lines: 6,
             shown_rows: 7,
             font_size: 16.0,
+            line_sound: None,
         }
     }
 }
@@ -124,8 +134,11 @@ pub struct ChatModulePlugin;
 impl Plugin for ChatModulePlugin {
     fn build(&self, app: &mut App) {
         add_gameplay_contract(app);
-        app.init_resource::<ChatConfig>()
-            .init_resource::<deliver::ChatRates>()
+        app.init_resource::<ChatConfig>();
+        if let Err(problem) = validate_cues([&app.world().resource::<ChatConfig>().line_sound]) {
+            panic!("invalid ChatConfig: line_sound: {problem}");
+        }
+        app.init_resource::<deliver::ChatRates>()
             .register_net_state::<ChatLog>()
             .register_command("chat.say", "chat.say <text...>", deliver::say_command)
             .register_command("chat.world", "chat.world <text...>", deliver::world_command)
@@ -177,6 +190,13 @@ impl Plugin for ChatModulePlugin {
             });
         }
         app.add_systems(FixedUpdate, deliver::keep_logs.in_set(GameplaySystems::Act))
-            .add_systems(Update, deliver::show_chat);
+            .add_systems(
+                FixedUpdate,
+                sounds::play_chat_sounds.after(GameplaySystems::Respawned),
+            )
+            .add_systems(
+                Update,
+                deliver::show_chat.in_set(retreat_engine_api::UiGridSystems::ReadViews),
+            );
     }
 }

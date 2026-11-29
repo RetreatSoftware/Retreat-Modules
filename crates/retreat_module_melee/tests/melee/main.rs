@@ -95,8 +95,13 @@ fn character() -> PlayingCharacter {
 }
 
 fn app() -> (App, Entity) {
+    app_with(MeleeConfig::default())
+}
+
+fn app_with(config: MeleeConfig) -> (App, Entity) {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
+        .insert_resource(config)
         .init_resource::<CommandRegistry>()
         .insert_resource(SimulationRng::from_seed(1))
         .insert_resource(catalog())
@@ -286,4 +291,52 @@ fn a_swing_says_an_attack_started_which_ends_an_arrival_protection() {
         .map(|attack| attack.attacker)
         .collect();
     assert_eq!(attackers, vec![ada]);
+}
+
+/// The swing sound ids asked for since the last call.
+fn heard(app: &mut App) -> Vec<String> {
+    std::mem::take(
+        &mut app
+            .world_mut()
+            .resource_mut::<retreat_engine_api::SoundEvents>()
+            .requests,
+    )
+    .into_iter()
+    .map(|event| event.id)
+    .collect()
+}
+
+#[test]
+fn each_swing_is_heard_once_from_the_swinger() {
+    let (mut app, _) = app_with(MeleeConfig {
+        swing_sound: Some(SoundCue::new("sounds/swing.wav", 0.5)),
+        ..MeleeConfig::default()
+    });
+    tick(&mut app);
+    assert!(heard(&mut app).is_empty());
+    send(&mut app, AWAY).unwrap();
+    assert_eq!(heard(&mut app), ["swing/ada/1"]);
+    for _ in 0..64 {
+        tick(&mut app);
+    }
+    assert!(heard(&mut app).is_empty(), "a swing is heard once");
+    send(&mut app, AWAY).unwrap();
+    assert_eq!(heard(&mut app), ["swing/ada/2"]);
+}
+
+#[test]
+fn swings_are_silent_by_default() {
+    let (mut app, _) = app();
+    send(&mut app, AWAY).unwrap();
+    ok(&mut app, "assert.melee_swings ada 1");
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "invalid MeleeConfig: swing_sound")]
+fn a_too_loud_swing_names_its_field() {
+    let _ = app_with(MeleeConfig {
+        swing_sound: Some(SoundCue::new("sounds/swing.wav", 99.0)),
+        ..MeleeConfig::default()
+    });
 }

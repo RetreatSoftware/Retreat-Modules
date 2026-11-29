@@ -623,3 +623,102 @@ fn listings_and_the_market_clock_survive_a_restart() {
         "the listing is still offered"
     );
 }
+
+/// The sound ids asked for since the last call.
+fn heard(app: &mut App) -> Vec<String> {
+    std::mem::take(
+        &mut app
+            .world_mut()
+            .resource_mut::<retreat_engine_api::SoundEvents>()
+            .requests,
+    )
+    .into_iter()
+    .map(|event| event.id)
+    .collect()
+}
+
+/// Ada lists a sword; Bob (player 1, this machine's player) is at the market.
+fn listed_for_bob(sound: Option<SoundCue>) -> (App, ItemUid, ItemUid) {
+    let mut app = app_on(RecordStore::in_memory());
+    app.insert_resource(MarketConfig {
+        fee_percent: 10,
+        listing_seconds: 2.0,
+        clock_save_seconds: 0.5,
+        refresh_seconds: 0.1,
+        purchase_sound: sound,
+        ..MarketConfig::default()
+    });
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(1))));
+    start(&mut app, 0, "Ada", 20);
+    let sword = give_sword(&mut app, 0, "Ada");
+    send(&mut app, 0, &format!("market.list {} 50", sword.0));
+    start(&mut app, 1, "Bob", 200);
+    send(&mut app, 1, "market.open");
+    tick(&mut app);
+    let copy = window(&mut app, "Bob")[0].0;
+    (app, sword, copy)
+}
+
+/// Crawler phase 6: a purchase is heard once by its buyer.
+#[test]
+fn a_market_purchase_is_heard_once_by_the_buyer() {
+    let (mut app, sword, copy) = listed_for_bob(Some(SoundCue::new("sounds/purchase.wav", 0.5)));
+    assert!(heard(&mut app).is_empty());
+    drag_into_bag(&mut app, 1, "Bob", copy);
+    tick(&mut app);
+    assert_eq!(heard(&mut app), [format!("purchase/{}", sword.0)]);
+    for _ in 0..20 {
+        tick(&mut app);
+    }
+    assert!(heard(&mut app).is_empty(), "a purchase is heard once");
+}
+
+#[test]
+fn taking_an_own_listing_back_is_no_purchase() {
+    let mut app = app_on(RecordStore::in_memory());
+    app.insert_resource(MarketConfig {
+        purchase_sound: Some(SoundCue::new("sounds/purchase.wav", 0.5)),
+        ..MarketConfig::default()
+    });
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(0))));
+    start(&mut app, 0, "Ada", 20);
+    let sword = give_sword(&mut app, 0, "Ada");
+    send(&mut app, 0, "market.open");
+    send(&mut app, 0, &format!("market.list {} 50", sword.0));
+    tick(&mut app);
+    let copies = window(&mut app, "Ada");
+    drag_into_bag(&mut app, 0, "Ada", copies[0].0);
+    tick(&mut app);
+    assert_eq!(
+        bases_in_bag(&mut app, "Ada"),
+        vec![("gold".to_string(), 17), ("short_sword".to_string(), 1)]
+    );
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+fn a_market_purchase_is_silent_by_default() {
+    let (mut app, _, copy) = listed_for_bob(None);
+    drag_into_bag(&mut app, 1, "Bob", copy);
+    tick(&mut app);
+    assert_eq!(
+        bases_in_bag(&mut app, "Bob"),
+        vec![("gold".to_string(), 150), ("short_sword".to_string(), 1)]
+    );
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "invalid MarketConfig: purchase_sound")]
+fn a_too_loud_purchase_names_its_field() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(MarketConfig {
+            purchase_sound: Some(SoundCue::new("sounds/purchase.wav", 99.0)),
+            ..MarketConfig::default()
+        })
+        .add_plugins(MarketModulePlugin);
+}

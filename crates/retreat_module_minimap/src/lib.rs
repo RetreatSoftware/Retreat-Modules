@@ -84,7 +84,10 @@ impl Plugin for MinimapModulePlugin {
             kind: HudKind::Map { size },
             visible: false,
         })
-        .add_systems(Update, draw_minimap);
+        .add_systems(
+            Update,
+            draw_minimap.in_set(retreat_engine_api::UiGridSystems::ReadViews),
+        );
     }
 }
 

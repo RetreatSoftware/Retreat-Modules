@@ -129,7 +129,10 @@ impl Plugin for CrawlerHudModulePlugin {
             kind: HudKind::Text { font_size: 18.0 },
             visible: false,
         })
-        .add_systems(Update, show_hud);
+        .add_systems(
+            Update,
+            show_hud.in_set(retreat_engine_api::UiGridSystems::ReadViews),
+        );
     }
 }
 

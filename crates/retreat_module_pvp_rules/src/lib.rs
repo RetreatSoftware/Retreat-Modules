@@ -15,7 +15,9 @@
 //! sent to everyone in the killer's area however far (`NetZoneWide`). Kills by monsters or the
 //! world reveal nothing. How faint it looks is up to the minimap.
 //!
-//! Assertion: `assert.kill_reveals <count>` (reveals this machine sees).
+//! Assertions: `assert.kill_reveals <count>` (reveals this machine sees now) and
+//! `assert.kill_reveals_seen <count>` (different reveals this machine has seen since it started:
+//! a network script cannot time a 5 s mark on a loaded machine; crawler phase 6).
 
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
@@ -69,11 +71,18 @@ impl Plugin for PvpRulesModulePlugin {
             panic!("invalid PvpRulesConfig: reveal_seconds must be more than 0");
         }
         app.init_resource::<RevealCount>()
+            .init_resource::<SeenKillReveals>()
             .register_command(
                 "assert.kill_reveals",
                 "assert.kill_reveals <count>",
                 assert_reveals_command,
             )
+            .register_command(
+                "assert.kill_reveals_seen",
+                "assert.kill_reveals_seen <count>",
+                assert_seen_command,
+            )
+            .add_systems(Last, remember_seen_reveals)
             .add_systems(
                 FixedUpdate,
                 (reveal_killers, follow_and_age_reveals)
@@ -167,6 +176,40 @@ fn follow_and_age_reveals(world: &mut World) {
         {
             world.entity_mut(entity).insert(NetPose::at(at));
         }
+    }
+}
+
+/// The names of every kill reveal this machine has had (see the module docs).
+#[derive(Resource, Default, Debug)]
+struct SeenKillReveals(std::collections::BTreeSet<String>);
+
+/// Live map marks (not retired, not being removed).
+type LiveMarks<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Name, &'static MapMarker),
+    (Without<RetiredEntity>, Without<RemoveNetEntity>),
+>;
+
+fn remember_seen_reveals(reveals: LiveMarks, mut seen: ResMut<SeenKillReveals>) {
+    for (name, marker) in &reveals {
+        if marker.kind == MarkerKind::KillReveal && !seen.0.contains(name.as_str()) {
+            seen.0.insert(name.as_str().to_string());
+        }
+    }
+}
+
+/// `assert.kill_reveals_seen <count>`.
+fn assert_seen_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(1)?;
+    let expected: usize = args.parse(0, "count")?;
+    let seen = world.resource::<SeenKillReveals>().0.len();
+    if seen == expected {
+        Ok(CommandOutcome::Continue)
+    } else {
+        Err(args.failure(format!(
+            "{seen} different kill reveals were seen so far, expected {expected}"
+        )))
     }
 }
 

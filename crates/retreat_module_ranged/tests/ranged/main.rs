@@ -73,8 +73,13 @@ fn character() -> PlayingCharacter {
 }
 
 fn app(held: &str) -> (App, Entity) {
+    app_with(held, RangedConfig::default())
+}
+
+fn app_with(held: &str, config: RangedConfig) -> (App, Entity) {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
+        .insert_resource(config)
         .init_resource::<CommandRegistry>()
         .insert_resource(SimulationRng::from_seed(1))
         .insert_resource(GridItemCatalog {
@@ -224,4 +229,70 @@ fn a_shot_into_nothing_ends_at_its_reach() {
     }
     ok(&mut app, "assert.projectiles 0");
     assert!(app.world().resource::<Hits>().0.is_empty());
+}
+
+/// The sound ids and files asked for since the last call.
+fn heard(app: &mut App) -> Vec<(String, String)> {
+    std::mem::take(
+        &mut app
+            .world_mut()
+            .resource_mut::<retreat_engine_api::SoundEvents>()
+            .requests,
+    )
+    .into_iter()
+    .map(|event| (event.id, event.path))
+    .collect()
+}
+
+fn cues() -> RangedConfig {
+    RangedConfig {
+        bow_sound: Some(SoundCue::new("sounds/bow.wav", 0.5)),
+        bolt_sound: Some(SoundCue::new("sounds/bolt.wav", 0.5)),
+        ..RangedConfig::default()
+    }
+}
+
+#[test]
+fn a_bow_shot_and_a_bolt_each_have_their_sound_once() {
+    for (held, file, what) in [
+        ("bow", "sounds/bow.wav", "bow"),
+        ("staff", "sounds/bolt.wav", "bolt"),
+    ] {
+        let (mut app, ada) = app_with(held, cues());
+        tick(&mut app);
+        assert!(heard(&mut app).is_empty());
+        send(&mut app, "ranged.shoot 3.14159 0").unwrap();
+        tick(&mut app);
+        assert_eq!(
+            heard(&mut app),
+            [(format!("{what}/ada/1"), file.to_string())]
+        );
+        for _ in 0..20 {
+            tick(&mut app);
+        }
+        assert!(heard(&mut app).is_empty(), "a shot is heard once");
+        let state = *app.world().get::<RangedState>(ada).unwrap();
+        assert_eq!((state.shots, state.bolts), (1, u32::from(held == "staff")));
+    }
+}
+
+#[test]
+fn shots_are_silent_by_default() {
+    let (mut app, _) = app("bow");
+    send(&mut app, "ranged.shoot 3.14159 0").unwrap();
+    tick(&mut app);
+    ok(&mut app, "assert.ranged_shots ada 1");
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "invalid RangedConfig: bolt_sound")]
+fn a_too_loud_bolt_names_its_field() {
+    let _ = app_with(
+        "staff",
+        RangedConfig {
+            bolt_sound: Some(SoundCue::new("sounds/bolt.wav", 99.0)),
+            ..RangedConfig::default()
+        },
+    );
 }

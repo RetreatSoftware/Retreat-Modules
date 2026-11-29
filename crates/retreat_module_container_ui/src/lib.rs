@@ -27,7 +27,8 @@ use retreat_engine_api::{
     AppCommandExt, AppHudExt, AppInputExt, AppUiExt, CommandArgs, CommandOutcome, CommandResult,
     CursorCapture, HudAnchor, HudKind, HudStyle, HudWidget, InputAction, InputKey, NetLocalClient,
     PanelAnchor, PanelDirection, RemoveNetEntity, RetiredEntity, UiButtonEntry, UiGridItem,
-    UiGridShape, UiGridSlot, UiGridView, UiGrids, UiHud, UiPanel, UiPanels, UiTooltipLine,
+    UiGridShape, UiGridSlot, UiGridSystems, UiGridView, UiGrids, UiHud, UiPanel, UiPanels,
+    UiTooltipLine,
 };
 use retreat_gameplay_api::{
     CharacterStats, ContainerFooter, ContainerKind, ContainerLayout, EquipSlot, GridItemCatalog,
@@ -115,7 +116,12 @@ impl Plugin for ContainerUiModulePlugin {
                 kind: HudKind::Text { font_size: 22.0 },
                 visible: true,
             })
-            .add_systems(Update, (show_containers, show_notice).chain());
+            .add_systems(
+                Update,
+                (show_containers, show_notice)
+                    .chain()
+                    .in_set(UiGridSystems::WriteViews),
+            );
     }
 }
 

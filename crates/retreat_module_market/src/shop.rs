@@ -150,9 +150,10 @@ fn open(
         record_part: String::new(),
     };
     let entity = spawn_container(world, container, player, None);
-    world
-        .entity_mut(entity)
-        .insert(ContainerFooter(footer(fee_percent)));
+    world.entity_mut(entity).insert((
+        ContainerFooter(footer(fee_percent)),
+        crate::sounds::MarketPurchases::default(),
+    ));
     show_listings(world, &id, player, &playing.account)
 }
 
@@ -470,6 +471,7 @@ fn buy(
             also,
         },
     )?;
+    crate::sounds::count_purchase(world, &take.from, uid);
     // A seller playing here sees the proceeds at once (offline: at the next login).
     show_balance(world, &listing.seller_account, seller_now);
     Ok(())

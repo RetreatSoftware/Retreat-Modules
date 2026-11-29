@@ -27,6 +27,9 @@
 //! [`MeleeConfig::guard_stamina_per_second`]; without stamina, the guard drops. No swing while the
 //! guard is up.
 //!
+//! **Sound** (crawler phase 6): [`MeleeConfig::swing_sound`] (default `None`: silent) is heard
+//! from the swinger on every machine when its synced swing count rises (`sounds.rs`).
+//!
 //! Commands: `melee.swing`, `melee.guard <0|1>` (both from clients), `assert.melee_swings <entity>
 //! <count>`, `assert.guard <entity> <up|down>`. Readout `hud_6_combat` (the weapon, "Shield up")
 //! and a crosshair while a melee weapon (or nothing) is held.
@@ -34,6 +37,7 @@
 mod commands;
 mod input;
 mod looks;
+mod sounds;
 mod state;
 
 use bevy::prelude::*;
@@ -41,7 +45,9 @@ use retreat_engine_api::{
     AppCommandExt, AppHudExt, AppInputExt, AppNetExt, AppNetStateExt, HELD_ONLY, HudAnchor,
     HudKind, HudWidget, InputAction, InputActionSystems, InputKey, VisualEffects,
 };
-use retreat_gameplay_api::{GameplaySystems, WeaponProfile, WeaponStyle, add_gameplay_contract};
+use retreat_gameplay_api::{
+    GameplaySystems, SoundCue, WeaponProfile, WeaponStyle, add_gameplay_contract, validate_cues,
+};
 
 pub use looks::{COMBAT_WIDGET, CROSSHAIR_WIDGET};
 pub use state::MeleeState;
@@ -63,6 +69,8 @@ pub struct MeleeConfig {
     /// A swing slows its swinger (contract `AttackSlow`) this long, to this percent of its speed.
     pub swing_slow_seconds: f32,
     pub swing_slow_percent: u32,
+    /// A swing starts, heard from the swinger (`None`: silent).
+    pub swing_sound: Option<SoundCue>,
 }
 
 impl Default for MeleeConfig {
@@ -84,6 +92,7 @@ impl Default for MeleeConfig {
             stamina_rest_seconds: 0.8,
             swing_slow_seconds: 0.45,
             swing_slow_percent: 50,
+            swing_sound: None,
         }
     }
 }
@@ -109,7 +118,7 @@ impl MeleeConfig {
         if !self.fists.style.is_melee() {
             return Err("fists must be a melee style".to_string());
         }
-        Ok(())
+        validate_cues([&self.swing_sound]).map_err(|problem| format!("swing_sound: {problem}"))
     }
 
     /// The arc of a swing with `style`.
@@ -180,6 +189,7 @@ impl Plugin for MeleeModulePlugin {
                         .chain()
                         .in_set(GameplaySystems::Act),
                     looks::show_other_swings.after(GameplaySystems::Respawned),
+                    sounds::play_swing_sounds.after(GameplaySystems::Respawned),
                 ),
             )
             .add_systems(Update, looks::show_readout);

@@ -142,9 +142,19 @@ fn keep_wallets(world: &mut World, mut ticks: Local<u64>) {
     for entity in stale {
         world.entity_mut(entity).insert(RemoveNetEntity);
     }
+    // The wallets by name, read once (not a scan of every entity per player: the 32-bot load run).
+    let wallets: std::collections::BTreeMap<String, Entity> = world
+        .query_filtered::<(Entity, &Name), (
+            With<Wallet>,
+            Without<RetiredEntity>,
+            Without<RemoveNetEntity>,
+        )>()
+        .iter(world)
+        .map(|(entity, name)| (name.as_str().to_string(), entity))
+        .collect();
     for (player, character) in playing {
         let name = wallet_entity_name(&character.id);
-        if let Some(entity) = named_entity(world, &name) {
+        if let Some(&entity) = wallets.get(&name) {
             if refresh {
                 show_saved_balance(world, entity, &character.account);
             }

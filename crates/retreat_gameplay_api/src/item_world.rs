@@ -398,7 +398,12 @@ pub fn sync_item_privacy(world: &mut World) {
         Option<&ItemPlace>,
         Option<&crate::Wallet>,
         Option<&NetPrivateTo>,
-    ), (Without<RetiredEntity>, Without<RemoveNetEntity>)>();
+    ), (
+        Without<RetiredEntity>,
+        Without<RemoveNetEntity>,
+        // Only containers, items and wallets (not every entity of the world, several times a tick).
+        Or<(With<ItemContainer>, With<ItemPlace>, With<crate::Wallet>)>,
+    )>();
     for (entity, container, place, wallet, private) in entities.iter(world) {
         let character = match (container, place, wallet) {
             (Some(container), _, _) => Some(&container.character),
@@ -966,9 +971,19 @@ pub fn keep_character_containers(
         return;
     }
     close_orphan_containers(world, kind);
+    // One query for the open containers of this kind, not a scan of every entity per player (the
+    // 32-bot load run, crawler phase 6: those scans were most of several modules' tick).
+    let open: std::collections::BTreeSet<ContainerId> = world
+        .query_filtered::<(&ItemContainer, &Name), (Without<RetiredEntity>, Without<RemoveNetEntity>)>()
+        .iter(world)
+        .filter(|(container, name)| {
+            container.kind == kind && name.as_str() == container_entity_name(&container.id)
+        })
+        .map(|(container, _)| container.id.clone())
+        .collect();
     for (player, playing) in playing_characters(world) {
         let id = crate::container_id(kind, &playing.id);
-        if container_entity(world, &id).is_some() {
+        if open.contains(&id) {
             continue;
         }
         if let Err(problem) = open_container(world, make(&playing), player) {

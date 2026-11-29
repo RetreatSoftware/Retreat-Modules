@@ -128,6 +128,30 @@ fn refusals_say_why() {
     ok(&mut app, "spawn.leave 1");
 }
 
+/// Crawler phase 6: a world holds more bodies than a match (`max_bodies`; the 32-bot load run).
+#[test]
+fn max_bodies_raises_the_number_of_characters_at_once() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(PlayerSpawnConfig {
+            max_bodies: 40,
+            ..PlayerSpawnConfig::default()
+        })
+        .add_plugins(PlayerSpawnModulePlugin);
+    app.world_mut().resource_mut::<SpawnPoints>().0 = vec![SpawnPoint {
+        feet: Vec3::ZERO,
+        yaw: 0.0,
+    }];
+    for id in 1..=40 {
+        ok(&mut app, &format!("spawn.join {id}"));
+    }
+    let error = run(&mut app, "spawn.join 41")
+        .expect_err("full")
+        .to_string();
+    assert!(error.contains("already 40 players"), "{error}");
+}
+
 #[test]
 fn without_a_map_nobody_spawns() {
     let mut app = app();

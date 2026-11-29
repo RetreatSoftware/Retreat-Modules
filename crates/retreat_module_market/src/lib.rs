@@ -38,19 +38,26 @@
 //!   `clock` every [`MarketConfig::clock_save_seconds`], so listing ends survive restarts (up to
 //!   that much time is lost on a crash).
 //!
+//! - **Sound** (crawler phase 6): [`MarketConfig::purchase_sound`] (default `None`: silent), heard
+//!   by the buyer only, the same everywhere, when a buy succeeded (not when taking one's own
+//!   listing back; the synced, private [`MarketPurchases`] on its window; `sounds.rs`).
+//!
 //! Refusals are the player's item notice, never errors (except without a playing character).
 //! Assertions (this machine's player): `assert.market_listings <count>` (copies in its market
 //! window), `assert.market_listed <base> <gold>`.
 
 mod listing;
 mod shop;
+mod sounds;
+
+pub use sounds::MarketPurchases;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    AppCommandExt, AppNetExt, AppUiExt, PanelAnchor, PanelDirection, UiButtonEntry, UiPanel,
-    UiTextField,
+    AppCommandExt, AppNetExt, AppNetStateExt, AppUiExt, PanelAnchor, PanelDirection, UiButtonEntry,
+    UiPanel, UiTextField,
 };
-use retreat_gameplay_api::{GameplaySystems, add_gameplay_contract};
+use retreat_gameplay_api::{GameplaySystems, SoundCue, add_gameplay_contract, validate_cues};
 
 pub use listing::{
     CLOCK_PART, LISTING_RECORD_VERSION, Listing, listing_fee, listing_from_record, listing_offered,
@@ -79,6 +86,8 @@ pub struct MarketConfig {
     pub columns: u32,
     /// The base of carried gold (never listed).
     pub gold_base: String,
+    /// A buy succeeded, heard by the buyer (`None`: silent).
+    pub purchase_sound: Option<SoundCue>,
 }
 
 impl Default for MarketConfig {
@@ -92,6 +101,7 @@ impl Default for MarketConfig {
             clock_save_seconds: 60.0,
             columns: 8,
             gold_base: "gold".to_string(),
+            purchase_sound: None,
         }
     }
 }
@@ -145,7 +155,13 @@ pub struct MarketModulePlugin;
 impl Plugin for MarketModulePlugin {
     fn build(&self, app: &mut App) {
         add_gameplay_contract(app);
-        app.init_resource::<MarketConfig>()
+        app.init_resource::<MarketConfig>();
+        if let Err(problem) =
+            validate_cues([&app.world().resource::<MarketConfig>().purchase_sound])
+        {
+            panic!("invalid MarketConfig: purchase_sound: {problem}");
+        }
+        app.register_net_state::<MarketPurchases>()
             .init_resource::<MarketClock>()
             .init_resource::<MarketListingPrice>()
             .register_command("market.open", "market.open", shop::open_command)
@@ -193,6 +209,10 @@ impl Plugin for MarketModulePlugin {
                 )
                     .chain()
                     .in_set(GameplaySystems::Items),
+            )
+            .add_systems(
+                FixedUpdate,
+                sounds::play_purchase_sounds.after(GameplaySystems::Respawned),
             )
             .add_systems(Update, shop::show_panel_at_market);
     }

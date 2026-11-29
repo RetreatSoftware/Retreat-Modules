@@ -167,6 +167,7 @@ pub(crate) fn leave_command(world: &mut World, args: &CommandArgs) -> CommandRes
         return Err(args.failure("the map has no home area spawn point to return to"));
     };
     send_character_to(world, body, place);
+    crate::sounds::count_trip(world, body, place.feet);
     world
         .entity_mut(body)
         .remove::<WayOut>()

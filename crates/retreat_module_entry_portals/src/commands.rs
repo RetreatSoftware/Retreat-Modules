@@ -104,6 +104,7 @@ pub(crate) fn enter_command(world: &mut World, args: &CommandArgs) -> CommandRes
         notice(world, body, "");
     }
     announce_arrival(world, &entrance);
+    crate::sounds::count_trip(world, body, entrance.feet);
     Ok(CommandOutcome::Continue)
 }
 

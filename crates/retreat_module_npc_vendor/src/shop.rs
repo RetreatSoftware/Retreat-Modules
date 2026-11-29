@@ -115,9 +115,10 @@ fn open(
         record_part: String::new(),
     };
     let entity = spawn_container(world, container, player, None);
-    world
-        .entity_mut(entity)
-        .insert(ContainerFooter(FOOTER.to_string()));
+    world.entity_mut(entity).insert((
+        ContainerFooter(FOOTER.to_string()),
+        crate::sounds::VendorPurchases::default(),
+    ));
     for (mut item, at, rotated) in arranged {
         item.uid = allocate_display_uid(world);
         let price = buy_price(&config, &item).unwrap_or(0);
@@ -247,6 +248,7 @@ fn buy(
         .first()
         .expect("one uid was asked for");
     let gold_base = world.resource::<NpcVendorConfig>().gold_base.clone();
+    let bought = item.uid;
     buy_into_bag(
         world,
         player,
@@ -259,6 +261,7 @@ fn buy(
             also: Default::default(),
         },
     )?;
+    crate::sounds::count_purchase(world, &take.from, bought);
     Ok(())
 }
 

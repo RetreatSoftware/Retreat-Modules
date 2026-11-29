@@ -192,6 +192,9 @@ impl Plugin for PartyModulePlugin {
                 visible: false,
             })
             .add_systems(FixedUpdate, sync::keep_parties.in_set(GameplaySystems::Act))
-            .add_systems(Update, sync::show_party);
+            .add_systems(
+                Update,
+                sync::show_party.in_set(retreat_engine_api::UiGridSystems::ReadViews),
+            );
     }
 }

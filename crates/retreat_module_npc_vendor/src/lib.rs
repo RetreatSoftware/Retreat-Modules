@@ -23,17 +23,27 @@
 //!   quantity; the vendor sells at [`NpcVendorConfig::buy_percent`] of it and buys at
 //!   [`NpcVendorConfig::sell_percent`].
 //!
+//! - **Sound** (crawler phase 6): [`NpcVendorConfig::purchase_sound`] (default `None`: silent),
+//!   heard by the buyer only, the same everywhere, when a buy succeeded (the synced, private
+//!   [`VendorPurchases`] on its shop window; `sounds.rs`).
+//!
 //! Refusals are the player's item notice, never errors (except without a playing character).
 //! Assertions (this machine's player): `assert.vendor_open`, `assert.vendor_closed`,
 //! `assert.vendor_price <base> <gold>` (the shop shows a copy of that base at that price).
 
 mod shop;
+mod sounds;
+
+pub use sounds::VendorPurchases;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    AppCommandExt, AppNetExt, AppUiExt, PanelAnchor, PanelDirection, UiButtonEntry, UiPanel,
+    AppCommandExt, AppNetExt, AppNetStateExt, AppUiExt, PanelAnchor, PanelDirection, UiButtonEntry,
+    UiPanel,
 };
-use retreat_gameplay_api::{GameplaySystems, GridItem, add_gameplay_contract};
+use retreat_gameplay_api::{
+    GameplaySystems, GridItem, SoundCue, add_gameplay_contract, validate_cues,
+};
 
 /// The `ServiceSpots` kind of a vendor spot.
 pub const VENDOR_SPOT_KIND: &str = "vendor";
@@ -66,6 +76,8 @@ pub struct NpcVendorConfig {
     pub columns: u32,
     /// The base of carried gold (never bought by the vendor).
     pub gold_base: String,
+    /// A buy succeeded, heard by the buyer (`None`: silent).
+    pub purchase_sound: Option<SoundCue>,
 }
 
 impl Default for NpcVendorConfig {
@@ -79,6 +91,7 @@ impl Default for NpcVendorConfig {
             sell_percent: 40,
             columns: 6,
             gold_base: "gold".to_string(),
+            purchase_sound: None,
         }
     }
 }
@@ -132,7 +145,13 @@ pub struct NpcVendorModulePlugin;
 impl Plugin for NpcVendorModulePlugin {
     fn build(&self, app: &mut App) {
         add_gameplay_contract(app);
-        app.init_resource::<NpcVendorConfig>()
+        app.init_resource::<NpcVendorConfig>();
+        if let Err(problem) =
+            validate_cues([&app.world().resource::<NpcVendorConfig>().purchase_sound])
+        {
+            panic!("invalid NpcVendorConfig: purchase_sound: {problem}");
+        }
+        app.register_net_state::<VendorPurchases>()
             .register_command("vendor.open", "vendor.open", shop::open_command)
             .register_command("vendor.close", "vendor.close", shop::close_command)
             .register_command(
@@ -171,6 +190,10 @@ impl Plugin for NpcVendorModulePlugin {
                 (shop::buy_taken_copies, shop::close_when_away)
                     .chain()
                     .in_set(GameplaySystems::Items),
+            )
+            .add_systems(
+                FixedUpdate,
+                sounds::play_purchase_sounds.after(GameplaySystems::Respawned),
             )
             .add_systems(Update, shop::show_panel_at_vendor);
     }

@@ -241,3 +241,78 @@ fn progress_is_saved_and_comes_back() {
     ok(&mut again, "assert.progress ada 10 20");
     ok(&mut again, "assert.class ada warrior");
 }
+
+/// The sound ids asked for since the last call, with whether they are placed in the world.
+fn heard(app: &mut App) -> Vec<(String, bool)> {
+    std::mem::take(
+        &mut app
+            .world_mut()
+            .resource_mut::<retreat_engine_api::SoundEvents>()
+            .requests,
+    )
+    .into_iter()
+    .map(|event| (event.id, event.at.is_some()))
+    .collect()
+}
+
+fn app_with_sound(sound: Option<SoundCue>) -> App {
+    let mut app = App::new();
+    app.insert_resource(ProgressionConfig {
+        level_up_sound: sound,
+        ..ProgressionConfig::default()
+    });
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(SimulationRng::from_seed(1))
+        .insert_resource(RecordStore::in_memory())
+        .insert_resource(classes())
+        .insert_resource(abilities())
+        .add_plugins(ProgressionModulePlugin);
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(0))));
+    app
+}
+
+#[test]
+fn a_level_up_is_heard_once_by_its_player_only() {
+    let mut app = app_with_sound(Some(SoundCue::new("sounds/level_up.wav", 0.5)));
+    body(&mut app);
+    // Another player's body levels silently here.
+    app.world_mut().spawn((
+        Name::new("bob"),
+        PlayerId(1),
+        PlayingCharacter {
+            id: CharacterId("bob-1".to_string()),
+            name: "Bob".to_string(),
+            account: AccountId("bob".to_string()),
+        },
+    ));
+    tick(&mut app);
+    tick(&mut app);
+    assert!(heard(&mut app).is_empty(), "the first sight is silent");
+    // Two levels in one tick: one sound, for the level reached.
+    ok(&mut app, "progression.test_xp 100");
+    assert_eq!(heard(&mut app), [("level/ada/3".to_string(), false)]);
+    for _ in 0..10 {
+        tick(&mut app);
+    }
+    assert!(heard(&mut app).is_empty(), "a level up is heard once");
+    ok(&mut app, "progression.test_xp 80");
+    assert_eq!(heard(&mut app), [("level/ada/4".to_string(), false)]);
+}
+
+#[test]
+fn level_ups_are_silent_by_default() {
+    let mut app = app_with_sound(None);
+    body(&mut app);
+    tick(&mut app);
+    ok(&mut app, "progression.test_xp 100");
+    ok(&mut app, "assert.progress ada 3 0");
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "invalid ProgressionConfig: level_up_sound")]
+fn a_too_loud_level_up_names_its_field() {
+    let _ = app_with_sound(Some(SoundCue::new("sounds/level_up.wav", 99.0)));
+}

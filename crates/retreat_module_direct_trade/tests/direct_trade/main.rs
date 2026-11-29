@@ -492,6 +492,7 @@ fn the_hud_line_says_who_confirmed() {
         they_confirmed: false,
         notice: String::new(),
         notice_serial: 0,
+        trades_done: 0,
     });
     assert_eq!(
         line,
@@ -556,4 +557,117 @@ fn an_offer_that_does_not_fit_back_into_the_bag_goes_to_the_town_chest() {
         0,
         "the offer was saved empty in the same write"
     );
+}
+
+/// The sound ids asked for since the last call.
+fn heard(app: &mut App) -> Vec<String> {
+    std::mem::take(
+        &mut app
+            .world_mut()
+            .resource_mut::<retreat_engine_api::SoundEvents>()
+            .requests,
+    )
+    .into_iter()
+    .map(|event| event.id)
+    .collect()
+}
+
+/// Crawler phase 6: Bob (player 1) plays on this machine and hears the swap once.
+#[test]
+fn a_finished_trade_is_heard_once_by_the_player_here() {
+    let (mut app, _, _) = trading();
+    app.insert_resource(DirectTradeConfig {
+        done_sound: Some(SoundCue::new("sounds/trade_done.wav", 0.5)),
+        ..DirectTradeConfig::default()
+    });
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(1))));
+    tick(&mut app);
+    send(&mut app, 0, "trade.confirm");
+    assert!(heard(&mut app).is_empty(), "not before both confirmed");
+    send(&mut app, 1, "trade.confirm");
+    assert_eq!(heard(&mut app), ["trade/bob-1/1"]);
+    assert_eq!(state(&mut app, "Ada").trades_done, 1);
+    for _ in 0..10 {
+        tick(&mut app);
+    }
+    assert!(heard(&mut app).is_empty(), "a trade is heard once");
+}
+
+#[test]
+fn a_finished_trade_is_silent_by_default() {
+    let (mut app, _, _) = trading();
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(1))));
+    tick(&mut app);
+    send(&mut app, 0, "trade.confirm");
+    send(&mut app, 1, "trade.confirm");
+    assert_eq!(state(&mut app, "Bob").trades_done, 1);
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "invalid DirectTradeConfig: done_sound")]
+fn a_too_loud_trade_names_its_field() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(DirectTradeConfig {
+            done_sound: Some(SoundCue::new("sounds/trade_done.wav", 99.0)),
+            ..DirectTradeConfig::default()
+        })
+        .add_plugins(DirectTradeModulePlugin);
+}
+
+/// A second trade after Bob logged out and in again is heard too (his new state counts from 0).
+#[test]
+fn a_trade_after_a_logout_and_login_is_heard_again() {
+    let (mut app, _, _) = trading();
+    app.insert_resource(DirectTradeConfig {
+        done_sound: Some(SoundCue::new("sounds/trade_done.wav", 0.5)),
+        ..DirectTradeConfig::default()
+    });
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(1))));
+    tick(&mut app);
+    send(&mut app, 0, "trade.confirm");
+    send(&mut app, 1, "trade.confirm");
+    assert_eq!(heard(&mut app), ["trade/bob-1/1"]);
+    // Bob logs out and in again.
+    let body = app
+        .world_mut()
+        .query_filtered::<(Entity, &PlayerId), With<PlayingCharacter>>()
+        .iter(app.world())
+        .find(|(_, player)| player.0 == 1)
+        .map(|(entity, _)| entity)
+        .unwrap();
+    let (name, character) = {
+        let world = app.world();
+        (
+            world.get::<Name>(body).unwrap().clone(),
+            world.get::<PlayingCharacter>(body).unwrap().clone(),
+        )
+    };
+    let transform = *app.world().get::<Transform>(body).unwrap();
+    app.world_mut().entity_mut(body).despawn();
+    tick(&mut app);
+    tick(&mut app);
+    app.world_mut().spawn((
+        name,
+        PlayerId(1),
+        character,
+        transform,
+        InArea(AreaId("city".to_string())),
+    ));
+    tick(&mut app);
+    tick(&mut app);
+    assert_eq!(state(&mut app, "Bob").trades_done, 0, "a new session");
+    let gold = give_gold(&mut app, 1, "Bob", 10);
+    send(&mut app, 0, "trade.request bob");
+    send(&mut app, 1, "trade.accept");
+    send(&mut app, 1, &format!("trade.put {} 0 0 0", gold.0));
+    send(&mut app, 0, "trade.confirm");
+    send(&mut app, 1, "trade.confirm");
+    assert_eq!(state(&mut app, "Bob").trades_done, 1);
+    assert_eq!(heard(&mut app), ["trade/bob-1/1"]);
 }

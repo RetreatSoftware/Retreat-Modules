@@ -300,3 +300,110 @@ fn a_line_longer_than_the_limit_is_refused() {
         vec!["[System] a line holds at most 5 characters"]
     );
 }
+
+// ---- Sounds (crawler phase 6) ----
+
+/// The sound ids asked for since the last call, with whether they are placed in the world.
+fn heard(app: &mut App) -> Vec<(String, bool)> {
+    std::mem::take(
+        &mut app
+            .world_mut()
+            .resource_mut::<retreat_engine_api::SoundEvents>()
+            .requests,
+    )
+    .into_iter()
+    .map(|event| (event.id, event.at.is_some()))
+    .collect()
+}
+
+/// Bob (player 1) plays on this machine.
+fn app_with_sound(sound: Option<SoundCue>) -> App {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(SimulationRng::from_seed(1))
+        .insert_resource(Time::<Fixed>::from_hz(64.0))
+        .insert_resource(ChatConfig {
+            line_sound: sound,
+            max_lines: 20,
+            ..ChatConfig::default()
+        })
+        .add_plugins(ChatModulePlugin);
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(1))));
+    app
+}
+
+#[test]
+fn a_line_from_someone_else_or_the_system_is_heard_once_and_own_lines_are_silent() {
+    let mut app = app_with_sound(Some(SoundCue::new("sounds/chat.wav", 0.5)));
+    player(&mut app, 0, "Ada", 0.0, "city");
+    player(&mut app, 1, "Bob", 1.0, "city");
+    app.world_mut().run_schedule(FixedUpdate);
+    // Bob's first line makes his log: it is his own, so it is silent.
+    send(&mut app, 1, "chat.world hello");
+    assert!(heard(&mut app).is_empty(), "own lines are silent");
+    send(&mut app, 0, "chat.world hi Bob");
+    assert_eq!(heard(&mut app), [("chat/bob-1/2".to_string(), false)]);
+    for _ in 0..10 {
+        app.world_mut().run_schedule(FixedUpdate);
+    }
+    assert!(heard(&mut app).is_empty(), "a line is heard once");
+    send(&mut app, 1, "chat.whisper Ada psst");
+    assert!(heard(&mut app).is_empty(), "a whisper Bob sent is his own");
+    send(&mut app, 0, "chat.whisper Bob psst");
+    assert_eq!(heard(&mut app), [("chat/bob-1/4".to_string(), false)]);
+    send(&mut app, 1, "chat.party anyone?");
+    assert_eq!(
+        heard(&mut app),
+        [("chat/bob-1/5".to_string(), false)],
+        "a [System] line sounds"
+    );
+}
+
+#[test]
+fn the_first_line_of_a_new_log_is_heard() {
+    let mut app = app_with_sound(Some(SoundCue::new("sounds/chat.wav", 0.5)));
+    player(&mut app, 0, "Ada", 0.0, "city");
+    player(&mut app, 1, "Bob", 1.0, "city");
+    app.world_mut().run_schedule(FixedUpdate);
+    send(&mut app, 0, "chat.world first");
+    assert_eq!(heard(&mut app), [("chat/bob-1/1".to_string(), false)]);
+}
+
+#[test]
+fn lines_are_silent_by_default() {
+    let mut app = app_with_sound(None);
+    player(&mut app, 0, "Ada", 0.0, "city");
+    player(&mut app, 1, "Bob", 1.0, "city");
+    app.world_mut().run_schedule(FixedUpdate);
+    send(&mut app, 0, "chat.world hi");
+    assert_eq!(log(&mut app, "bob"), vec!["[World] Ada: hi"]);
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "invalid ChatConfig: line_sound")]
+fn a_too_loud_line_names_its_field() {
+    let _ = app_with_sound(Some(SoundCue::new("sounds/chat.wav", 99.0)));
+}
+
+#[test]
+fn after_a_logout_and_login_the_new_log_is_heard_from_its_first_line() {
+    let mut app = app_with_sound(Some(SoundCue::new("sounds/chat.wav", 0.5)));
+    player(&mut app, 0, "Ada", 0.0, "city");
+    let bob = player(&mut app, 1, "Bob", 1.0, "city");
+    app.world_mut().run_schedule(FixedUpdate);
+    for word in ["one", "two", "three"] {
+        send(&mut app, 0, &format!("chat.world {word}"));
+    }
+    assert_eq!(heard(&mut app).len(), 3);
+    // Bob logs out: his log goes. He comes back: a new log, numbered from 1 again.
+    app.world_mut().entity_mut(bob).despawn();
+    app.world_mut().run_schedule(FixedUpdate);
+    player(&mut app, 1, "Bob", 1.0, "city");
+    app.world_mut().run_schedule(FixedUpdate);
+    send(&mut app, 0, "chat.world welcome back");
+    assert_eq!(log(&mut app, "bob"), vec!["[World] Ada: welcome back"]);
+    assert_eq!(heard(&mut app), [("chat/bob-1/1".to_string(), false)]);
+}

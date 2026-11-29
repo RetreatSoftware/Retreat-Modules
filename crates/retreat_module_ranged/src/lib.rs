@@ -18,12 +18,17 @@
 //! sprint (contract `StopSprint`) and happens; a shot slows the shooter to [`RangedConfig::draw_slow_percent`] of its
 //! speed for [`RangedConfig::draw_slow_seconds`] (contract `AttackSlow`).
 //!
+//! **Sounds** (crawler phase 6): [`RangedConfig::bow_sound`] and [`RangedConfig::bolt_sound`]
+//! (default `None`: silent) are heard from the shooter on every machine when its synced shot count
+//! rises (`sounds.rs`; [`RangedState::bolts`] tells a bolt from an arrow).
+//!
 //! Commands: `ranged.shoot` (from clients), `assert.ranged_shots <entity> <count>`,
 //! `assert.projectiles <count>` (this module's in flight). Readout `hud_7_ranged` and a crosshair
 //! while a bow or staff is held.
 
 mod commands;
 mod looks;
+mod sounds;
 
 use bevy::prelude::*;
 use retreat_combat_kit::fly_projectiles;
@@ -33,7 +38,8 @@ use retreat_engine_api::{
     RetiredEntity, VisualEffects,
 };
 use retreat_gameplay_api::{
-    GameplaySystems, PlayerId, PlayingCharacter, ProjectileSource, add_gameplay_contract,
+    GameplaySystems, PlayerId, PlayingCharacter, ProjectileSource, SoundCue, add_gameplay_contract,
+    validate_cues,
 };
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +59,10 @@ pub struct RangedConfig {
     /// percent of its speed.
     pub draw_slow_seconds: f32,
     pub draw_slow_percent: u32,
+    /// A bow shot, heard from the shooter (`None`: silent).
+    pub bow_sound: Option<SoundCue>,
+    /// A staff bolt, heard from the shooter (`None`: silent).
+    pub bolt_sound: Option<SoundCue>,
 }
 
 impl Default for RangedConfig {
@@ -65,6 +75,8 @@ impl Default for RangedConfig {
             stamina_rest_seconds: 0.8,
             draw_slow_seconds: 0.5,
             draw_slow_percent: 40,
+            bow_sound: None,
+            bolt_sound: None,
         }
     }
 }
@@ -82,6 +94,12 @@ impl RangedConfig {
                 return Err(format!("{field} must be more than 0, got {value}"));
             }
         }
+        for (field, cue) in [
+            ("bow_sound", &self.bow_sound),
+            ("bolt_sound", &self.bolt_sound),
+        ] {
+            validate_cues([cue]).map_err(|problem| format!("{field}: {problem}"))?;
+        }
         Ok(())
     }
 }
@@ -91,10 +109,15 @@ impl RangedConfig {
 pub struct RangedState {
     pub cooldown_ticks: u32,
     pub shots: u32,
+    /// The shots that were staff bolts (the rest were arrows), so every machine knows which sound
+    /// a shot makes.
+    pub bolts: u32,
 }
 
 impl NetState for RangedState {
     const ID: &'static str = "ranged.state";
+    /// 2: `bolts` (crawler phase 6).
+    const VERSION: u8 = 2;
 }
 
 /// Adds ranged weapons. Insert a [`RangedConfig`] first to change the numbers.
@@ -151,6 +174,7 @@ impl Plugin for RangedModulePlugin {
                     (attach_state, advance_timers, fly)
                         .chain()
                         .in_set(GameplaySystems::Act),
+                    sounds::play_shot_sounds.after(GameplaySystems::Respawned),
                 ),
             )
             .add_systems(Update, (looks::dress_projectiles, looks::show_readout));

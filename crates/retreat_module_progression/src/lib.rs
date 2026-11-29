@@ -18,6 +18,9 @@
 //!    contract's `CharacterLevel` (equipment's level requirement) and `KnownAbilities` (the class's
 //!    enabled abilities up to the level, `unlocked_abilities`).
 //!
+//! **Sound** (crawler phase 6): [`ProgressionConfig::level_up_sound`] (default `None`: silent),
+//! heard by the player who rose, the same everywhere, from the synced level (`sounds.rs`).
+//!
 //! Clients only show: everything above is shared state. A "Choose your class" panel (one button
 //! per class of the data) shows while this machine's character may choose.
 //!
@@ -29,6 +32,7 @@
 //! Readouts: `hud_3_progress` ("Level 3 Adventurer   XP 40 / 120") and `hud_4_stats`.
 
 mod commands;
+mod sounds;
 mod systems;
 mod ui;
 
@@ -38,7 +42,8 @@ use retreat_engine_api::{
     PanelDirection, UiPanel,
 };
 use retreat_gameplay_api::{
-    CharacterProgress, ClassCatalog, GameplaySystems, StatRules, Stats, add_gameplay_contract,
+    CharacterProgress, ClassCatalog, GameplaySystems, SoundCue, StatRules, Stats,
+    add_gameplay_contract, validate_cues,
 };
 
 pub use ui::{PROGRESS_WIDGET, STATS_WIDGET};
@@ -101,6 +106,8 @@ pub struct ProgressionConfig {
     pub test_commands: bool,
     /// How much the test button gives.
     pub test_xp: u32,
+    /// A level up, heard by its player (`None`: silent).
+    pub level_up_sound: Option<SoundCue>,
 }
 
 impl Default for ProgressionConfig {
@@ -124,6 +131,7 @@ impl Default for ProgressionConfig {
             },
             test_commands: false,
             test_xp: 250,
+            level_up_sound: None,
         }
     }
 }
@@ -141,6 +149,9 @@ impl Plugin for ProgressionModulePlugin {
         let config = app.world().resource::<ProgressionConfig>().clone();
         if config.max_level == 0 || config.curve.first == 0 {
             panic!("invalid ProgressionConfig: max_level and curve.first must be at least 1");
+        }
+        if let Err(problem) = validate_cues([&config.level_up_sound]) {
+            panic!("invalid ProgressionConfig: level_up_sound: {problem}");
         }
         let classes = app.world().resource::<ClassCatalog>().clone();
         app.register_command(
@@ -212,6 +223,10 @@ impl Plugin for ProgressionModulePlugin {
             )
                 .chain()
                 .in_set(GameplaySystems::Progress),
+        )
+        .add_systems(
+            FixedUpdate,
+            sounds::play_level_sounds.after(GameplaySystems::Progress),
         )
         .add_systems(Update, (ui::show_readouts, ui::show_panels));
         if config.test_commands {

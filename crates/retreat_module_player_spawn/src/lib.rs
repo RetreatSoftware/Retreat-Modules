@@ -45,6 +45,10 @@ pub struct PlayerSpawnConfig {
     /// How long a saved character's body stays in the world after its player stops playing it
     /// outside a safe area (`linger.rs`; 0: never). Placeholder number.
     pub linger_seconds: f32,
+    /// Most character bodies at once, lingering ones included (crawler phase 6: a crawler world
+    /// holds more players than an arena match; the world's online cap is placeholder config). The
+    /// default is the match's [`retreat_gameplay_api::MAX_PLAYERS`].
+    pub max_bodies: usize,
 }
 
 impl Default for PlayerSpawnConfig {
@@ -53,6 +57,7 @@ impl Default for PlayerSpawnConfig {
             spawn_on_join: true,
             autosave_seconds: 30.0,
             linger_seconds: 60.0,
+            max_bodies: retreat_gameplay_api::MAX_PLAYERS,
         }
     }
 }
@@ -70,6 +75,9 @@ impl Plugin for PlayerSpawnModulePlugin {
                 "invalid PlayerSpawnConfig: autosave_seconds must be more than 0, got {}",
                 config.autosave_seconds
             );
+        }
+        if config.max_bodies == 0 {
+            panic!("invalid PlayerSpawnConfig: max_bodies must be at least 1");
         }
         if !(config.linger_seconds.is_finite() && config.linger_seconds >= 0.0) {
             panic!(

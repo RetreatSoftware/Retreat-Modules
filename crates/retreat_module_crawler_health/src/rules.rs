@@ -14,6 +14,7 @@ use retreat_gameplay_api::{ReadoutFact, readout_covered};
 
 use retreat_combat_kit::set_readout;
 
+use crate::sounds::CombatSoundCounts;
 use crate::{CrawlerHealthConfig, TEST_PANEL};
 
 /// The HUD widget of this machine's health.
@@ -70,12 +71,26 @@ type Targets<'w, 's> = Query<
     Without<RetiredEntity>,
 >;
 
-/// What judging hits writes: the messages and the dead players' `Intangible`.
+/// What judging hits writes: the messages, the dead players' `Intangible` and the sound counts.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct HitOutputs<'w, 's> {
     applied: MessageWriter<'w, HitApplied>,
     died: MessageWriter<'w, CombatantDied>,
     commands: Commands<'w, 's>,
+    counts: Query<'w, 's, &'static mut CombatSoundCounts, Without<RetiredEntity>>,
+    /// Which judged entities are players (a player victim also counts its own death).
+    victims: Query<'w, 's, &'static PlayerId, Without<RetiredEntity>>,
+}
+
+impl HitOutputs<'_, '_> {
+    /// Changes the sound counts of `entity` (if it has them).
+    fn count(&mut self, entity: Entity, change: impl FnOnce(&mut CombatSoundCounts)) {
+        if let Ok(mut counts) = self.counts.get_mut(entity) {
+            let mut next = *counts;
+            change(&mut next);
+            counts.set_if_neq(next);
+        }
+    }
 }
 
 /// Judges every hit of this tick (see the module docs).
@@ -139,6 +154,33 @@ pub(crate) fn apply_hits(
             blocked,
             remaining: next.current(),
         });
+        let at = transform.translation;
+        if blocked {
+            out.count(request.target, |counts| counts.blocks += 1);
+        } else if outcome.killed {
+            // The dead leave the place this tick, so a death is heard from its killer; a player
+            // also counts its own (see `sounds.rs`).
+            let killer = request
+                .attacker
+                .filter(|attacker| out.counts.contains(*attacker));
+            let victim_player = out.victims.get(request.target).ok().map(|player| player.0);
+            if let Some(killer) = killer {
+                out.count(killer, |counts| {
+                    counts.kills += 1;
+                    counts.last_kill_at = at;
+                    counts.last_kill_victim = victim_player;
+                });
+            }
+            if killer.is_none() || victim_player.is_some() {
+                out.count(request.target, |counts| {
+                    counts.deaths += 1;
+                    counts.last_death_at = at;
+                    counts.last_death_heard_by_all = killer.is_none();
+                });
+            }
+        } else if outcome.applied > 0 {
+            out.count(request.target, |counts| counts.hits += 1);
+        }
         if outcome.killed {
             out.died.write(CombatantDied {
                 victim: request.target,

@@ -23,6 +23,10 @@
 //!   (`crawler_health`). It ends at once when the character attacks (the contract's
 //!   `AttackStarted`, from every attack and ability). Counted on every machine (shared state).
 //!
+//! - **Sound** (crawler phase 6): [`EntryPortalsConfig::portal_sound`] (default `None`: silent),
+//!   heard where the character arrives when its synced [`PortalTrips`] rises (entering and leaving
+//!   by the entrance; in practice by the traveller: see `sounds.rs`).
+//!
 //! Commands: `portal.enter`, `portal.leave`, `assert.protected <entity>`,
 //! `assert.unprotected <entity>`, `assert.way_out <entity> <yes|no>`,
 //! `assert.entrance_portals <count>` (entrance portals this machine sees),
@@ -31,15 +35,19 @@
 mod commands;
 mod entrance;
 mod looks;
+mod sounds;
 
 pub use entrance::{ARRIVAL_TEXT, WayOut, entrance_entity_name};
+pub use sounds::PortalTrips;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
     AppCommandExt, AppHudExt, AppNetExt, AppNetStateExt, AppUiExt, HudAnchor, HudKind, HudWidget,
     NetState, PanelAnchor, PanelDirection, RetiredEntity, UiButtonEntry, UiPanel,
 };
-use retreat_gameplay_api::{AttackStarted, GameplaySystems, Protection, add_gameplay_contract};
+use retreat_gameplay_api::{
+    AttackStarted, GameplaySystems, Protection, SoundCue, add_gameplay_contract, validate_cues,
+};
 use serde::{Deserialize, Serialize};
 
 /// Placeholder numbers (insert before adding the plugin to change).
@@ -52,6 +60,8 @@ pub struct EntryPortalsConfig {
     /// How long after arriving a character may still leave through the entrance (the user's 5 s,
     /// placeholder).
     pub way_out_seconds: f32,
+    /// A trip through a portal, heard where the character arrives (`None`: silent).
+    pub portal_sound: Option<SoundCue>,
 }
 
 impl Default for EntryPortalsConfig {
@@ -60,6 +70,7 @@ impl Default for EntryPortalsConfig {
             protection_seconds: 4.0,
             announcement_seconds: 20.0,
             way_out_seconds: 5.0,
+            portal_sound: None,
         }
     }
 }
@@ -107,8 +118,12 @@ impl Plugin for EntryPortalsModulePlugin {
                 panic!("invalid EntryPortalsConfig: {name} must be 0 or more, got {value}");
             }
         }
+        if let Err(problem) = validate_cues([&config.portal_sound]) {
+            panic!("invalid EntryPortalsConfig: portal_sound: {problem}");
+        }
         app.register_net_state::<PortalNotice>()
             .register_net_state::<WayOut>()
+            .register_net_state::<PortalTrips>()
             .register_command("portal.enter", "portal.enter", commands::enter_command)
             .allow_client_command("portal.enter")
             .register_command("portal.leave", "portal.leave", entrance::leave_command)
@@ -167,9 +182,14 @@ impl Plugin for EntryPortalsModulePlugin {
                     protect_until_attack,
                     count_down_way_out,
                     entrance::age_announcements,
+                    sounds::attach_trips,
                 )
                     .chain()
                     .in_set(GameplaySystems::Act),
+            )
+            .add_systems(
+                FixedUpdate,
+                sounds::play_trip_sounds.after(GameplaySystems::Respawned),
             )
             .add_systems(
                 Update,

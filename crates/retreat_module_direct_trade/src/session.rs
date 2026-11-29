@@ -28,6 +28,11 @@ use crate::{
 #[derive(Resource, Debug, Default)]
 pub(crate) struct TradeNotices(pub BTreeMap<CharacterId, (String, u32)>);
 
+/// How many trades each playing character finished (server only; written into its
+/// `TradeState::trades_done`, the id of its sound).
+#[derive(Resource, Debug, Default)]
+pub(crate) struct TradeSwaps(pub BTreeMap<CharacterId, u32>);
+
 /// Whether this machine's player asked for the "Trade" panel (UI state of this machine).
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PanelWanted(pub bool);
@@ -376,6 +381,10 @@ pub(crate) fn run_trades(world: &mut World) {
             match swap(world, &playing, &now.a, &now.b) {
                 Ok(()) => {
                     let _ = world.resource_mut::<TradeBook>().cancel(&now.a);
+                    let mut swaps = world.resource_mut::<TradeSwaps>();
+                    for character in [&now.a, &now.b] {
+                        *swaps.0.entry(character.clone()).or_default() += 1;
+                    }
                     notify(world, &now.a, "");
                     notify(world, &now.b, "");
                 }
@@ -669,6 +678,10 @@ fn keep_states(world: &mut World, playing: &[(PlayerId, PlayingCharacter)]) {
     for id in gone {
         world.resource_mut::<TradeNotices>().0.remove(&id);
     }
+    world
+        .resource_mut::<TradeSwaps>()
+        .0
+        .retain(|id, _| playing.iter().any(|(_, c)| c.id == *id));
     for (player, character) in playing {
         let trade = book.trade_of(&character.id);
         let partner = trade.and_then(|trade| trade.partner_of(&character.id).cloned());
@@ -694,6 +707,12 @@ fn keep_states(world: &mut World, playing: &[(PlayerId, PlayingCharacter)]) {
                 .0
                 .get(&character.id)
                 .map_or(0, |(_, serial)| *serial),
+            trades_done: world
+                .resource::<TradeSwaps>()
+                .0
+                .get(&character.id)
+                .copied()
+                .unwrap_or(0),
         };
         let private = NetPrivateTo {
             client_id: player.0,

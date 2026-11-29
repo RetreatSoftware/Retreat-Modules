@@ -309,3 +309,83 @@ fn a_pile_kept_in_a_record_saves_there_so_taking_is_one_write_of_both() {
             .is_none()
     );
 }
+
+/// The sound ids asked for since the last call.
+fn heard(app: &mut App) -> Vec<String> {
+    std::mem::take(
+        &mut app
+            .world_mut()
+            .resource_mut::<retreat_engine_api::SoundEvents>()
+            .requests,
+    )
+    .into_iter()
+    .map(|event| event.id)
+    .collect()
+}
+
+fn app_with(config: WorldLootConfig) -> App {
+    let mut app = App::new();
+    app.insert_resource(config);
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(RecordStore::in_memory())
+        .insert_resource(SimulationRng::from_seed(1))
+        .insert_resource(catalog())
+        .add_plugins(WorldLootModulePlugin);
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(0))));
+    app
+}
+
+/// Opens a pile of two swords and takes the first into the bag; returns the uids.
+fn open_and_take_one(app: &mut App) -> Vec<ItemUid> {
+    body(app, "ada", 0, 0.0);
+    pile(app, vec![sword(), sword()]);
+    ok(app, "loot.open");
+    tick(app);
+    let loot = container_id(ContainerKind::Loot, &character("ada").id);
+    let uids: Vec<ItemUid> = container_items(app.world_mut(), &loot)
+        .into_iter()
+        .map(|placed| placed.item.uid)
+        .collect();
+    let bag = container_id(ContainerKind::Bag, &character("ada").id);
+    move_item(app.world_mut(), PlayerId(0), uids[0], &bag, 0, 0, false).unwrap();
+    tick(app);
+    uids
+}
+
+#[test]
+fn an_item_taken_from_a_pile_is_heard_once_and_closing_is_silent() {
+    let mut app = app_with(WorldLootConfig {
+        take_sound: Some(SoundCue::new("sounds/loot.wav", 0.5)),
+        ..WorldLootConfig::default()
+    });
+    let uids = open_and_take_one(&mut app);
+    assert_eq!(heard(&mut app), [format!("loot/{}", uids[0].0)]);
+    for _ in 0..10 {
+        tick(&mut app);
+    }
+    assert!(heard(&mut app).is_empty(), "a take is heard once");
+    // Closing takes the rest back into the pile: no take.
+    ok(&mut app, "loot.close");
+    tick(&mut app);
+    ok(&mut app, "assert.loot_closed");
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+fn taking_is_silent_by_default() {
+    let mut app = app();
+    open_and_take_one(&mut app);
+    ok(&mut app, "assert.loot_items rat_1 1");
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "invalid WorldLootConfig: take_sound")]
+fn a_too_loud_take_names_its_field() {
+    let _ = app_with(WorldLootConfig {
+        take_sound: Some(SoundCue::new("sounds/loot.wav", 99.0)),
+        ..WorldLootConfig::default()
+    });
+}

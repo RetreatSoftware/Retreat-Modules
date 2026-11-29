@@ -304,3 +304,70 @@ fn an_arrival_announcement_is_gone_after_its_time() {
     assert!(announcements(&mut app).is_empty());
     ok(&mut app, "assert.entrance_portals 1");
 }
+
+/// The sound ids and places asked for since the last call.
+fn heard(app: &mut App) -> Vec<(String, Option<Vec3>)> {
+    std::mem::take(
+        &mut app
+            .world_mut()
+            .resource_mut::<retreat_engine_api::SoundEvents>()
+            .requests,
+    )
+    .into_iter()
+    .map(|event| (event.id, event.at.map(|at| at.position)))
+    .collect()
+}
+
+#[test]
+fn entering_and_leaving_are_heard_once_each_where_the_character_arrives() {
+    let mut app = app();
+    app.insert_resource(EntryPortalsConfig {
+        portal_sound: Some(SoundCue::new("sounds/portal.wav", 0.5)),
+        ..EntryPortalsConfig::default()
+    });
+    let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
+    tick(&mut app);
+    tick(&mut app);
+    assert!(heard(&mut app).is_empty());
+    ok(&mut app, "portal.enter");
+    tick(&mut app);
+    assert_eq!(
+        heard(&mut app),
+        [("portal/ada/1".to_string(), Some(ENTRANCE))]
+    );
+    stand_at_arrival(&mut app, body);
+    for _ in 0..10 {
+        tick(&mut app);
+    }
+    assert!(heard(&mut app).is_empty(), "a trip is heard once");
+    ok(&mut app, "portal.leave");
+    tick(&mut app);
+    assert_eq!(
+        heard(&mut app),
+        [("portal/ada/2".to_string(), Some(Vec3::new(0.0, 0.0, 8.0)))]
+    );
+}
+
+#[test]
+fn trips_are_silent_by_default() {
+    let mut app = app();
+    let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
+    tick(&mut app);
+    ok(&mut app, "portal.enter");
+    tick(&mut app);
+    assert_eq!(app.world().get::<PortalTrips>(body).unwrap().trips, 1);
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "invalid EntryPortalsConfig: portal_sound")]
+fn a_too_loud_portal_names_its_field() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(EntryPortalsConfig {
+            portal_sound: Some(SoundCue::new("sounds/portal.wav", 99.0)),
+            ..EntryPortalsConfig::default()
+        })
+        .add_plugins(EntryPortalsModulePlugin);
+}

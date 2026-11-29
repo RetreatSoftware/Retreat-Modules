@@ -417,3 +417,76 @@ fn the_shop_is_only_at_the_vendor_and_closes_when_walking_away() {
         "its copies went too"
     );
 }
+
+/// The sound ids asked for since the last call.
+fn heard(app: &mut App) -> Vec<String> {
+    std::mem::take(
+        &mut app
+            .world_mut()
+            .resource_mut::<retreat_engine_api::SoundEvents>()
+            .requests,
+    )
+    .into_iter()
+    .map(|event| event.id)
+    .collect()
+}
+
+/// Crawler phase 6: a purchase is heard once by its buyer; a refused one is silent.
+#[test]
+fn a_purchase_is_heard_once_by_the_buyer() {
+    let mut app = app();
+    app.insert_resource(NpcVendorConfig {
+        purchase_sound: Some(SoundCue::new("sounds/purchase.wav", 0.5)),
+        ..config()
+    });
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(0))));
+    start(&mut app, 0.0, 50);
+    send(&mut app, "vendor.open");
+    tick(&mut app);
+    let copy = first_copy(&mut app);
+    drag_into_bag(&mut app, copy, 3, 0);
+    tick(&mut app);
+    let sword = container_items(app.world_mut(), &bag())
+        .into_iter()
+        .find(|placed| placed.item.base == "short_sword")
+        .unwrap();
+    assert_eq!(heard(&mut app), [format!("purchase/{}", sword.item.uid.0)]);
+    for _ in 0..10 {
+        tick(&mut app);
+    }
+    assert!(heard(&mut app).is_empty(), "a purchase is heard once");
+    // 10 gold left: the next sword is refused, silently.
+    let copy = first_copy(&mut app);
+    drag_into_bag(&mut app, copy, 3, 1);
+    tick(&mut app);
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+fn a_purchase_is_silent_by_default() {
+    let mut app = app();
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(0))));
+    start(&mut app, 0.0, 100);
+    send(&mut app, "vendor.open");
+    tick(&mut app);
+    let copy = first_copy(&mut app);
+    drag_into_bag(&mut app, copy, 3, 0);
+    tick(&mut app);
+    assert_eq!(bag_items(&mut app).len(), 2);
+    assert!(heard(&mut app).is_empty());
+}
+
+#[test]
+#[should_panic(expected = "invalid NpcVendorConfig: purchase_sound")]
+fn a_too_loud_purchase_names_its_field() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(NpcVendorConfig {
+            purchase_sound: Some(SoundCue::new("sounds/purchase.wav", 99.0)),
+            ..config()
+        })
+        .add_plugins(NpcVendorModulePlugin);
+}

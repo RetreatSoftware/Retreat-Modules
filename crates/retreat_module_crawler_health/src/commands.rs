@@ -77,6 +77,23 @@ pub(crate) fn assert_health_command(world: &mut World, args: &CommandArgs) -> Co
     Ok(CommandOutcome::Continue)
 }
 
+/// `assert.crawler_health_below <entity> <points>` (crawler phase 6): fewer hit points than that.
+/// For a network script that waits for damage it cannot time exactly: recovery moves the exact
+/// value on before a loaded client may see it.
+pub(crate) fn assert_health_below_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let limit: u32 = args.parse(1, "points")?;
+    let health = health_of(world, args)?;
+    if health.current() >= limit {
+        return Err(args.failure(format!(
+            "it has {} of {} hit points, expected fewer than {limit}",
+            health.current(),
+            health.max()
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
 /// `assert.crawler_dead <entity>`.
 pub(crate) fn assert_dead_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(1)?;

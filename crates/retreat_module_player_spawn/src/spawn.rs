@@ -51,8 +51,13 @@ pub fn spawn_character_named(
             players += 1;
         }
     }
-    if players >= MAX_PLAYERS {
-        return Err(format!("there are already {MAX_PLAYERS} players"));
+    let max_bodies = world
+        .get_resource::<crate::PlayerSpawnConfig>()
+        .map_or(MAX_PLAYERS, |config| config.max_bodies);
+    if players >= max_bodies {
+        return Err(format!(
+            "there are already {max_bodies} players (`PlayerSpawnConfig::max_bodies`)"
+        ));
     }
     let mesh = capsule_mesh(world, size);
     let mut character = world.spawn((

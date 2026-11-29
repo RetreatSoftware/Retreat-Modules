@@ -80,6 +80,9 @@ pub(crate) fn shoot_command(world: &mut World, args: &CommandArgs) -> CommandRes
     }
     state.cooldown_ticks = ticks_from_seconds(profile.attack_seconds, timestep).max(1);
     state.shots += 1;
+    if profile.style == WeaponStyle::Staff {
+        state.bolts += 1;
+    }
     world.entity_mut(body).insert((
         state,
         AttackSlow {

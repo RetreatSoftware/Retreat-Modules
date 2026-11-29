@@ -17,12 +17,16 @@
 //!   or stops playing, or when the pile goes; what is left stays in the pile.
 //! - **Looks:** a chest is a box (lighter while it holds something), a drop a small glowing box.
 //!
+//! **Sound** (crawler phase 6): [`WorldLootConfig::take_sound`] (default `None`: silent), heard by
+//! the player who takes an item out of a loot window, the same everywhere (`sounds.rs`).
+//!
 //! The module that makes a pile owns its life (a drop vanishes when empty, a chest refills).
 //! Assertions: `assert.loot_open`, `assert.loot_closed` (this machine's player),
 //! `assert.loot_piles <count>`, `assert.loot_items <pile> <count>`.
 
 mod commands;
 mod looks;
+mod sounds;
 mod sync;
 
 use bevy::prelude::*;
@@ -30,7 +34,7 @@ use retreat_engine_api::{
     AppCommandExt, AppInputExt, AppNetExt, AppUiExt, InputAction, InputKey, PanelAnchor,
     PanelDirection, UiButtonEntry, UiPanel,
 };
-use retreat_gameplay_api::{GameplaySystems, add_gameplay_contract};
+use retreat_gameplay_api::{GameplaySystems, SoundCue, add_gameplay_contract, validate_cues};
 
 /// This module's record part (and id).
 pub const LOOT_RECORD_PART: &str = "world_loot";
@@ -43,6 +47,8 @@ pub struct WorldLootConfig {
     pub min_rows: u32,
     /// An open pile closes when the character is farther than this many times its reach.
     pub close_reach_factor: f32,
+    /// An item taken out of a loot window, heard by its taker (`None`: silent).
+    pub take_sound: Option<SoundCue>,
 }
 
 impl Default for WorldLootConfig {
@@ -51,6 +57,7 @@ impl Default for WorldLootConfig {
             columns: 6,
             min_rows: 4,
             close_reach_factor: 1.5,
+            take_sound: None,
         }
     }
 }
@@ -75,8 +82,12 @@ pub struct WorldLootModulePlugin;
 impl Plugin for WorldLootModulePlugin {
     fn build(&self, app: &mut App) {
         add_gameplay_contract(app);
-        app.init_resource::<WorldLootConfig>()
-            .register_command("loot.open", "loot.open", commands::open_command)
+        app.init_resource::<WorldLootConfig>();
+        if let Err(problem) = validate_cues([&app.world().resource::<WorldLootConfig>().take_sound])
+        {
+            panic!("invalid WorldLootConfig: take_sound: {problem}");
+        }
+        app.register_command("loot.open", "loot.open", commands::open_command)
             .register_command("loot.close", "loot.close", commands::close_command)
             .register_command("loot.use", "loot.use", commands::use_command)
             .register_command(
@@ -122,7 +133,10 @@ impl Plugin for WorldLootModulePlugin {
             })
             .add_systems(
                 FixedUpdate,
-                sync::follow_open_piles.in_set(GameplaySystems::Drops),
+                (
+                    sync::follow_open_piles.in_set(GameplaySystems::Drops),
+                    sounds::play_take_sounds.after(GameplaySystems::Drops),
+                ),
             )
             .add_systems(Update, (looks::dress_piles, looks::show_panel));
     }

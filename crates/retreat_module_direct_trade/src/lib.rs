@@ -26,6 +26,10 @@
 //! - **What a player sees:** [`TradeState`] on `trade_state_<character>` (private) and one HUD line
 //!   at the bottom right ([`trade_line`]).
 //!
+//! - **Sound** (crawler phase 6): [`DirectTradeConfig::done_sound`] (default `None`: silent), heard
+//!   by each of the two players when the swap happened, the same everywhere, from the synced,
+//!   private [`TradeState::trades_done`] (`sounds.rs`).
+//!
 //! Refusals are the player's [`TradeState::notice`], never errors (except without a playing
 //! character). Assertions (this machine's player): `assert.trade_partner <name|nobody>`,
 //! `assert.trade_offered <count>` (items in the partner's offer as seen here),
@@ -33,6 +37,7 @@
 
 mod book;
 mod session;
+mod sounds;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
@@ -40,7 +45,9 @@ use retreat_engine_api::{
     HudWidget, InputAction, InputKey, NetState, PanelAnchor, PanelDirection, UiButtonEntry,
     UiPanel, UiTextField,
 };
-use retreat_gameplay_api::{CharacterId, GameplaySystems, add_gameplay_contract};
+use retreat_gameplay_api::{
+    CharacterId, GameplaySystems, SoundCue, add_gameplay_contract, validate_cues,
+};
 use serde::{Deserialize, Serialize};
 
 pub use book::{OfferSeen, Trade, TradeBook, TradeRequest};
@@ -62,6 +69,8 @@ pub struct DirectTradeConfig {
     pub reach: f32,
     /// How long a notice stays in the HUD line.
     pub notice_seconds: f32,
+    /// The swap happened, heard by each of the two players (`None`: silent).
+    pub done_sound: Option<SoundCue>,
 }
 
 impl Default for DirectTradeConfig {
@@ -72,6 +81,7 @@ impl Default for DirectTradeConfig {
             request_seconds: 30.0,
             reach: 5.0,
             notice_seconds: 5.0,
+            done_sound: None,
         }
     }
 }
@@ -90,10 +100,14 @@ pub struct TradeState {
     pub notice: String,
     /// Grows with every notice, so the same text twice is shown twice.
     pub notice_serial: u32,
+    /// Trades this character finished in this session (its sound's id).
+    pub trades_done: u32,
 }
 
 impl NetState for TradeState {
     const ID: &'static str = "direct_trade.state";
+    /// 2: `trades_done` (crawler phase 6).
+    const VERSION: u8 = 2;
 }
 
 /// The entity name of a character's trade state.
@@ -140,7 +154,13 @@ pub struct DirectTradeModulePlugin;
 impl Plugin for DirectTradeModulePlugin {
     fn build(&self, app: &mut App) {
         add_gameplay_contract(app);
-        app.init_resource::<DirectTradeConfig>()
+        app.init_resource::<DirectTradeConfig>();
+        if let Err(problem) =
+            validate_cues([&app.world().resource::<DirectTradeConfig>().done_sound])
+        {
+            panic!("invalid DirectTradeConfig: done_sound: {problem}");
+        }
+        app.init_resource::<session::TradeSwaps>()
             .init_resource::<TradeBook>()
             .init_resource::<session::TradeNotices>()
             .init_resource::<session::PanelWanted>()
@@ -209,6 +229,13 @@ impl Plugin for DirectTradeModulePlugin {
                 FixedUpdate,
                 session::run_trades.in_set(GameplaySystems::Items),
             )
-            .add_systems(Update, session::show_trade);
+            .add_systems(
+                FixedUpdate,
+                sounds::play_trade_sounds.after(GameplaySystems::Respawned),
+            )
+            .add_systems(
+                Update,
+                session::show_trade.in_set(retreat_engine_api::UiGridSystems::ReadViews),
+            );
     }
 }

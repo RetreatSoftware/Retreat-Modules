@@ -28,6 +28,9 @@
 //!   [`CrawlerHealthConfig::recovery_percent`] of what it lost, very slowly
 //!   ([`CrawlerHealthConfig::recovery_per_second`]), then it stops ([`HealthRecovery`], shared so
 //!   every machine recovers the same); the rest needs healing (abilities, later consumables).
+//! - **Sounds** (crawler phase 6): [`CrawlerHealthConfig::hit_sound`], `block_sound` and
+//!   `death_sound` (default `None`: silent), heard where they happen on every machine from the
+//!   synced [`CombatSoundCounts`] (see `sounds.rs`; a death with a killer is heard from the killer).
 //!
 //! Commands: `crawler_health.hurt <entity> <amount>` (a hit from the world, for scripts),
 //! `crawler_health.test_heal` (a player request: full health and alive again; clients may send it
@@ -38,16 +41,18 @@
 mod commands;
 mod recovery;
 mod rules;
+mod sounds;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
     AppCommandExt, AppHudExt, AppNetExt, AppNetStateExt, AppUiExt, HudAnchor, HudKind, HudWidget,
     PanelAnchor, PanelDirection, UiButtonEntry, UiPanel,
 };
-use retreat_gameplay_api::{GameplaySystems, add_gameplay_contract};
+use retreat_gameplay_api::{GameplaySystems, SoundCue, add_gameplay_contract, validate_cues};
 
 pub use recovery::HealthRecovery;
 pub use rules::HEALTH_WIDGET;
+pub use sounds::CombatSoundCounts;
 
 /// Placeholder numbers and switches (insert before adding the plugin to change).
 #[derive(Resource, Debug, Clone, PartialEq)]
@@ -60,6 +65,12 @@ pub struct CrawlerHealthConfig {
     pub recovery_percent: u32,
     /// Hit points per second that recovery gives back (placeholder; very slow).
     pub recovery_per_second: f32,
+    /// A hit that took hit points without killing, heard from the one hit.
+    pub hit_sound: Option<SoundCue>,
+    /// A hit a raised guard stopped, heard from the one who blocked.
+    pub block_sound: Option<SoundCue>,
+    /// A death, heard where it happened (this machine's own death: everywhere).
+    pub death_sound: Option<SoundCue>,
 }
 
 impl Default for CrawlerHealthConfig {
@@ -69,6 +80,9 @@ impl Default for CrawlerHealthConfig {
             test_commands: false,
             recovery_percent: 30,
             recovery_per_second: 0.5,
+            hit_sound: None,
+            block_sound: None,
+            death_sound: None,
         }
     }
 }
@@ -94,7 +108,17 @@ impl Plugin for CrawlerHealthModulePlugin {
         if !(config.recovery_per_second.is_finite() && config.recovery_per_second >= 0.0) {
             panic!("invalid CrawlerHealthConfig: recovery_per_second must be 0 or more");
         }
+        for (field, cue) in [
+            ("hit_sound", &config.hit_sound),
+            ("block_sound", &config.block_sound),
+            ("death_sound", &config.death_sound),
+        ] {
+            if let Err(problem) = validate_cues([cue]) {
+                panic!("invalid CrawlerHealthConfig: {field}: {problem}");
+            }
+        }
         app.register_net_state::<HealthRecovery>()
+            .register_net_state::<CombatSoundCounts>()
             .register_command(
                 "crawler_health.hurt",
                 "crawler_health.hurt <entity> <amount>",
@@ -109,6 +133,11 @@ impl Plugin for CrawlerHealthModulePlugin {
                 "assert.crawler_health",
                 "assert.crawler_health <entity> <points>",
                 commands::assert_health_command,
+            )
+            .register_command(
+                "assert.crawler_health_below",
+                "assert.crawler_health_below <entity> <points>",
+                commands::assert_health_below_command,
             )
             .register_command(
                 "assert.crawler_dead",
@@ -133,9 +162,11 @@ impl Plugin for CrawlerHealthModulePlugin {
                 FixedUpdate,
                 (
                     rules::attach_player_health,
+                    sounds::attach_sound_counts,
                     rules::follow_max_health,
                     rules::apply_hits,
                     recovery::recover,
+                    sounds::play_combat_sounds,
                 )
                     .chain()
                     .in_set(GameplaySystems::Damage),

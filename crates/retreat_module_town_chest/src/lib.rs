@@ -191,9 +191,19 @@ fn keep_chests(world: &mut World, mut ticks: Local<u64>) {
     let every = ticks_from_seconds(config.refresh_seconds, timestep).max(1);
     *ticks += 1;
     let refresh = (*ticks).is_multiple_of(u64::from(every));
+    // The open chests, read once (not a scan of every entity per player: the 32-bot load run).
+    let open: std::collections::BTreeMap<retreat_gameplay_api::ContainerId, Entity> = world
+        .query_filtered::<(Entity, &ItemContainer), (
+            Without<retreat_engine_api::RetiredEntity>,
+            Without<retreat_engine_api::RemoveNetEntity>,
+        )>()
+        .iter(world)
+        .filter(|(_, container)| container.kind == ContainerKind::Chest)
+        .map(|(entity, container)| (container.id.clone(), entity))
+        .collect();
     for (player, playing) in playing_characters(world) {
         let id = container_id(ContainerKind::Chest, &playing.id);
-        let Some(entity) = container_entity(world, &id) else {
+        let Some(&entity) = open.get(&id) else {
             continue;
         };
         let Some((body, _)) = playing_body(world, player) else {

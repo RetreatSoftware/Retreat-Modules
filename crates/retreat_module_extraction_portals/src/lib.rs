@@ -17,9 +17,19 @@
 //! - **Reaching one:** a living character whose feet come within the portal's reach is sent to the
 //!   city's arrival point (`city_arrival`) at once, carrying everything it carries (its containers
 //!   are its own and stay saved; nothing moves).
+//! - **Sound** (crawler phase 6): [`ExtractionPortalsConfig::extraction_sound`] (default `None`:
+//!   silent), heard where the character arrives in the city when its synced [`Extractions`] rises
+//!   (in practice by the traveller: see `sounds.rs`).
 //!
 //! Commands: `extraction.open_now <spot>` (opens one at once, for scripts and the server; not
-//! from clients), `assert.extraction_portals <count>` (portals this machine sees).
+//! from clients), `extraction.open_only <spot>` (the same, but first closes every other open
+//! portal of the map and keeps one already open at that spot: a scripted scene on a real-time
+//! server, where a portal opened by chance would add a second or take the spot; crawler phase 6),
+//! `assert.extraction_portals <count>` (portals this machine sees).
+
+mod sounds;
+
+pub use sounds::Extractions;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
@@ -49,6 +59,8 @@ pub struct ExtractionPortalsConfig {
     /// Tell the whole dungeon (decided with the user: on; see the module docs). Off: only those
     /// near see it.
     pub announced: bool,
+    /// An extraction, heard where the character arrives (`None`: silent).
+    pub extraction_sound: Option<retreat_gameplay_api::SoundCue>,
 }
 
 impl Default for ExtractionPortalsConfig {
@@ -60,6 +72,7 @@ impl Default for ExtractionPortalsConfig {
             max_open_per_area: 1,
             reach: 1.5,
             announced: true,
+            extraction_sound: None,
         }
     }
 }
@@ -96,12 +109,21 @@ impl Plugin for ExtractionPortalsModulePlugin {
         if config.open_chance_percent > 100 {
             panic!("invalid ExtractionPortalsConfig: open_chance_percent goes from 0 to 100");
         }
+        if let Err(problem) = retreat_gameplay_api::validate_cues([&config.extraction_sound]) {
+            panic!("invalid ExtractionPortalsConfig: extraction_sound: {problem}");
+        }
         app.register_net_state::<ExtractionPortal>()
+            .register_net_state::<Extractions>()
             .init_resource::<PortalClock>()
             .register_command(
                 "extraction.open_now",
                 "extraction.open_now <spot>",
                 open_now_command,
+            )
+            .register_command(
+                "extraction.open_only",
+                "extraction.open_only <spot>",
+                open_only_command,
             )
             .register_command(
                 "assert.extraction_portals",
@@ -110,9 +132,18 @@ impl Plugin for ExtractionPortalsModulePlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (age_portals, open_by_chance, extract_arrivals)
+                (
+                    sounds::attach_extractions,
+                    age_portals,
+                    open_by_chance,
+                    extract_arrivals,
+                )
                     .chain()
                     .in_set(GameplaySystems::Drops),
+            )
+            .add_systems(
+                FixedUpdate,
+                sounds::play_extraction_sounds.after(GameplaySystems::Respawned),
             )
             .add_systems(Update, dress_portals);
     }
@@ -287,6 +318,7 @@ fn extract_arrivals(world: &mut World) {
             return;
         };
         send_character_to(world, body, place);
+        sounds::count_extraction(world, body, place.feet);
     }
 }
 
@@ -336,6 +368,40 @@ fn open_now_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     }
     open_portal(world, spot);
     Ok(CommandOutcome::Continue)
+}
+
+/// `extraction.open_only <spot>`: after this tick the one open portal is at that spot (module
+/// docs); every other one closes now.
+fn open_only_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(1)?;
+    let name: String = args.parse(0, "spot")?;
+    let mut kept = false;
+    if is_authority(world)
+        && world
+            .resource::<ExtractionSpots>()
+            .0
+            .iter()
+            .any(|spot| spot.name == name)
+    {
+        for (entity, portal, _) in open_portals(world) {
+            if portal.spot == name {
+                kept = true;
+            } else {
+                world.entity_mut(entity).insert(RemoveNetEntity);
+            }
+        }
+    }
+    if kept {
+        return Ok(CommandOutcome::Continue);
+    }
+    open_now_command(
+        world,
+        &CommandArgs::new(
+            "extraction.open_only",
+            "extraction.open_only <spot>",
+            vec![name],
+        ),
+    )
 }
 
 /// `assert.extraction_portals <count>`.

@@ -6,6 +6,8 @@ use retreat_engine_api::{CommandRegistry, Intangible, SimulationRng, run_command
 use retreat_gameplay_api::*;
 use retreat_module_crawler_health::*;
 
+mod sounds;
+
 fn area(id: &str, x: f32, safe: bool, home: bool) -> Area {
     Area {
         id: AreaId(id.to_string()),
@@ -207,6 +209,11 @@ fn a_player_recovers_only_a_share_of_what_it_lost_slowly() {
     ok(&mut app, "crawler_health.hurt ada 50");
     tick(&mut app);
     ok(&mut app, "assert.crawler_health ada 50");
+    ok(&mut app, "assert.crawler_health_below ada 51");
+    let error = run_command_line(app.world_mut(), "assert.crawler_health_below ada 50")
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("expected fewer than 50"), "{error}");
     // 30% of 50 at 0.5 per second: 15 points within 30 seconds, then nothing more.
     for _ in 0..(64 * 10) {
         tick(&mut app);
