@@ -72,6 +72,40 @@ const CITY_BOXES: &[MetreBox] = &[
     // `SERVICES` stand in front of them.
     ("town_chest", Cover, [-9.0, 0.0, -14.0], [-6.0, 1.0, -12.5]),
     ("deposit_counter", Cover, [6.0, 0.0, -14.0], [9.0, 1.2, -12.5]),
+    // The city kit's assembly (2026-11-30, Dungeon-Crawler `src/city_layout.rs` draws its art
+    // over these boxes): more houses along the streets, two landmark towers, the city wall's
+    // corner towers and gate, tree trunks and the bigger street props. Each box is the plaster
+    // footprint of its building (eaves and beams may stand ~0.5 m past it) or the trunk of a
+    // tree. All stand clear of the plaza, the services, the city portal and the walking routes
+    // (checked by `the_crawler_city_keeps_its_walks_to_every_service_and_the_portal_open`).
+    ("house_north", Wall, [-17.0, 0.0, -38.5], [-7.0, 8.0, -26.5]),
+    ("house_west", Wall, [-37.5, 0.0, -14.0], [-25.5, 8.0, -4.0]),
+    ("house_west_small", Wall, [-37.0, 0.0, -2.0], [-30.2, 5.0, 5.5]),
+    ("house_east", Wall, [28.0, 0.0, 1.0], [38.0, 8.0, 17.0]),
+    ("house_south_west", Wall, [-17.0, 0.0, 22.0], [-5.0, 8.0, 32.0]),
+    ("house_south_east", Wall, [5.0, 0.0, 24.0], [11.8, 5.0, 31.5]),
+    ("watch_tower", Wall, [-2.3, 0.0, -36.8], [2.3, 20.0, -32.2]),
+    ("bell_tower", Wall, [28.8, 0.0, -9.2], [33.2, 16.0, -4.8]),
+    ("city_gate", Wall, [-3.75, 0.0, 38.75], [3.75, 10.0, 42.25]),
+    ("city_tower_north_west", Wall, [-43.5, 0.0, -43.5], [-37.5, 15.0, -37.5]),
+    // Clipped at the tavern's back (z -38.5): the tower's body hides the tavern's yard corner.
+    ("city_tower_north_east", Wall, [37.5, 0.0, -43.5], [43.5, 15.0, -38.5]),
+    ("city_tower_south_west", Wall, [-43.5, 0.0, 37.5], [-37.5, 15.0, 43.5]),
+    ("city_tower_south_east", Wall, [37.5, 0.0, 37.5], [43.5, 15.0, 43.5]),
+    ("tree_north_west", Pillar, [-36.3, 0.0, -30.3], [-35.7, 3.0, -29.7]),
+    ("tree_west_yard", Pillar, [-34.3, 0.0, -21.8], [-33.7, 3.0, -21.2]),
+    ("tree_north", Pillar, [-4.8, 0.0, -37.3], [-4.2, 3.0, -36.7]),
+    ("tree_north_east", Pillar, [6.2, 0.0, -36.8], [6.8, 3.0, -36.2]),
+    ("tree_west_garden", Pillar, [-22.8, 0.0, 12.7], [-22.2, 3.0, 13.3]),
+    ("tree_east_square", Pillar, [21.7, 0.0, 7.7], [22.3, 3.0, 8.3]),
+    ("tree_south_east", Pillar, [34.7, 0.0, 25.7], [35.3, 3.0, 26.3]),
+    ("tree_south_east_corner", Pillar, [32.2, 0.0, 33.2], [32.8, 3.0, 33.8]),
+    ("tree_south_west", Pillar, [-35.8, 0.0, 33.7], [-35.2, 3.0, 34.3]),
+    ("tree_south_west_back", Pillar, [-27.3, 0.0, 35.7], [-26.7, 3.0, 36.3]),
+    ("tree_south", Pillar, [15.2, 0.0, 35.2], [15.8, 3.0, 35.8]),
+    ("cart_market", Cover, [-9.3, 0.0, 18.3], [-6.7, 1.0, 19.7]),
+    ("log_pile_west", Cover, [-34.5, 0.0, -18.25], [-33.5, 1.0, -15.75]),
+    ("cart_east", Cover, [16.3, 0.0, 16.8], [17.7, 1.0, 19.4]),
 ];
 
 #[rustfmt::skip]

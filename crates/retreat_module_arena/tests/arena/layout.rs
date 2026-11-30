@@ -404,3 +404,114 @@ fn the_first_city_block_leaves_every_city_spot_reachable() {
         }
     }
 }
+
+/// The city kit's assembly boxes (2026-11-30): houses, towers and trees stand inside the city and
+/// overlap nothing; the wall's gate and corner towers straddle the wall and touch only it; no box
+/// reaches into a service's or the portal's reach; every city spawn point still reaches every
+/// service and the portal.
+#[test]
+fn the_crawler_city_keeps_its_walks_to_every_service_and_the_portal_open() {
+    use retreat_engine_api::{NavGrid, NavGridSettings};
+    let map = crawler_city_map();
+    let on_the_wall = [
+        "city_gate",
+        "city_tower_north_west",
+        "city_tower_north_east",
+        "city_tower_south_west",
+        "city_tower_south_east",
+    ];
+    let inside = [
+        "house_north",
+        "house_west",
+        "house_west_small",
+        "house_east",
+        "house_south_west",
+        "house_south_east",
+        "watch_tower",
+        "bell_tower",
+        "tree_north_west",
+        "tree_west_yard",
+        "tree_north",
+        "tree_north_east",
+        "tree_west_garden",
+        "tree_east_square",
+        "tree_south_east",
+        "tree_south_east_corner",
+        "tree_south_west",
+        "tree_south_west_back",
+        "tree_south",
+        "cart_market",
+        "log_pile_west",
+        "cart_east",
+    ];
+    for name in inside.iter().chain(&on_the_wall) {
+        let box_ = piece(&map, name);
+        assert_eq!(box_.min.y, 0.0, "{name} stands on the ground");
+        let walls_allowed = on_the_wall.contains(name);
+        if !walls_allowed {
+            assert!(
+                box_.min.x >= -40.0
+                    && box_.max.x <= 40.0
+                    && box_.min.z >= -40.0
+                    && box_.max.z <= 40.0,
+                "{name} stands inside the city walls"
+            );
+        }
+        for other in map.pieces.iter().filter(|other| other.name != *name) {
+            if walls_allowed && other.name.starts_with("city_wall_") {
+                continue;
+            }
+            let overlap = box_.max.min(other.max) - box_.min.max(other.min);
+            assert!(
+                overlap.min_element() <= 1.0e-3,
+                "{name} overlaps {}",
+                other.name
+            );
+        }
+        let reaches = map
+            .service_spots
+            .iter()
+            .map(|spot| (spot.kind.as_str(), spot.position, spot.radius))
+            .chain(
+                map.entry_portals
+                    .iter()
+                    .map(|portal| (portal.name.as_str(), portal.position, portal.radius)),
+            );
+        for (spot, position, radius) in reaches {
+            let nearest = position.clamp(box_.min, box_.max);
+            assert!(
+                nearest.xz().distance(position.xz()) > radius + 1.0,
+                "{name} reaches into the reach of {spot}"
+            );
+        }
+    }
+    let areas = retreat_gameplay_api::MapAreas(map.areas.clone());
+    let city = areas.home().unwrap().clone();
+    let boxes: Vec<(Vec3, Vec3)> = map.pieces.iter().map(|p| (p.min, p.max)).collect();
+    let grid = NavGrid::from_boxes(
+        NavGridSettings {
+            min: city.min,
+            max: city.max,
+            cell: 0.5,
+            floor_y: 0.0,
+            agent_radius: 0.35,
+            agent_height: 1.2,
+            step_height: 0.35,
+        },
+        &boxes,
+    );
+    for spawn in retreat_gameplay_api::MapAreas::spawn_points_in(&map.spawn_points, &city) {
+        for target in map
+            .service_spots
+            .iter()
+            .map(|spot| spot.position)
+            .chain(map.entry_portals.iter().map(|portal| portal.position))
+        {
+            assert!(
+                grid.find_path(spawn.feet, target).is_some(),
+                "no path from {} to {target}",
+                spawn.feet
+            );
+        }
+    }
+}
