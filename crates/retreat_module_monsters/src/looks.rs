@@ -129,6 +129,7 @@ pub(crate) fn dress_monsters(
                 } else {
                     model.idle_clip.clone()
                 })],
+                ..default()
             },
         };
         let wanted_color = EntityColor(if monster.mode == Mode::Windup {

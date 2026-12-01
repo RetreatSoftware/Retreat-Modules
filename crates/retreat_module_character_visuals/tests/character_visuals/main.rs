@@ -8,6 +8,8 @@ use retreat_gameplay_api::*;
 use retreat_module_character_visuals::*;
 use std::time::Duration;
 
+mod layered;
+
 fn clip(name: &str, matched_speed: Option<f32>) -> Clip {
     Clip {
         name: name.to_string(),
@@ -28,7 +30,7 @@ fn fox() -> CharacterModel {
     }
 }
 
-fn app(config: CharacterVisualsConfig) -> App {
+pub(crate) fn app(config: CharacterVisualsConfig) -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .init_resource::<CommandRegistry>()
@@ -44,7 +46,7 @@ fn with_fox() -> App {
     })
 }
 
-fn player(app: &mut App, id: u32, velocity: Vec3, grounded: bool) -> Entity {
+pub(crate) fn player(app: &mut App, id: u32, velocity: Vec3, grounded: bool) -> Entity {
     app.world_mut()
         .spawn((
             Name::new(player_entity_name(PlayerId(id))),
@@ -61,7 +63,7 @@ fn player(app: &mut App, id: u32, velocity: Vec3, grounded: bool) -> Entity {
         .id()
 }
 
-fn ok(app: &mut App, line: &str) {
+pub(crate) fn ok(app: &mut App, line: &str) {
     run_command_line(app.world_mut(), line)
         .unwrap_or_else(|error| panic!("`{line}` failed: {error}"));
 }

@@ -48,6 +48,10 @@ pub(crate) fn face_remote_players(
     time: Res<Time>,
     mut commands: Commands,
 ) {
+    // A layered character faces where its player looks (`dress`).
+    if config.layered.is_some() {
+        return;
+    }
     let model_yaw = config.model.as_ref().map_or(0.0, |model| model.yaw);
     for (entity, drawn, before, mut motion, mut visual) in &mut remotes {
         if let Some(before) = before {

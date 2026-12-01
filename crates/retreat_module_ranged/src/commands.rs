@@ -91,6 +91,9 @@ pub(crate) fn shoot_command(world: &mut World, args: &CommandArgs) -> CommandRes
         },
         StopSprint,
     ));
+    retreat_gameplay_api::change_shown_actions(world, body, |shown| {
+        shown.count_attack(Some(profile.style), profile.attack_seconds);
+    });
     // Ends an arrival protection at once (entry portals, crawler phase 4).
     world.write_message(retreat_gameplay_api::AttackStarted { attacker: body });
     let staff = profile.style == WeaponStyle::Staff;

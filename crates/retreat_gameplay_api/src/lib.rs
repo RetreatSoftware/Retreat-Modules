@@ -87,6 +87,7 @@ mod readouts;
 mod roster;
 mod schedule;
 mod score;
+mod shown_actions;
 mod social;
 mod sound;
 mod spawn;
@@ -171,6 +172,7 @@ pub use readouts::{ReadoutFact, ReadoutsCovered, readout_covered};
 pub use roster::{PlayerRoster, RosterEntry};
 pub use schedule::GameplaySystems;
 pub use score::{ScoreEntry, Scoreboard};
+pub use shown_actions::{AbilityLook, ShownActions, change_shown_actions};
 pub use social::{PartyMember, same_party};
 pub use sound::{SoundCue, event_time, validate_cues};
 pub use spawn::{
@@ -268,6 +270,7 @@ pub fn add_gameplay_contract(app: &mut App) {
         .register_net_state::<PartyMember>()
         .register_net_state::<ShopPrice>()
         .register_net_state::<ContainerFooter>()
+        .register_net_state::<ShownActions>()
         .add_message::<ShopTakeRequested>()
         .add_message::<AttackStarted>()
         .add_message::<ReviveRequested>()

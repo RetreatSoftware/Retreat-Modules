@@ -3,6 +3,8 @@
 use bevy::prelude::*;
 use retreat_engine_api::RenderSmoothing;
 
+use crate::layered::LayeredAnimations;
+
 /// One animation clip of the model.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Clip {
@@ -30,14 +32,33 @@ pub struct CharacterModel {
     pub air: Clip,
 }
 
+/// A skinned character whose clips come from a separate file and play in layers (bone masks):
+/// [`LayeredAnimations`] names them. It faces where its player looks (`LookAngles`), so it can
+/// walk backwards and sideways.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayeredModel {
+    /// The skinned body, a glTF path in the app's assets (origin at the feet).
+    pub path: String,
+    pub scale: f32,
+    /// Turn that points the model's front to -Z, radians.
+    pub yaw: f32,
+    pub animations: LayeredAnimations,
+}
+
 /// A game changes this by inserting the resource before adding the plugin. Each player's color is
 /// the contract's `PlayerRoster`.
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub struct CharacterVisualsConfig {
     /// `None` draws the engine's plain shape with its facing.
     pub model: Option<CharacterModel>,
+    /// A layered skinned character instead of `model` (set at most one of the two). The dead
+    /// play its death clip instead of being hidden.
+    pub layered: Option<LayeredModel>,
     /// Replace the model's texture with the player's color instead of tinting it.
     pub flat_colors: bool,
+    /// Color each player with its `PlayerRoster` color (on by default). Off keeps the model's own
+    /// colors (a human with skin and clothes).
+    pub tint_players: bool,
     /// Ground speed below which a character stands (m/s).
     pub idle_below: f32,
     /// Ground speed from which a character runs (m/s).
@@ -52,7 +73,9 @@ impl Default for CharacterVisualsConfig {
     fn default() -> Self {
         Self {
             model: None,
+            layered: None,
             flat_colors: false,
+            tint_players: true,
             idle_below: 0.5,
             run_from: 7.5,
             air_vertical_speed: 1.0,
@@ -72,6 +95,15 @@ impl CharacterVisualsConfig {
             if !(value.is_finite() && value > 0.0) {
                 return Err(format!("{field} must be more than 0, got {value}"));
             }
+        }
+        if let Some(layered) = &self.layered {
+            if self.model.is_some() {
+                return Err("set `model` or `layered`, not both".to_string());
+            }
+            if !(layered.scale.is_finite() && layered.scale > 0.0 && layered.yaw.is_finite()) {
+                return Err("layered scale must be more than 0 and yaw finite".to_string());
+            }
+            layered.animations.validate()?;
         }
         let Some(model) = &self.model else {
             return Ok(());

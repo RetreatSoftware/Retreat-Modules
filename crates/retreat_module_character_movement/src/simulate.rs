@@ -7,8 +7,8 @@ use crate::state::MovementState;
 use bevy::prelude::*;
 use retreat_engine_api::{CharacterGround, PhysicsVelocity, PhysicsVelocitySet, RetiredEntity};
 use retreat_gameplay_api::{
-    AttackSlow, ForcedMotion, Health, LookAngles, MILLI, PlayerId, Sprinting, StopSprint, Vitals,
-    ticks_from_seconds,
+    AttackSlow, ForcedMotion, Health, LookAngles, MILLI, PlayerId, ShownActions, Sprinting,
+    StopSprint, Vitals, horizontal_axes, ticks_from_seconds,
 };
 
 type Characters<'w, 's> = Query<
@@ -27,6 +27,7 @@ type Characters<'w, 's> = Query<
         Option<&'static mut AttackSlow>,
         Option<&'static Sprinting>,
         Has<StopSprint>,
+        Option<&'static ShownActions>,
     ),
     Without<RetiredEntity>,
 >;
@@ -54,6 +55,7 @@ pub(crate) fn move_characters(
         slow,
         sprinting,
         stop,
+        shown,
     ) in &mut characters
     {
         if stop {
@@ -117,7 +119,38 @@ pub(crate) fn move_characters(
             }
             vitals.set_if_neq(pools);
         }
+        if next.dashes > state.dashes {
+            // Shown to every machine: the dodge and its direction relative to the look.
+            let mut public = shown.copied().unwrap_or_default();
+            public.dodges = public.dodges.wrapping_add(1);
+            public.dodge_direction = dodge_relative_to_look(next.dash_direction, look.yaw);
+            commands.entity(entity).insert(public);
+        }
         state.set_if_neq(next);
         commands.entity(entity).insert(PhysicsVelocitySet(wanted));
+    }
+}
+
+/// A dash direction on the ground (x, z) relative to a look `yaw`: x to the right, y forward.
+pub(crate) fn dodge_relative_to_look(direction: Vec2, yaw: f32) -> Vec2 {
+    let (forward, right) = horizontal_axes(yaw);
+    let world = Vec3::new(direction.x, 0.0, direction.y);
+    Vec2::new(world.dot(right), world.dot(forward)).normalize_or_zero()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dodge_is_shown_relative_to_the_look() {
+        // Looking along -Z (yaw 0): -Z is forward, +X is right.
+        let forward = dodge_relative_to_look(Vec2::new(0.0, -1.0), 0.0);
+        assert!(forward.distance(Vec2::new(0.0, 1.0)) < 1e-6, "{forward}");
+        let right = dodge_relative_to_look(Vec2::new(1.0, 0.0), 0.0);
+        assert!(right.distance(Vec2::new(1.0, 0.0)) < 1e-6, "{right}");
+        // Turned a quarter left (yaw pi/2 looks along -X): a dash along -X is forward.
+        let turned = dodge_relative_to_look(Vec2::new(-1.0, 0.0), std::f32::consts::FRAC_PI_2);
+        assert!(turned.distance(Vec2::new(0.0, 1.0)) < 1e-5, "{turned}");
     }
 }

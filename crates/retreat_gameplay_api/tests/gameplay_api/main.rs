@@ -148,6 +148,7 @@ fn the_contract_registers_the_shared_net_state() {
             "gameplay.respawn",
             "gameplay.scoreboard",
             "gameplay.shop_price",
+            "gameplay.shown_actions",
             "gameplay.sprinting",
             "gameplay.stop_sprint",
             "gameplay.vitals",

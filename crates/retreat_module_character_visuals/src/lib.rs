@@ -15,10 +15,21 @@
 //!
 //! The model, its clips and the thresholds are [`CharacterVisualsConfig`]; a game sets
 //! them. The default is the plain shape.
+//!
+//! **Layered characters** (`CharacterVisualsConfig::layered`, the crawler's human, 2026-12-01): a
+//! skinned body playing clips from a separate file in three layers (base, arms, upper), chosen
+//! each frame by the pure [`Animator`] from shared state only: velocity and ground, `LookAngles`
+//! (the character faces where its player looks, so it walks backwards and sideways), `Health`
+//! (a drop flinches, 0 plays the death and holds it; the dead are not hidden), `Guard` (block
+//! raise and hold) and the contract's `ShownActions` (weapon stance from the main hand; a rise of
+//! attacks, abilities or dodges starts that clip). Every other player is animated the same way on
+//! every machine. Commands `visuals.freeze`, `visuals.pose`, `assert.visuals_clip`.
 
+mod animate;
 mod commands;
 mod config;
 mod dress;
+mod layered;
 mod locomotion;
 mod remote_facing;
 
@@ -26,8 +37,13 @@ use bevy::prelude::*;
 use retreat_engine_api::{AppCommandExt, DrawnPoseSystems};
 use retreat_gameplay_api::add_gameplay_contract;
 
-pub use config::{CharacterModel, CharacterVisualsConfig, Clip};
+pub use config::{CharacterModel, CharacterVisualsConfig, Clip, LayeredModel};
 pub use dress::VisualMotion;
+pub use layered::{
+    Action, AnimationLayer, Animator, AnimatorInput, ClipInfo, DirectionalGait, FourWays,
+    GaitChoice, LayerClip, LayeredAnimations, Seen, WeaponClips, direction_weights, dodge_clip,
+    gait_for, relative_ground_velocity,
+};
 pub use locomotion::{Locomotion, clips_for, facing_of, locomotion_of};
 pub use remote_facing::facing_of_drawn_movement;
 
@@ -61,8 +77,26 @@ impl Plugin for CharacterVisualsModulePlugin {
             "assert.visuals_hidden <player> <true|false>",
             commands::assert_hidden_command,
         )
+        .register_command(
+            "visuals.freeze",
+            "visuals.freeze <player|me> <on|off>",
+            commands::freeze_command,
+        )
+        .register_command(
+            "visuals.pose",
+            "visuals.pose <player|me> <clip|off> [seconds]",
+            commands::pose_command,
+        )
+        .register_command(
+            "assert.visuals_clip",
+            "assert.visuals_clip <player|me> <base|arms|upper> <clip|nothing>",
+            commands::assert_clip_command,
+        )
         // After the fixed ticks of the frame and before the engine draws (`Update`).
-        .add_systems(PreUpdate, dress::dress_players)
+        .add_systems(
+            PreUpdate,
+            (animate::animate_layered_characters, dress::dress_players).chain(),
+        )
         .add_systems(
             Update,
             remote_facing::face_remote_players.after(DrawnPoseSystems),

@@ -14,6 +14,10 @@
 //! `CharacterLevel` (not saved), clients may send them and a "Level (test)" panel shows only when
 //! [`EquipmentConfig::test_commands`] is on. Assertion: `assert.equipped <slot> <base|nothing>`.
 //!
+//! What the hands hold is public: where the game is decided, every playing character's
+//! `ShownActions::main_hand` and `shield` follow its main and off hand (the contract's shown
+//! actions), so every machine draws its weapon stance; the items themselves stay private.
+//!
 //! Stats from gear come with the stat list (phase 3, still open with the user); today an item's
 //! affixes only show in its tooltip.
 
@@ -24,9 +28,11 @@ use retreat_engine_api::{
 };
 use retreat_gameplay_api::{
     CharacterId, CharacterLevel, ContainerKind, ContainerLayout, EquipSlot, GameplaySystems,
-    ItemContainer, PlayingCharacter, SoloPlayer, actor, add_gameplay_contract, character_level,
-    character_record_owner, container_id, container_items, keep_character_containers,
-    local_player_id, playing_body, put_request, refused, route_request, sync_item_privacy,
+    ItemContainer, ItemPlace, PlayingCharacter, ShownActions, SoloPlayer, actor,
+    add_gameplay_contract, change_shown_actions, character_level, character_record_owner,
+    container_id, container_items, holds_shield, is_authority, keep_character_containers,
+    local_player_id, playing_body, playing_characters, put_request, refused, route_request,
+    sync_item_privacy, wielded_weapon,
 };
 
 /// This module's record part (and id).
@@ -90,7 +96,13 @@ impl Plugin for EquipmentModulePlugin {
             entries: TEST_ENTRIES,
             visible: false,
         })
-        .add_systems(FixedUpdate, keep_equipment.in_set(GameplaySystems::Items))
+        .init_resource::<HandsChanged>()
+        .add_systems(
+            FixedUpdate,
+            (note_hand_changes, keep_equipment, show_hands)
+                .chain()
+                .in_set(GameplaySystems::Items),
+        )
         .add_systems(Update, show_test_panel_while_playing);
         if config.test_commands {
             app.allow_client_command("equipment.test_level")
@@ -121,6 +133,42 @@ fn keep_equipment(world: &mut World) {
         |playing: &PlayingCharacter| equipment_container(&playing.id),
     );
     sync_item_privacy(world);
+}
+
+/// Whether an item moved or a character arrived since the hands were last shown.
+#[derive(Resource, Default)]
+struct HandsChanged(bool);
+
+type Unshown = (With<PlayingCharacter>, Without<ShownActions>);
+
+fn note_hand_changes(
+    moved: Query<(), Changed<ItemPlace>>,
+    mut removed: RemovedComponents<ItemPlace>,
+    arrived: Query<(), Unshown>,
+    mut changed: ResMut<HandsChanged>,
+) {
+    if !moved.is_empty() || removed.read().next().is_some() || !arrived.is_empty() {
+        changed.0 = true;
+    }
+}
+
+/// Where the game is decided: every playing character's shown hands follow its equipment
+/// (`ShownActions::main_hand` and `shield`), recomputed only after items moved.
+fn show_hands(world: &mut World) {
+    if !std::mem::take(&mut world.resource_mut::<HandsChanged>().0) || !is_authority(world) {
+        return;
+    }
+    for (player, _) in playing_characters(world) {
+        let Some((body, _)) = playing_body(world, player) else {
+            continue;
+        };
+        let main_hand = wielded_weapon(world, body).map(|(_, profile)| profile.style);
+        let shield = holds_shield(world, body);
+        change_shown_actions(world, body, |shown| {
+            shown.main_hand = main_hand;
+            shown.shield = shield;
+        });
+    }
 }
 
 /// `equipment.put <uid> <slot index> <y> <0|1>`.

@@ -7,8 +7,8 @@ use retreat_engine_api::{
 };
 use retreat_gameplay_api::{
     AttackSlow, AttackStarted, GridItemCatalog, Guard, HitKind, LookAngles, MILLI, StopSprint,
-    Vitals, WeaponProfile, actor, character_of, holds_shield, refused, scaled_damage,
-    ticks_from_seconds, view_direction, wielded_weapon,
+    Vitals, WeaponProfile, actor, change_shown_actions, character_of, holds_shield, refused,
+    scaled_damage, ticks_from_seconds, view_direction, wielded_weapon,
 };
 
 use crate::MeleeConfig;
@@ -69,6 +69,8 @@ pub(crate) fn swing_command(world: &mut World, args: &CommandArgs) -> CommandRes
     let Some(weapon) = melee_weapon(world, body) else {
         return refused(world, args, "the main hand holds no melee weapon");
     };
+    // `None`: bare hands (no weapon in the main hand).
+    let shown_style = wielded_weapon(world, body).map(|(_, profile)| profile.style);
     let Some(mut state) = world.get::<MeleeState>(body).copied() else {
         return refused(world, args, "the character has no melee state yet");
     };
@@ -104,6 +106,9 @@ pub(crate) fn swing_command(world: &mut World, args: &CommandArgs) -> CommandRes
         },
         StopSprint,
     ));
+    change_shown_actions(world, body, |shown| {
+        shown.count_attack(shown_style, weapon.profile.attack_seconds);
+    });
     // Ends an arrival protection at once (entry portals, crawler phase 4).
     world.write_message(AttackStarted { attacker: body });
     let name = world

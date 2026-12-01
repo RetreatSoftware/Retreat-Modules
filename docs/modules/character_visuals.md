@@ -2,6 +2,37 @@
 
 Rules: `crates/retreat_module_character_visuals/src/lib.rs`. Data: `CharacterVisualsConfig` (model, clips,
 colors, thresholds, smoothing); the default is the engine's plain shape with its facing.
-Commands: `assert.visuals_state|facing|color` (looks follow shared state, so nothing is commanded).
+Commands: `assert.visuals_state|facing|color|hidden` (looks follow shared state, so nothing is commanded),
+and for layered characters `visuals.freeze <player|me> <on|off>` (the pose holds for a picture),
+`visuals.pose <player|me> <clip|off> [seconds]` (one clip alone at a time, a close-up of any clip),
+`assert.visuals_clip <player|me> <base|arms|upper> <clip|nothing>`.
 
-Not built: hiding or animating the dead, blending between clips, turning smoothly.
+## Two kinds of model
+
+- **Basic** (`model: CharacterModel`, the arena's fox): four clips (idle, walk, run, air), facing where
+  the character moves, the dead hidden.
+- **Layered** (`layered: LayeredModel`, the crawler's human, 2026-12-01): a skinned body whose clips come
+  from a separate file (the engine's `AnimationSetup`) and play in three layers chosen each frame by the
+  pure `Animator` (`src/layered.rs`), from shared state only, the same on every machine:
+
+| Layer (bone mask) | What plays | From |
+|---|---|---|
+| base (whole body) | idle; walk / jog / run / sprint by ground speed, the four directions of jog and run blended by the angle to the facing (walk and sprint forward only, other directions use jog and run); jump start, air, land; a dodge in four directions; death (held) | velocity, `CharacterGround`, `ShownActions::dodges`, `Health` |
+| arms | the weapon's stance while alive and not dodging (bare hands: only for a few seconds after a punch or a hit) | `ShownActions::main_hand` |
+| upper (spine and above) | the attack of the last attack's weapon at rate = clip length / attack time; block raise then hold; cast or buff; a hit flinch (never cutting an attack or cast short) | `ShownActions::attacks`, `Guard`, `ShownActions::abilities`, a drop of `Health` |
+
+Rules: the character faces where its player looks (`LookAngles`), so it walks backwards and sideways.
+Locomotion clips share one phase (the left foot touches down at phase 0 in every gait), so a crossfade
+keeps the feet in step; playback rate = ground speed / the clip's authored speed. Every layer crossfades
+over `crossfade_seconds`. The dead play the death clip instead of being hidden. `tint_players` off keeps
+the model's own colors. Clip times are the module's own clock (the engine's `ClipPlayback::time`), the
+frame time of the virtual clock, so a script's pictures are the same every run.
+
+**Hits stay at the command (decided 2026-12-01):** a swing's hit and an arrow or bolt leave when the
+command runs, not at the clip's hit time (0.2 s into the sword slash at its rate, 0.45 s into the
+greatsword's). Delaying them is a change to melee and ranged timing over the network (lag compensation
+judges the present of the command); not cheap, so the offset is accepted.
+
+Not built: turning smoothly (the body turns with the look at once), aiming the upper body up and down
+with the look's pitch, a block impact (no shared count of blocked hits reaches other machines), equipment
+models (sockets exist on the skeleton), animation level of detail.

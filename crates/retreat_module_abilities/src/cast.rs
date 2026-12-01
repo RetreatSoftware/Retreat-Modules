@@ -90,6 +90,11 @@ pub(crate) fn cast_command(world: &mut World, args: &CommandArgs) -> CommandResu
     state.casts += 1;
     // Decided with the user 2026-11-28: an ability cancels the sprint and happens.
     world.entity_mut(body).insert((state.clone(), StopSprint));
+    let look = ability_look(&ability.effect);
+    retreat_gameplay_api::change_shown_actions(world, body, |shown| {
+        shown.abilities = shown.abilities.wrapping_add(1);
+        shown.ability = look;
+    });
     // Ends an arrival protection at once (entry portals, crawler phase 4).
     world.write_message(retreat_gameplay_api::AttackStarted { attacker: body });
     let aim = LookAngles { yaw, pitch };
@@ -109,6 +114,19 @@ pub(crate) fn cast_command(world: &mut World, args: &CommandArgs) -> CommandResu
     };
     effect.apply(world, &ability, &config);
     Ok(CommandOutcome::Continue)
+}
+
+/// How an ability's effect looks on its caster: done to oneself (a heal, a buff) or at others.
+pub(crate) fn ability_look(effect: &AbilityEffect) -> retreat_gameplay_api::AbilityLook {
+    match effect {
+        AbilityEffect::Heal { .. } | AbilityEffect::Buff { .. } => {
+            retreat_gameplay_api::AbilityLook::Buff
+        }
+        AbilityEffect::Strike { .. }
+        | AbilityEffect::Burst { .. }
+        | AbilityEffect::Bolt { .. }
+        | AbilityEffect::Dash { .. } => retreat_gameplay_api::AbilityLook::Cast,
+    }
 }
 
 /// One cast's caster and aim.
