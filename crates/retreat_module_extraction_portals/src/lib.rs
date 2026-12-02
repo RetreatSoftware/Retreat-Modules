@@ -23,8 +23,9 @@
 //!   pressing again or the portal closing cancels it with no effect (`channel.rs`). Merely
 //!   walking into the portal no longer extracts.
 //! - **The boss's portal** (GDD sections 3 and 10): when a dungeon's boss dies (the contract's
-//!   `BossDefeated`), a portal `extraction_<n>` (spot `boss_<area>`) opens where it fell, announced
-//!   like the others ("The boss fell: a portal opened"), for
+//!   `BossDefeated`), a portal `extraction_<n>` (spot `boss_<area>`) opens where it fell, seen by
+//!   the whole dungeon but without an announcement of its own (the clear's owner announces it:
+//!   `gates`), for
 //!   [`ExtractionPortalsConfig::boss_portal_seconds`] (the GDD's 10 min until the gate closes). It
 //!   does not count against the chance portals of the area.
 //! - **A reset dungeon** (the contract's `DungeonReset`, its gate closed): every portal open in that
@@ -257,11 +258,12 @@ pub(crate) fn open_portals(world: &mut World) -> Vec<(Entity, ExtractionPortal, 
 /// Opens a portal at `spot` (authoritative machine) for the configured lifetime.
 fn open_portal(world: &mut World, spot: &ExtractionSpot) {
     let seconds = world.resource::<ExtractionPortalsConfig>().lifetime_seconds;
-    open_portal_for(world, spot, seconds, "An extraction portal opened");
+    open_portal_for(world, spot, seconds, Some("An extraction portal opened"));
 }
 
-/// Opens a portal at `spot` for `seconds`, announced with `text` (authoritative machine).
-fn open_portal_for(world: &mut World, spot: &ExtractionSpot, seconds: f32, text: &str) {
+/// Opens a portal at `spot` for `seconds`, announced with `text` when given (authoritative machine).
+/// Every portal is zone-wide when announcing is on, so everyone in the dungeon sees it.
+fn open_portal_for(world: &mut World, spot: &ExtractionSpot, seconds: f32, text: Option<&str>) {
     let config = world.resource::<ExtractionPortalsConfig>().clone();
     let timestep = world.resource::<Time<Fixed>>().timestep();
     let lifetime = ticks_from_seconds(seconds, timestep).max(1);
@@ -284,7 +286,10 @@ fn open_portal_for(world: &mut World, spot: &ExtractionSpot, seconds: f32, text:
         },
     ));
     if config.announced {
-        portal.insert((NetZoneWide, Announcement::new(text, lifetime)));
+        portal.insert(NetZoneWide);
+        if let Some(text) = text {
+            portal.insert(Announcement::new(text, lifetime));
+        }
     }
 }
 
@@ -352,11 +357,9 @@ fn open_by_chance(world: &mut World) {
     }
 }
 
-/// The announcement of the portal that opens where a boss fell (short: it must fit the HUD's text
-/// box).
-pub const BOSS_PORTAL_TEXT: &str = "The boss fell: a portal opened";
-
-/// A boss died: a portal opens where it fell (authoritative machine).
+/// A boss died: a portal opens where it fell (authoritative machine). It has no announcement of its
+/// own (decided 2026-12-02): the clear is announced by whoever owns it (`gates`: "Boss down: gate
+/// closes in 10 min"), and two announcements at once showed only the newest, hiding the gate's.
 fn open_at_bosses(
     world: &mut World,
     reader: &mut bevy::ecs::system::SystemState<MessageReader<BossDefeated>>,
@@ -384,7 +387,7 @@ fn open_at_bosses(
         {
             continue;
         }
-        open_portal_for(world, &spot, seconds, BOSS_PORTAL_TEXT);
+        open_portal_for(world, &spot, seconds, None);
     }
 }
 

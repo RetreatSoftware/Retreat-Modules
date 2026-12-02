@@ -425,7 +425,7 @@ fn zero_seconds_extracts_at_the_press() {
 }
 
 #[test]
-fn a_boss_death_opens_an_announced_portal_where_it_fell_for_its_own_time() {
+fn a_boss_death_opens_a_silent_portal_where_it_fell_for_its_own_time() {
     let mut app = app(ExtractionPortalsConfig {
         boss_portal_seconds: 2.0,
         ..quick(0)
@@ -449,10 +449,9 @@ fn a_boss_death_opens_an_announced_portal_where_it_fell_for_its_own_time() {
             .map(|announcement| announcement.text.clone())
             .collect::<Vec<_>>()
     };
-    assert_eq!(text, vec![BOSS_PORTAL_TEXT.to_string()]);
     assert!(
-        retreat_engine_api::ui_text_width(BOSS_PORTAL_TEXT, 22.0)
-            <= retreat_engine_api::HUD_TEXT_WIDTH
+        text.is_empty(),
+        "the clear is announced by gates, not twice: {text:?}"
     );
     for _ in 0..130 {
         tick(&mut app);
