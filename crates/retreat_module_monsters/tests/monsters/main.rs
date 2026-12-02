@@ -390,6 +390,10 @@ fn a_boss_death_clears_its_area_and_it_waits_for_the_reset() {
     // Long after a rat's respawn time it is still dead.
     ticks(&mut app, 640);
     ok(&mut app, "assert.monster_dead den");
+    // Not even the test command brings it back before the reset.
+    ok(&mut app, "monsters.respawn_now");
+    ticks(&mut app, 2);
+    ok(&mut app, "assert.monster_dead den");
     app.world_mut().write_message(DungeonReset {
         area: AreaId("dungeon".to_string()),
     });

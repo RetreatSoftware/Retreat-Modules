@@ -27,6 +27,9 @@ pub(crate) struct SpotLife {
     pub alive: Option<String>,
     /// Ticks until the next one appears.
     pub respawn_ticks: u32,
+    /// A defeated boss: nothing appears until its dungeon is reset (`DungeonReset`), whatever
+    /// `respawn_ticks` says.
+    pub waits_for_reset: bool,
 }
 
 /// Every spot's monster, by spot name.
@@ -37,9 +40,6 @@ pub(crate) struct SpotLives(pub BTreeMap<String, SpotLife>);
 /// area's tier, [`crate::tier_strength`]).
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Strength(pub f32);
-
-/// A boss's spot waits this long: until its dungeon is reset.
-const UNTIL_RESET: u32 = u32::MAX;
 
 /// The strength of a monster living at `feet` (its area's tier; outside every area: 1).
 fn strength_at(world: &World, feet: Vec3) -> f32 {
@@ -72,7 +72,7 @@ pub(crate) fn spawn_due(world: &mut World) {
             .get(&spot.name)
             .cloned()
             .unwrap_or_default();
-        if life.alive.is_some() {
+        if life.alive.is_some() || life.waits_for_reset {
             continue;
         }
         if life.respawn_ticks > 0 {
@@ -272,11 +272,8 @@ pub(crate) fn reward_deaths(
         }
         if let Some(spot) = world.resource_mut::<SpotLives>().0.get_mut(&monster.spot) {
             spot.alive = None;
-            spot.respawn_ticks = if kind.boss {
-                UNTIL_RESET
-            } else {
-                ticks_from_seconds(kind.respawn_seconds, timestep)
-            };
+            spot.waits_for_reset = kind.boss;
+            spot.respawn_ticks = ticks_from_seconds(kind.respawn_seconds, timestep);
         }
     }
 }
@@ -382,6 +379,7 @@ pub(crate) fn reset_dungeons(
         if let Some(life) = world.resource_mut::<SpotLives>().0.get_mut(&spot.name) {
             life.alive = None;
             life.respawn_ticks = 0;
+            life.waits_for_reset = false;
         }
     }
     let mut query = world

@@ -47,7 +47,8 @@ pub(crate) fn kill_all_command(world: &mut World, args: &CommandArgs) -> Command
     Ok(CommandOutcome::Continue)
 }
 
-/// `monsters.respawn_now`: every waiting spot's monster appears in the next tick.
+/// `monsters.respawn_now`: every waiting spot's monster appears in the next tick, except a defeated
+/// boss, which waits for its dungeon's reset (`DungeonReset`) as in play.
 pub(crate) fn respawn_now_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(0)?;
     for life in world.resource_mut::<SpotLives>().0.values_mut() {
