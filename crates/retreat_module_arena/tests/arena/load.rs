@@ -64,13 +64,35 @@ fn load_builds_every_piece_as_a_fixed_box_where_the_map_says() {
 }
 
 #[test]
-fn loading_the_crawler_city_publishes_its_areas() {
+fn a_map_a_game_adds_loads_and_publishes_its_areas() {
     let mut app = module_app();
-    run(&mut app, "arena.load crawler_city").expect("valid command");
+    app.add_arena_map("two_areas", crate::areas::two_area_map);
+    run(&mut app, "arena.load two_areas").expect("valid command");
     let areas = &app.world().resource::<MapAreas>().0;
     let ids: Vec<&str> = areas.iter().map(|area| area.id.0.as_str()).collect();
-    assert_eq!(ids, ["city", "dungeon_placeholder"]);
-    assert_eq!(piece_count(&mut app), crawler_city_map().pieces.len());
+    assert_eq!(ids, ["city", "dungeon"]);
+    assert_eq!(
+        piece_count(&mut app),
+        crate::areas::two_area_map().pieces.len()
+    );
+}
+
+#[test]
+fn a_game_map_added_before_the_plugin_is_kept_beside_the_graybox() {
+    let mut app = App::new();
+    app.add_arena_map("two_areas", crate::areas::two_area_map);
+    app.add_plugins(ArenaModulePlugin);
+    assert_eq!(
+        app.world().resource::<ArenaMaps>().ids(),
+        ["graybox", "two_areas"]
+    );
+}
+
+#[test]
+#[should_panic(expected = "map id `graybox` is already taken")]
+fn a_map_id_can_be_added_only_once() {
+    let mut app = module_app();
+    app.add_arena_map("graybox", crate::areas::two_area_map);
 }
 
 #[test]
@@ -80,6 +102,7 @@ fn an_unknown_map_names_the_known_ones_and_builds_nothing() {
         .expect_err("unknown")
         .to_string();
     assert!(error.contains("known maps: graybox"), "{error}");
+    assert!(error.contains("add_arena_map"), "{error}");
     assert_eq!(piece_count(&mut app), 0);
 }
 

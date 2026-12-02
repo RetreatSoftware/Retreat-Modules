@@ -15,8 +15,10 @@ retreat_gameplay_api.workspace = true
 
 # Module manifest (schema in Retreat-Modules/CLAUDE.md).
 [package.metadata.retreat]
-manifest_version = 1
+manifest_version = 2
 id = "player_spawn"
+# `players` also spawns a `player_<id>` body on every join: a game uses one of the two.
+conflicts = ["players"]
 display_name = "Player spawning"
 summary = "Gives every joined player a character at a spawn point and removes it when they leave."
 plugin = "retreat_module_player_spawn::PlayerSpawnModulePlugin"

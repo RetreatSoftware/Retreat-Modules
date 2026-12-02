@@ -1,6 +1,6 @@
 //! `arena.load <map>`.
 
-use crate::MAPS;
+use crate::ArenaMaps;
 use crate::floor::floor_tiles;
 use crate::map::{MapPiece, PieceKind, validate_map};
 use bevy::prelude::*;
@@ -28,11 +28,14 @@ pub fn piece_entity_name(piece: &str) -> String {
 pub(crate) fn load_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(1)?;
     let id: String = args.parse(0, "map")?;
-    let Some((_, build)) = MAPS.iter().find(|(name, _)| *name == id) else {
-        let known: Vec<&str> = MAPS.iter().map(|(name, _)| *name).collect();
+    let maps = world
+        .get_resource::<ArenaMaps>()
+        .cloned()
+        .unwrap_or_default();
+    let Some(build) = maps.get(&id) else {
         return Err(args.failure(format!(
-            "unknown map `{id}`; known maps: {}",
-            known.join(", ")
+            "unknown map `{id}`; known maps: {} (a game adds its own with `add_arena_map`)",
+            maps.ids().join(", ")
         )));
     };
     if let Some(loaded) = world.get_resource::<LoadedArena>() {
