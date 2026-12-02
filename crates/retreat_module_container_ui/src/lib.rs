@@ -5,7 +5,7 @@
 //! tooltips. It decides nothing about items: a drop runs the container's own drop command
 //! (`<drop_command> <uid> <x> <y> <0|1>`), which the owning module routes to the server.
 //!
-//! **Opening.** `I` (action `container_ui_toggle`), the "Inventory" button or
+//! **Opening.** `I` (action `container_ui_toggle`; Escape, action `container_ui_close`, closes), the "Inventory" button or
 //! `container_ui.toggle|open|close` show the windows of the character's open containers (equipment
 //! left, bag, chest or loot right); opening releases the cursor. The windows open by themselves when
 //! a chest or a loot pile opens. The equipment's footer shows the level and, with progression, the
@@ -101,6 +101,12 @@ impl Plugin for ContainerUiModulePlugin {
                 id: "container_ui_toggle",
                 command_line: "container_ui.toggle",
                 default_keys: &[InputKey::I],
+            })
+            // Escape only closes (never opens), so it does nothing while the windows are shut.
+            .register_action(InputAction {
+                id: "container_ui_close",
+                command_line: "container_ui.close",
+                default_keys: &[InputKey::Escape],
             })
             .register_panel(UiPanel {
                 id: PANEL,

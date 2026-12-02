@@ -5,7 +5,8 @@
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    CommandRegistry, CursorCapture, UiGridShape, UiGrids, UiHud, UiPanels, run_command_line,
+    CommandRegistry, CursorCapture, InputActions, InputKey, UiGridShape, UiGrids, UiHud, UiPanels,
+    run_command_line,
 };
 use retreat_gameplay_api::*;
 use retreat_module_container_ui::*;
@@ -336,4 +337,20 @@ fn windows_open_on_request_show_only_this_characters_containers_and_open_for_a_c
     ));
     app.update();
     assert_eq!(shown(&app), ["bag", "chest"], "a chest opens the windows");
+}
+
+#[test]
+fn escape_closes_the_windows_and_never_opens_them() {
+    let mut app = app();
+    let actions = app.world().resource::<InputActions>();
+    assert_eq!(actions.keys("container_ui_close"), vec![InputKey::Escape]);
+    assert_eq!(
+        actions.command_line("container_ui_close"),
+        Some("container_ui.close")
+    );
+    run_command_line(app.world_mut(), "container_ui.close").unwrap();
+    assert!(!app.world().resource::<ContainerWindows>().open);
+    run_command_line(app.world_mut(), "container_ui.open").unwrap();
+    run_command_line(app.world_mut(), "container_ui.close").unwrap();
+    assert!(!app.world().resource::<ContainerWindows>().open);
 }
