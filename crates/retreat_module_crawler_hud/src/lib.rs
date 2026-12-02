@@ -12,8 +12,10 @@
 //! - The bottom lines (bars and abilities) step aside **while item windows are open** (the engine's
 //!   `UiGrids` shows any), so the windows keep the room they need in a short view.
 //! - **Middle:** "Protected N s" while the contract's `Protection` lasts ([`PROTECTION_WIDGET`]).
-//! - **Middle:** also the progress bar of a timed interaction ([`CHANNEL_WIDGET`], the contract's
-//!   `Channel`: "Extracting 62%") with, under it for [`CHANNEL_NOTICE_SECONDS`] after it ends
+//! - **Bottom center, above the health bar** (ids sort after the bars; the engine has no offset
+//!   from the view's middle, and the middle covers the crosshair and the character): the progress
+//!   bar of a timed interaction ([`CHANNEL_WIDGET`], the contract's `Channel`: "Extracting 62%")
+//!   with, above it for [`CHANNEL_NOTICE_SECONDS`] after it ends
 //!   early, why (`ChannelNotice`, [`CHANNEL_NOTICE_WIDGET`]). The channel bar does not step aside
 //!   for item windows (opening one does not cancel it).
 //! - **Top center:** the newest `Announcement` (least time gone, `Announcement::age_ticks`) this
@@ -131,7 +133,7 @@ impl Plugin for CrawlerHudModulePlugin {
         })
         .register_hud_widget(HudWidget {
             id: CHANNEL_WIDGET,
-            anchor: HudAnchor::Center,
+            anchor: HudAnchor::BottomCenter,
             kind: HudKind::Bar {
                 width: config.channel_width,
                 height: config.bar_height,
@@ -140,7 +142,7 @@ impl Plugin for CrawlerHudModulePlugin {
         })
         .register_hud_widget(HudWidget {
             id: CHANNEL_NOTICE_WIDGET,
-            anchor: HudAnchor::Center,
+            anchor: HudAnchor::BottomCenter,
             kind: HudKind::Text { font_size: 18.0 },
             visible: false,
         })
