@@ -159,7 +159,7 @@ pub(crate) fn complete(world: &mut World, body: Entity, action: ChannelAction) {
             Ok(place) => apply_leave(world, body, place),
             Err(problem) => report(world, body, problem),
         },
-        ChannelAction::Extract => {}
+        ChannelAction::Extract | ChannelAction::OpenLoot => {}
     }
 }
 

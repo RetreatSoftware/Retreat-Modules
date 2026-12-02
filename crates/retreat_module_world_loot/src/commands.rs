@@ -8,12 +8,13 @@ use retreat_engine_api::{
 use retreat_gameplay_api::{
     CharacterSize, ContainerKind, ContainerLayout, GridItem, Health, ItemContainer, ItemPlace,
     ItemTransaction, LootPile, LootPileContents, LootPileOpened, LootPileRecord, PlacedItem,
-    PlayingCharacter, SoloPlayer, actor, allocate_item_uids, apply_item_transaction, arrange_items,
-    character_record_owner, container_entity, container_id, local_player_id, loot_pile_entity_name,
-    playing_body, put_request, read_container, refused, remove_container, route_request,
-    show_item_notice, spawn_container,
+    PlayerId, PlayingCharacter, SoloPlayer, actor, allocate_item_uids, apply_item_transaction,
+    arrange_items, character_record_owner, container_entity, container_id, local_player_id,
+    loot_pile_entity_name, playing_body, put_request, read_container, refused, remove_container,
+    route_request, show_item_notice, spawn_container,
 };
 
+use crate::channel;
 use crate::sync::{OpenLootPile, close_loot};
 use crate::{LOOT_RECORD_PART, WorldLootConfig};
 
@@ -68,16 +69,46 @@ pub(crate) fn open_command(world: &mut World, args: &CommandArgs) -> CommandResu
         show_item_notice(world, body, "there is nothing to loot here");
         return Ok(CommandOutcome::Continue);
     };
+    // Pressing again while the channel runs cancels it.
+    if channel::is_channeling(world, body) {
+        channel::cancel(world, body, "Cancelled");
+        return Ok(CommandOutcome::Continue);
+    }
     let shown = world.get::<LootPile>(pile).cloned().expect("a pile");
     if shown.opened_by.is_some() {
         show_item_notice(world, body, "someone else is looting that");
         return Ok(CommandOutcome::Continue);
     }
+    let ticks = channel::channel_ticks(world, pile);
+    if ticks == 0 {
+        open_now(world, body, pile);
+    } else {
+        let feet = world.get::<Transform>(body).map_or(Vec3::MAX, |transform| {
+            world
+                .resource::<CharacterSize>()
+                .feet(transform.translation)
+        });
+        channel::begin(world, body, ticks, feet);
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// Opens `pile` for `body` now (the effect of a completed loot channel, or at the press inside a
+/// safe area); a failure is the player's item notice.
+pub(crate) fn open_now(world: &mut World, body: Entity, pile: Entity) {
+    let (Some(player), Some(playing)) = (
+        world.get::<PlayerId>(body).copied(),
+        world.get::<PlayingCharacter>(body).cloned(),
+    ) else {
+        return;
+    };
+    let Some(shown) = world.get::<LootPile>(pile).cloned() else {
+        return;
+    };
     if let Err(why) = open_pile(world, player, body, &playing, pile, &shown) {
         error!("loot: {} cannot open {}: {why}", playing.id.0, shown.title);
         show_item_notice(world, body, "that cannot be opened now");
     }
-    Ok(CommandOutcome::Continue)
 }
 
 fn open_pile(
@@ -174,7 +205,7 @@ pub(crate) fn close_command(world: &mut World, args: &CommandArgs) -> CommandRes
     Ok(CommandOutcome::Continue)
 }
 
-/// `loot.use` (key `E`): closes the open pile, or opens the one in reach.
+/// `loot.use` (key `F`): closes the open pile, or opens the one in reach.
 pub(crate) fn use_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(0)?;
     let open = own_loot(world).is_some_and(|id| container_entity(world, &id).is_some());

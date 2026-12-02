@@ -49,6 +49,24 @@ fn sword() -> GridItem {
     }
 }
 
+/// One area around everything, safe or not.
+fn areas(safe: bool) -> MapAreas {
+    MapAreas(vec![Area {
+        id: AreaId("world".to_string()),
+        name: "World".to_string(),
+        rules: AreaRules {
+            safe,
+            pvp: !safe,
+            tier: u32::from(!safe),
+            max_entry_level: None,
+        },
+        min: Vec2::splat(-1000.0),
+        max: Vec2::splat(1000.0),
+        home: safe,
+    }])
+}
+
+/// The old tests open piles in a safe area, where they open at the press.
 fn app() -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
@@ -59,6 +77,7 @@ fn app() -> App {
         .add_plugins(WorldLootModulePlugin);
     app.world_mut()
         .insert_resource(SoloPlayer(Some(PlayerId(0))));
+    app.insert_resource(areas(true));
     app
 }
 
@@ -334,6 +353,7 @@ fn app_with(config: WorldLootConfig) -> App {
         .add_plugins(WorldLootModulePlugin);
     app.world_mut()
         .insert_resource(SoloPlayer(Some(PlayerId(0))));
+    app.insert_resource(areas(true));
     app
 }
 
@@ -388,4 +408,118 @@ fn a_too_loud_take_names_its_field() {
         take_sound: Some(SoundCue::new("sounds/loot.wav", 99.0)),
         ..WorldLootConfig::default()
     });
+}
+
+/// The app with a dangerous area, so piles are channeled.
+fn dangerous_app() -> App {
+    let mut app = app();
+    app.insert_resource(areas(false));
+    app
+}
+
+/// Ticks of the 3 s chest channel at the default 64 ticks a second (1.5 s drop: 96, 4 s corpse: 256).
+const CHEST_TICKS: usize = 192;
+
+fn chest(app: &mut App) -> Entity {
+    spawn_loot_pile(
+        app.world_mut(),
+        "chest_1",
+        "Chest",
+        LootLook::Chest,
+        2.0,
+        Vec3::new(1.0, 0.0, 0.0),
+        vec![sword()],
+    )
+}
+
+fn channel_of(app: &App, body: Entity) -> Option<Channel> {
+    app.world().get::<Channel>(body).copied()
+}
+
+#[test]
+fn outside_a_safe_area_the_window_opens_only_when_the_channel_completes() {
+    let mut app = dangerous_app();
+    let ada = body(&mut app, "ada", 0, 0.0);
+    chest(&mut app);
+    run(&mut app, "loot.open").unwrap();
+    let started = channel_of(&app, ada).expect("a channel started");
+    assert_eq!(started.action, ChannelAction::OpenLoot);
+    assert_eq!(started.total_ticks, CHEST_TICKS as u32);
+    for _ in 0..CHEST_TICKS - 1 {
+        tick(&mut app);
+    }
+    run(&mut app, "assert.loot_closed").unwrap();
+    tick(&mut app);
+    assert!(channel_of(&app, ada).is_none());
+    run(&mut app, "assert.loot_open").unwrap();
+}
+
+#[test]
+fn the_seconds_depend_on_what_the_pile_is_and_zero_opens_at_the_press() {
+    let mut app = dangerous_app();
+    let ada = body(&mut app, "ada", 0, 0.0);
+    pile(&mut app, vec![sword()]);
+    run(&mut app, "loot.open").unwrap();
+    assert_eq!(channel_of(&app, ada).unwrap().total_ticks, 96, "a drop");
+    let mut instant = app_with(WorldLootConfig {
+        chest_seconds: 0.0,
+        drop_seconds: 0.0,
+        ..WorldLootConfig::default()
+    });
+    instant.insert_resource(areas(false));
+    let bob = body(&mut instant, "ada", 0, 0.0);
+    chest(&mut instant);
+    run(&mut instant, "loot.open").unwrap();
+    assert!(channel_of(&instant, bob).is_none());
+    run(&mut instant, "assert.loot_open").unwrap();
+}
+
+#[test]
+fn moving_a_hit_an_attack_pressing_again_or_the_pile_going_cancel_the_channel() {
+    type Interruption = (&'static str, fn(&mut App, Entity, Entity));
+    let cases: [Interruption; 5] = [
+        ("Cancelled: you moved", |app, ada, _| {
+            app.world_mut()
+                .entity_mut(ada)
+                .insert(Transform::from_xyz(0.5, 0.9, 0.0));
+        }),
+        ("Cancelled: you were hit", |app, ada, _| {
+            app.world_mut().write_message(HitApplied {
+                target: ada,
+                attacker: None,
+                amount: 4,
+                kind: HitKind::Melee,
+                blocked: false,
+                remaining: 6,
+            });
+        }),
+        ("Cancelled: you attacked", |app, ada, _| {
+            app.world_mut()
+                .write_message(AttackStarted { attacker: ada });
+        }),
+        ("Cancelled", |app, _, _| {
+            run(app, "loot.use").unwrap();
+        }),
+        ("Cancelled: it is gone", |app, _, pile| {
+            app.world_mut().entity_mut(pile).despawn();
+        }),
+    ];
+    for (text, interrupt) in cases {
+        let mut app = dangerous_app();
+        let ada = body(&mut app, "ada", 0, 0.0);
+        let pile = chest(&mut app);
+        run(&mut app, "loot.open").unwrap();
+        for _ in 0..40 {
+            tick(&mut app);
+        }
+        assert!(channel_of(&app, ada).is_some(), "{text}: going");
+        interrupt(&mut app, ada, pile);
+        tick(&mut app);
+        assert!(channel_of(&app, ada).is_none(), "{text}: cancelled");
+        assert_eq!(app.world().get::<ChannelNotice>(ada).unwrap().text, text);
+        for _ in 0..CHEST_TICKS {
+            tick(&mut app);
+        }
+        run(&mut app, "assert.loot_closed").unwrap();
+    }
 }
