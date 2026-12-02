@@ -322,9 +322,15 @@ fn windows_open_on_request_show_only_this_characters_containers_and_open_for_a_c
         !app.world().resource::<CursorCapture>().wanted,
         "opening frees the pointer"
     );
+    // Escape also runs `input.release_cursor` in the same tick as the close.
     run_command_line(app.world_mut(), "container_ui.close").unwrap();
+    app.world_mut().resource_mut::<CursorCapture>().wanted = false;
     app.update();
     assert!(shown(&app).is_empty());
+    assert!(
+        app.world().resource::<CursorCapture>().wanted,
+        "closing gives mouse look back when it was on before opening"
+    );
     app.world_mut().spawn((
         Name::new("container_chest_ada-1"),
         container(

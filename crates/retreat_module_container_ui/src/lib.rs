@@ -58,6 +58,8 @@ impl Default for ContainerUiConfig {
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct ContainerWindows {
     pub open: bool,
+    /// Mouse look was on when the windows opened, so closing them turns it back on.
+    pub restore_cursor: bool,
 }
 
 const NOTICE_WIDGET: &str = "item_notice";
@@ -109,7 +111,7 @@ impl Plugin for ContainerUiModulePlugin {
             })
             .add_systems(
                 Update,
-                (show_containers, show_notice)
+                (restore_cursor_after_close, show_containers, show_notice)
                     .chain()
                     .in_set(UiGridSystems::WriteViews),
             );
@@ -121,9 +123,30 @@ fn set_open(world: &mut World, open: bool) {
         return;
     }
     world.resource_mut::<ContainerWindows>().open = open;
-    if open && let Some(mut cursor) = world.get_resource_mut::<CursorCapture>() {
-        // The pointer is needed to drag items.
-        cursor.wanted = false;
+    if !open {
+        return;
+    }
+    // The pointer is needed to drag items; remember whether mouse look was on.
+    let was_captured = match world.get_resource_mut::<CursorCapture>() {
+        Some(mut cursor) => std::mem::replace(&mut cursor.wanted, false),
+        None => false,
+    };
+    world.resource_mut::<ContainerWindows>().restore_cursor = was_captured;
+}
+
+/// After the windows close, gives mouse look back if it was on when they opened. Runs in a
+/// system, not in the close command: Escape also runs `input.release_cursor` in the same tick,
+/// and the order of the two commands must not decide the result.
+fn restore_cursor_after_close(
+    mut windows: ResMut<ContainerWindows>,
+    cursor: Option<ResMut<CursorCapture>>,
+) {
+    if windows.open || !windows.restore_cursor {
+        return;
+    }
+    windows.restore_cursor = false;
+    if let Some(mut cursor) = cursor {
+        cursor.wanted = true;
     }
 }
 
