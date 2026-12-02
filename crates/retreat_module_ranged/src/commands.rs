@@ -7,9 +7,10 @@ use retreat_engine_api::{
     NetPose, NetReplaying, RetiredEntity, spawn_predicted,
 };
 use retreat_gameplay_api::{
-    AttackSlow, GridItemCatalog, HitKind, LookAngles, MILLI, Projectile, ProjectileLook,
-    ProjectileSource, StopSprint, Vitals, WeaponProfile, WeaponStyle, actor, character_of, issue,
-    refused, scaled_damage, ticks_from_seconds, view_direction, wielded_weapon,
+    AttackSlow, AttackTiming, GridItemCatalog, HitKind, LookAngles, MILLI, PendingHit, PlayerId,
+    Projectile, ProjectileLook, ProjectileSource, StopSprint, Vitals, WeaponProfile, WeaponStyle,
+    actor, as_hit_input, character_of, issue, refused, scaled_damage, ticks_from_seconds,
+    view_direction, wielded_weapon,
 };
 
 use crate::{RangedConfig, RangedState};
@@ -79,10 +80,15 @@ pub(crate) fn shoot_command(world: &mut World, args: &CommandArgs) -> CommandRes
         world.entity_mut(body).insert(next);
     }
     state.cooldown_ticks = ticks_from_seconds(profile.attack_seconds, timestep).max(1);
-    state.shots += 1;
-    if profile.style == WeaponStyle::Staff {
-        state.bolts += 1;
-    }
+    let delay = world.resource::<AttackTiming>().weapon_delay_ticks(
+        Some(profile.style),
+        profile.attack_seconds,
+        timestep,
+    );
+    state.pending = Some(PendingHit::starting_now(world, delay, yaw, pitch, 0.0));
+    state.pending_staff = profile.style == WeaponStyle::Staff;
+    state.pending_damage = profile.damage;
+    state.pending_reach = profile.reach;
     world.entity_mut(body).insert((
         state,
         AttackSlow {
@@ -96,7 +102,30 @@ pub(crate) fn shoot_command(world: &mut World, args: &CommandArgs) -> CommandRes
     });
     // Ends an arrival protection at once (entry portals, crawler phase 4).
     world.write_message(retreat_gameplay_api::AttackStarted { attacker: body });
-    let staff = profile.style == WeaponStyle::Staff;
+    // Without a release time (the default game data) the shot leaves at once, as it always did.
+    if delay == 0 {
+        release_shot(world, body);
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// The pending shot of `body` leaves now: an arrow or bolt from where the shooter stands along the
+/// aim it sent, made with `spawn_predicted` under the command's input moved on by the delay (the
+/// same name on the shooter's client and the server); the shot counts (and is heard) now.
+pub(crate) fn release_shot(world: &mut World, body: Entity) {
+    let Some(mut state) = world.get::<RangedState>(body).copied() else {
+        return;
+    };
+    let Some(hit) = state.pending.take() else {
+        return;
+    };
+    let staff = state.pending_staff;
+    state.shots += 1;
+    if staff {
+        state.bolts += 1;
+    }
+    world.entity_mut(body).insert(state);
+    let config = world.resource::<RangedConfig>().clone();
     let power = if staff {
         power_of(world, body, |stats| stats.spell_power)
     } else {
@@ -108,7 +137,11 @@ pub(crate) fn shoot_command(world: &mut World, args: &CommandArgs) -> CommandRes
     let shooter = world
         .get::<Name>(body)
         .map_or(String::new(), |name| name.to_string());
-    let direction = view_direction(LookAngles { yaw, pitch });
+    let player = world.get::<PlayerId>(body).copied();
+    let direction = view_direction(LookAngles {
+        yaw: hit.yaw,
+        pitch: hit.pitch,
+    });
     let (look, speed, radius, kind) = if staff {
         (
             ProjectileLook::Bolt,
@@ -124,26 +157,51 @@ pub(crate) fn shoot_command(world: &mut World, args: &CommandArgs) -> CommandRes
             HitKind::Ranged,
         )
     };
-    spawn_predicted(
-        world,
-        if staff { "bolt" } else { "arrow" },
-        (
-            Projectile {
-                source: ProjectileSource::Ranged,
-                look,
-                shooter,
-                player: Some(player),
-                velocity: direction * speed,
-                radius,
-                damage: scaled_damage(profile.damage, power),
-                kind,
-                range_left: profile.reach,
-                ended: 0,
-            },
-            NetPose::at(center + Vec3::Y * SHOT_HEIGHT),
-        ),
-    );
-    Ok(CommandOutcome::Continue)
+    let projectile = Projectile {
+        source: ProjectileSource::Ranged,
+        look,
+        shooter,
+        player,
+        velocity: direction * speed,
+        radius,
+        damage: scaled_damage(state.pending_damage, power),
+        kind,
+        range_left: state.pending_reach,
+        ended: 0,
+    };
+    as_hit_input(world, &hit, |world| {
+        spawn_predicted(
+            world,
+            if staff { "bolt" } else { "arrow" },
+            (projectile, NetPose::at(center + Vec3::Y * SHOT_HEIGHT)),
+        );
+    });
+}
+
+/// Each tick: pending shots count down and leave at their release time; one whose shooter died
+/// meanwhile is cancelled (nothing leaves, the cost stays spent).
+pub(crate) fn release_pending_shots(world: &mut World) {
+    let mut bodies =
+        world.query_filtered::<(Entity, &Name, &RangedState), Without<RetiredEntity>>();
+    let mut pending: Vec<(String, Entity)> = bodies
+        .iter(world)
+        .filter(|(_, _, state)| state.pending.is_some())
+        .map(|(entity, name, _)| (name.to_string(), entity))
+        .collect();
+    pending.sort();
+    for (_, body) in pending {
+        let mut state = *world.get::<RangedState>(body).expect("queried");
+        if !is_alive(world, body) {
+            state.pending = None;
+            world.entity_mut(body).insert(state);
+            continue;
+        }
+        let due = state.pending.as_mut().is_some_and(PendingHit::tick);
+        world.entity_mut(body).insert(state);
+        if due {
+            release_shot(world, body);
+        }
+    }
 }
 
 /// This machine's attack button with a bow or staff, turned into `ranged.shoot`.

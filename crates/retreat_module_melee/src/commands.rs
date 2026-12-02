@@ -4,11 +4,12 @@ use bevy::prelude::*;
 use retreat_combat_kit::{Swing, is_alive, named, power_of, swing_hits};
 use retreat_engine_api::{
     CommandArgs, CommandError, CommandOutcome, CommandResult, EffectTime, NetLocalClient,
+    RetiredEntity,
 };
 use retreat_gameplay_api::{
-    AttackSlow, AttackStarted, GridItemCatalog, Guard, HitKind, LookAngles, MILLI, StopSprint,
-    Vitals, WeaponProfile, actor, change_shown_actions, character_of, holds_shield, refused,
-    scaled_damage, ticks_from_seconds, view_direction, wielded_weapon,
+    AttackSlow, AttackStarted, AttackTiming, GridItemCatalog, Guard, HitKind, LookAngles, MILLI,
+    PendingHit, StopSprint, Vitals, WeaponProfile, actor, change_shown_actions, character_of,
+    holds_shield, refused, scaled_damage, ticks_from_seconds, view_direction, wielded_weapon,
 };
 
 use crate::MeleeConfig;
@@ -87,17 +88,20 @@ pub(crate) fn swing_command(world: &mut World, args: &CommandArgs) -> CommandRes
         }
         world.entity_mut(body).insert(next);
     }
-    let center = world
-        .get::<Transform>(body)
-        .map_or(Vec3::ZERO, |transform| transform.translation);
-    let direction = view_direction(LookAngles { yaw, pitch });
-    let arc = config.arc_of(weapon.profile.style);
+    let delay = world.resource::<AttackTiming>().weapon_delay_ticks(
+        shown_style,
+        weapon.profile.attack_seconds,
+        timestep,
+    );
     state.cooldown_ticks = ticks_from_seconds(weapon.profile.attack_seconds, timestep).max(1);
     state.swings += 1;
-    state.last_origin = center;
-    state.last_direction = direction;
-    state.last_arc_degrees = arc;
+    state.last_direction = view_direction(LookAngles { yaw, pitch });
+    state.last_arc_degrees = config.arc_of(weapon.profile.style);
     state.last_reach = weapon.profile.reach;
+    state.pending = Some(PendingHit::starting_now(
+        world, delay, yaw, pitch, view_tick,
+    ));
+    state.pending_damage = weapon.profile.damage;
     world.entity_mut(body).insert((
         state,
         AttackSlow {
@@ -111,6 +115,30 @@ pub(crate) fn swing_command(world: &mut World, args: &CommandArgs) -> CommandRes
     });
     // Ends an arrival protection at once (entry portals, crawler phase 4).
     world.write_message(AttackStarted { attacker: body });
+    // Without a hit time (the default game data) the swing lands at once, as it always did.
+    if delay == 0 {
+        land_swing(world, body);
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// The pending swing of `body` lands now: the arc of light from where it stands, along the aim
+/// sent with the command; where the game is decided, the hits (lag-compensated from the
+/// attacker's view moved on by the delay).
+pub(crate) fn land_swing(world: &mut World, body: Entity) {
+    let Some(mut state) = world.get::<MeleeState>(body).copied() else {
+        return;
+    };
+    let Some(hit) = state.pending.take() else {
+        return;
+    };
+    let config = world.resource::<MeleeConfig>().clone();
+    let center = world
+        .get::<Transform>(body)
+        .map_or(Vec3::ZERO, |transform| transform.translation);
+    state.last_origin = center;
+    state.landed += 1;
+    world.entity_mut(body).insert(state);
     let name = world
         .get::<Name>(body)
         .map_or(String::new(), |name| name.to_string());
@@ -121,15 +149,56 @@ pub(crate) fn swing_command(world: &mut World, args: &CommandArgs) -> CommandRes
         let swing = Swing {
             attacker: body,
             origin: center,
-            forward: direction,
-            arc_degrees: arc,
-            reach: weapon.profile.reach,
+            forward: state.last_direction,
+            arc_degrees: state.last_arc_degrees,
+            reach: state.last_reach,
             radius: config.swing_radius,
-            rays: (arc / 12.0).ceil() as u32 + 1,
-            damage: scaled_damage(weapon.profile.damage, power),
+            rays: (state.last_arc_degrees / 12.0).ceil() as u32 + 1,
+            damage: scaled_damage(state.pending_damage, power),
             kind: HitKind::Melee,
         };
-        swing_hits(world, &swing, view_tick);
+        swing_hits(world, &swing, hit.hit_view_tick());
+    }
+}
+
+/// Each tick: pending swings count down and land at their hit time; one whose swinger died or
+/// raised the guard meanwhile is cancelled (no hit, the stamina stays spent).
+pub(crate) fn land_pending_swings(world: &mut World) {
+    let mut bodies = world.query_filtered::<(Entity, &Name, &MeleeState), Without<RetiredEntity>>();
+    let mut pending: Vec<(String, Entity)> = bodies
+        .iter(world)
+        .filter(|(_, _, state)| state.pending.is_some())
+        .map(|(entity, name, _)| (name.to_string(), entity))
+        .collect();
+    pending.sort();
+    for (_, body) in pending {
+        let guarded = world.get::<Guard>(body).is_some_and(|guard| guard.raised);
+        let mut state = *world.get::<MeleeState>(body).expect("queried");
+        if !is_alive(world, body) || guarded {
+            state.pending = None;
+            world.entity_mut(body).insert(state);
+            continue;
+        }
+        let due = state.pending.as_mut().is_some_and(PendingHit::tick);
+        world.entity_mut(body).insert(state);
+        if due {
+            land_swing(world, body);
+        }
+    }
+}
+
+/// `assert.melee_landed <entity> <count>`: swings whose hit time came.
+pub(crate) fn assert_landed_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: u32 = args.parse(1, "count")?;
+    let body = entity(world, args)?;
+    let landed = world
+        .get::<MeleeState>(body)
+        .map_or(0, |state| state.landed);
+    if landed != expected {
+        return Err(args.failure(format!(
+            "{landed} of its swings landed, expected {expected}"
+        )));
     }
     Ok(CommandOutcome::Continue)
 }
@@ -161,6 +230,11 @@ pub(crate) fn guard_command(world: &mut World, args: &CommandArgs) -> CommandRes
         {
             return refused(world, args, "not enough stamina to block");
         }
+    }
+    if raised && let Some(mut state) = world.get::<MeleeState>(body).copied() {
+        // Raising the guard cancels a swing still waiting for its hit time.
+        state.pending = None;
+        world.entity_mut(body).insert(state);
     }
     world.entity_mut(body).insert(Guard {
         raised,

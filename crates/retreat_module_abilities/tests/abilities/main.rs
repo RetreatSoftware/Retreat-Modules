@@ -190,3 +190,48 @@ fn a_dash_pushes_the_caster_forward() {
     assert_eq!(push.ticks_left, 16);
     assert!(push.velocity.z < -14.9, "{push:?}");
 }
+
+#[test]
+fn an_ability_takes_effect_at_its_cast_time_and_not_before() {
+    let (mut app, ada, rat) = app();
+    // A cast's effect 0.35 s after it starts: 23 ticks.
+    app.world_mut().insert_resource(AttackTiming {
+        cast_seconds: 0.35,
+        ..default()
+    });
+    cast(&mut app, "nova").unwrap();
+    assert_eq!(
+        app.world().get::<Vitals>(ada).unwrap().mana(),
+        10,
+        "paid at the start"
+    );
+    assert_eq!(app.world().get::<ShownActions>(ada).unwrap().abilities, 1);
+    // `cast` ran one tick after the command.
+    for _ in 1..23 {
+        assert!(
+            app.world().resource::<Hits>().0.is_empty(),
+            "not before its time"
+        );
+        tick(&mut app);
+    }
+    assert!(app.world().resource::<Hits>().0.is_empty());
+    tick(&mut app);
+    assert_eq!(app.world().resource::<Hits>().0, [(rat, 10)]);
+}
+
+#[test]
+fn a_caster_that_dies_before_the_effect_time_casts_nothing() {
+    let (mut app, ada, _) = app();
+    app.world_mut().insert_resource(AttackTiming {
+        cast_seconds: 0.35,
+        ..default()
+    });
+    cast(&mut app, "nova").unwrap();
+    let mut health = *app.world().get::<Health>(ada).unwrap();
+    health.apply_damage(1000);
+    app.world_mut().entity_mut(ada).insert(health);
+    for _ in 0..64 {
+        tick(&mut app);
+    }
+    assert!(app.world().resource::<Hits>().0.is_empty());
+}

@@ -21,7 +21,8 @@ const SWING_COLOR: Color = Color::srgb(1.0, 0.95, 0.8);
 /// Points of light along a swing's arc.
 const SWING_POINTS: u32 = 5;
 
-/// Shows swing `state.swings` of entity `name` once per machine (ids repeat in replays).
+/// Shows the swing that landed as `state.landed` of entity `name` once per machine (ids repeat in
+/// replays).
 pub(crate) fn play_swing(world: &mut World, name: &str, state: &MeleeState, time: EffectTime) {
     let directions = arc_directions(
         state.last_direction,
@@ -32,7 +33,7 @@ pub(crate) fn play_swing(world: &mut World, name: &str, state: &MeleeState, time
     let mut effects = world.resource_mut::<VisualEffects>();
     for (index, direction) in directions.into_iter().enumerate() {
         effects.play(VisualEffect {
-            id: format!("swing/{name}/{}/{index}", state.swings),
+            id: format!("swing/{name}/{}/{index}", state.landed),
             position: state.last_origin + direction * state.last_reach * 0.8,
             radius: 0.12,
             color: SWING_COLOR,
@@ -43,7 +44,8 @@ pub(crate) fn play_swing(world: &mut World, name: &str, state: &MeleeState, time
     }
 }
 
-/// Other characters' swings, when their count rises (the first sight is silent: it may be old).
+/// Other characters' swings, when their landed count rises (the first sight is silent: it may be
+/// old).
 pub(crate) fn show_other_swings(world: &mut World, mut seen: Local<BTreeMap<String, u32>>) {
     if world.resource::<NetReplaying>().0 {
         return;
@@ -56,8 +58,8 @@ pub(crate) fn show_other_swings(world: &mut World, mut seen: Local<BTreeMap<Stri
         .map(|(_, name, state)| (name.to_string(), *state))
         .collect();
     for (name, state) in others {
-        let before = seen.insert(name.clone(), state.swings);
-        if before.is_some_and(|before| state.swings > before) {
+        let before = seen.insert(name.clone(), state.landed);
+        if before.is_some_and(|before| state.landed > before) {
             play_swing(world, &name, &state, EffectTime::RemoteView);
         }
     }

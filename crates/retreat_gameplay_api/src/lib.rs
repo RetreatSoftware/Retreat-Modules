@@ -65,6 +65,7 @@
 mod account;
 mod acting;
 mod area;
+mod attack_timing;
 mod combat;
 mod container;
 mod damage;
@@ -106,6 +107,7 @@ pub use account::{
 };
 pub use acting::{Route, actor, character_of, issue, refused, route, route_request};
 pub use area::{Area, AreaId, AreaRules, InArea, MapAreas};
+pub use attack_timing::{AttackTiming, PendingHit, as_hit_input};
 pub use combat::{
     AttackSlow, CombatFaction, CombatantDied, ForcedMotion, Guard, HitApplied, HitKind,
     HitRequested, MILLI, Sprinting, StopSprint, Vitals, can_harm, guard_blocks,
@@ -197,6 +199,11 @@ pub fn add_gameplay_contract(app: &mut App) {
     {
         panic!("invalid PlayerRoster: {problem}");
     }
+    if let Some(timing) = app.world().get_resource::<AttackTiming>()
+        && let Err(problem) = timing.validate()
+    {
+        panic!("invalid AttackTiming: {problem}");
+    }
     if let Some(catalog) = app.world().get_resource::<ItemCatalog>()
         && let Err(problem) = catalog.validate()
     {
@@ -275,6 +282,7 @@ pub fn add_gameplay_contract(app: &mut App) {
         .add_message::<AttackStarted>()
         .add_message::<ReviveRequested>()
         .init_resource::<GameWorld>()
+        .init_resource::<AttackTiming>()
         .init_resource::<ReadoutsCovered>()
         .init_resource::<EntryPortalSpots>()
         .init_resource::<DungeonEntrances>()

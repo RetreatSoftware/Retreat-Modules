@@ -28,10 +28,11 @@ over `crossfade_seconds`. The dead play the death clip instead of being hidden. 
 the model's own colors. Clip times are the module's own clock (the engine's `ClipPlayback::time`), the
 frame time of the virtual clock, so a script's pictures are the same every run.
 
-**Hits stay at the command (decided 2026-12-01):** a swing's hit and an arrow or bolt leave when the
-command runs, not at the clip's hit time (0.2 s into the sword slash at its rate, 0.45 s into the
-greatsword's). Delaying them is a change to melee and ranged timing over the network (lag compensation
-judges the present of the command); not cheap, so the offset is accepted.
+**Hits land at the clip's hit time (the user's rule, 2026-12-01, replacing "hits at the
+command"):** `melee`, `ranged` and `abilities` keep each attack pending until the hit time the game
+gives in the contract's `AttackTiming` (the clip's hit time scaled by its playback rate), so the
+damage, the arrow or bolt and the ability's effect happen in the frame the animation shows them.
+Rules: `retreat_gameplay_api/src/attack_timing.rs`.
 
 Not built: turning smoothly (the body turns with the look at once), aiming the upper body up and down
 with the look's pitch, a block impact (no shared count of blocked hits reaches other machines), equipment

@@ -7,8 +7,12 @@
 //!    a staff in the main hand, the weapon ready and the stamina (bow) or mana (staff) there, it
 //!    aims at what the center of the screen shows and issues `ranged.shoot <yaw> <pitch>`.
 //! 2. The command checks again, spends the weapon's cost (`WeaponProfile::cost`), starts the
-//!    cooldown and makes a contract `Projectile` (source `Ranged`) with the engine's
-//!    `spawn_predicted`, so the shooter sees it at once: an arrow ([`RangedConfig::arrow_speed`]) or
+//!    cooldown, counts the attack in the contract's `ShownActions` (the draw animation starts) and
+//!    keeps the shot pending until its **release time** (the contract's `AttackTiming` share of the
+//!    attack time; the default 0 releases at once; a shooter that dies first loses the shot).
+//!    Then, from where the shooter stands along the aim it sent, it makes a contract `Projectile`
+//!    (source `Ranged`) with the engine's `spawn_predicted` (under the command's input tick plus
+//!    the delay), so the shooter sees it at that moment: an arrow ([`RangedConfig::arrow_speed`]) or
 //!    a bolt ([`RangedConfig::bolt_speed`]), flying the weapon's reach, damage scaled by the body's
 //!    ranged power (bow, agility) or spell power (staff, intelligence).
 //! 3. Every machine flies it (the combat kit's `fly_projectiles`): it stops at the first body it
@@ -104,20 +108,27 @@ impl RangedConfig {
     }
 }
 
-/// On every playing character (shared): the shot cooldown and the shots so far.
-#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// On every playing character (shared): the shot cooldown, the shots so far (counted when they
+/// leave, at the release time) and the shot waiting for its release.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct RangedState {
     pub cooldown_ticks: u32,
     pub shots: u32,
     /// The shots that were staff bolts (the rest were arrows), so every machine knows which sound
     /// a shot makes.
     pub bolts: u32,
+    /// The shot waiting for its release time (contract `PendingHit`) and what it will be.
+    pub pending: Option<retreat_gameplay_api::PendingHit>,
+    pub pending_staff: bool,
+    pub pending_damage: u32,
+    pub pending_reach: f32,
 }
 
 impl NetState for RangedState {
     const ID: &'static str = "ranged.state";
-    /// 2: `bolts` (crawler phase 6).
-    const VERSION: u8 = 2;
+    /// 2: `bolts` (crawler phase 6). 3: the pending shot (release at the animation's time,
+    /// 2026-12-01).
+    const VERSION: u8 = 3;
 }
 
 /// Adds ranged weapons. Insert a [`RangedConfig`] first to change the numbers.
@@ -171,7 +182,12 @@ impl Plugin for RangedModulePlugin {
                     commands::send_input
                         .after(InputActionSystems)
                         .before(GameplaySystems::Act),
-                    (attach_state, advance_timers, fly)
+                    (
+                        attach_state,
+                        advance_timers,
+                        commands::release_pending_shots,
+                        fly,
+                    )
                         .chain()
                         .in_set(GameplaySystems::Act),
                     sounds::play_shot_sounds.after(GameplaySystems::Respawned),

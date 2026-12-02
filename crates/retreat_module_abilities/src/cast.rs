@@ -17,7 +17,10 @@ use retreat_gameplay_api::{
 };
 
 use crate::AbilitiesConfig;
+use retreat_engine_api::NetState;
 use retreat_gameplay_api::AbilityCooldowns;
+use retreat_gameplay_api::{AttackTiming, PendingHit, as_hit_input};
+use serde::{Deserialize, Serialize};
 
 /// How far above the body's middle a bolt leaves.
 const CAST_HEIGHT: f32 = 0.3;
@@ -97,10 +100,71 @@ pub(crate) fn cast_command(world: &mut World, args: &CommandArgs) -> CommandResu
     });
     // Ends an arrival protection at once (entry portals, crawler phase 4).
     world.write_message(retreat_gameplay_api::AttackStarted { attacker: body });
-    let aim = LookAngles { yaw, pitch };
+    let delay = world
+        .resource::<AttackTiming>()
+        .ability_delay_ticks(look, timestep);
+    let hit = PendingHit::starting_now(world, delay, yaw, pitch, view_tick);
+    world.entity_mut(body).insert(PendingCast {
+        pending: Some(CastWaiting {
+            hit,
+            ability: id,
+            casts: state.casts,
+        }),
+    });
+    // Without a hit time (the default game data) the effect happens at once, as it always did.
+    if delay == 0 {
+        cast_effect(world, body);
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// An ability waiting for its effect's time (shared, on every caster; rolled back and replicated).
+#[derive(Component, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PendingCast {
+    pub pending: Option<CastWaiting>,
+}
+
+/// What [`PendingCast`] waits for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CastWaiting {
+    pub hit: PendingHit,
+    pub ability: String,
+    /// The caster's cast count when it started (effect ids).
+    pub casts: u32,
+}
+
+impl NetState for PendingCast {
+    const ID: &'static str = "abilities.pending_cast";
+}
+
+/// The pending ability of `body` takes effect now, from where the caster stands along the aim it
+/// sent (lag compensation from its view moved on by the delay; a bolt under the command's input
+/// plus the delay, so client and server name it alike).
+pub(crate) fn cast_effect(world: &mut World, body: Entity) {
+    let Some(waiting) = world
+        .get_mut::<PendingCast>(body)
+        .and_then(|mut cast| cast.pending.take())
+    else {
+        return;
+    };
+    let Some(ability) = world
+        .resource::<AbilityCatalog>()
+        .ability(&waiting.ability)
+        .cloned()
+    else {
+        return;
+    };
+    let config = world.resource::<AbilitiesConfig>().clone();
+    let hit = waiting.hit;
+    let aim = LookAngles {
+        yaw: hit.yaw,
+        pitch: hit.pitch,
+    };
     let effect = Effect {
         body,
-        player: player.0,
+        player: world
+            .get::<retreat_gameplay_api::PlayerId>(body)
+            .map_or(0, |player| player.0),
         name: world
             .get::<Name>(body)
             .map_or(String::new(), |name| name.to_string()),
@@ -108,12 +172,39 @@ pub(crate) fn cast_command(world: &mut World, args: &CommandArgs) -> CommandResu
             .get::<Transform>(body)
             .map_or(Vec3::ZERO, |transform| transform.translation),
         direction: view_direction(aim),
-        yaw,
-        casts: state.casts,
-        view_tick,
+        yaw: hit.yaw,
+        casts: waiting.casts,
+        view_tick: hit.hit_view_tick(),
     };
-    effect.apply(world, &ability, &config);
-    Ok(CommandOutcome::Continue)
+    as_hit_input(world, &hit, |world| effect.apply(world, &ability, &config));
+}
+
+/// Each tick: pending abilities count down and take effect at their time; one whose caster died
+/// meanwhile is cancelled (no effect, the cost and cooldown stay spent).
+pub(crate) fn cast_pending_effects(world: &mut World) {
+    let mut bodies =
+        world.query_filtered::<(Entity, &Name, &PendingCast), Without<RetiredEntity>>();
+    let mut pending: Vec<(String, Entity)> = bodies
+        .iter(world)
+        .filter(|(_, _, cast)| cast.pending.is_some())
+        .map(|(entity, name, _)| (name.to_string(), entity))
+        .collect();
+    pending.sort();
+    for (_, body) in pending {
+        if !is_alive(world, body) {
+            world.entity_mut(body).insert(PendingCast::default());
+            continue;
+        }
+        let mut cast = world.get::<PendingCast>(body).cloned().expect("queried");
+        let due = cast
+            .pending
+            .as_mut()
+            .is_some_and(|waiting| waiting.hit.tick());
+        world.entity_mut(body).insert(cast);
+        if due {
+            cast_effect(world, body);
+        }
+    }
 }
 
 /// How an ability's effect looks on its caster: done to oneself (a heal, a buff) or at others.

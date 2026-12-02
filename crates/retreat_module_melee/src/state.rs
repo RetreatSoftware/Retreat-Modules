@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use retreat_engine_api::{NetState, RemovePhysicsBody, RetiredEntity};
 use retreat_gameplay_api::{
-    Guard, Health, MILLI, PlayerId, PlayingCharacter, Vitals, ticks_from_seconds,
+    Guard, Health, MILLI, PendingHit, PlayerId, PlayingCharacter, Vitals, ticks_from_seconds,
 };
 use serde::{Deserialize, Serialize};
 
@@ -21,10 +21,18 @@ pub struct MeleeState {
     pub last_direction: Vec3,
     pub last_arc_degrees: f32,
     pub last_reach: f32,
+    /// Swings whose hit time came (the arc of light shows then): equal to `swings` unless one is
+    /// pending or was cancelled.
+    pub landed: u32,
+    /// The swing waiting for its hit time (contract `PendingHit`), with its weapon's damage.
+    pub pending: Option<PendingHit>,
+    pub pending_damage: u32,
 }
 
 impl NetState for MeleeState {
     const ID: &'static str = "melee.state";
+    /// 2: `landed`, `pending`, `pending_damage` (hits at the animation's hit time, 2026-12-01).
+    const VERSION: u8 = 2;
 }
 
 type NewBodies = (

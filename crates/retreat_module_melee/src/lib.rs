@@ -9,9 +9,13 @@
 //!    and issues `melee.swing <yaw> <pitch> <view_tick>` (sent to the server and predicted). A bow
 //!    or staff in the main hand is the `ranged` module's.
 //! 2. The command checks again (alive, weapon, ready, guard down), spends the weapon's stamina
-//!    (`WeaponProfile::cost`, when the body has `Vitals`), starts the cooldown and counts the swing
-//!    in [`MeleeState`], which every machine shows as a short arc of light.
-//! 3. Where the game is decided it casts the arc against everything **as the attacker saw it**
+//!    (`WeaponProfile::cost`, when the body has `Vitals`), starts the cooldown, counts the swing in
+//!    [`MeleeState`] and the contract's `ShownActions` (the animation starts) and keeps it pending
+//!    until its **hit time** (the contract's `AttackTiming` share of the weapon's attack time; the
+//!    default 0 lands at once). A swinger that dies or raises the guard first loses the swing.
+//! 3. At the hit time every machine shows a short arc of light from where the swinger stands
+//!    along the aim it sent; where the game is decided it casts the arc against everything **as
+//!    the attacker saw it** (its view tick moved on by the delay)
 //!    (the engine's `cast_arc_at` through the combat kit's `swing_hits`): one-handed
 //!    [`MeleeConfig::one_handed_arc_degrees`], two-handed [`MeleeConfig::two_handed_arc_degrees`],
 //!    the weapon's reach, damage scaled by the body's melee power (`CharacterStats`). Health judges
@@ -31,7 +35,7 @@
 //! from the swinger on every machine when its synced swing count rises (`sounds.rs`).
 //!
 //! Commands: `melee.swing`, `melee.guard <0|1>` (both from clients), `assert.melee_swings <entity>
-//! <count>`, `assert.guard <entity> <up|down>`. Readout `hud_6_combat` (the weapon, "Shield up")
+//! <count>` (started), `assert.melee_landed <entity> <count>` (reached their hit time), `assert.guard <entity> <up|down>`. Readout `hud_6_combat` (the weapon, "Shield up")
 //! and a crosshair while a melee weapon (or nothing) is held.
 
 mod commands;
@@ -157,6 +161,11 @@ impl Plugin for MeleeModulePlugin {
                 commands::assert_swings_command,
             )
             .register_command(
+                "assert.melee_landed",
+                "assert.melee_landed <entity> <count>",
+                commands::assert_landed_command,
+            )
+            .register_command(
                 "assert.guard",
                 "assert.guard <entity> <up|down>",
                 commands::assert_guard_command,
@@ -185,6 +194,7 @@ impl Plugin for MeleeModulePlugin {
                         state::attach_state,
                         state::advance_timers,
                         state::drain_guards,
+                        commands::land_pending_swings,
                     )
                         .chain()
                         .in_set(GameplaySystems::Act),

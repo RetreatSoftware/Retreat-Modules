@@ -7,7 +7,11 @@
 //! pick the n-th known ability of this machine's character, aim where the screen's center shows and
 //! issue `abilities.cast <ability> <yaw> <pitch> <view_tick>` (sent and predicted). The command
 //! checks the caster is alive, knows the ability, its cooldown is over and it can pay the ability's
-//! mana and stamina; then it pays, starts the cooldown (in the contract's `AbilityCooldowns`, so a HUD can show them) and does the effect:
+//! mana and stamina; then it pays, starts the cooldown (in the contract's `AbilityCooldowns`, so a
+//! HUD can show them), counts it in the contract's `ShownActions` (the cast or buff animation
+//! starts) and keeps it in `PendingCast` until its **effect time** (the contract's
+//! `AttackTiming::cast_seconds` or `buff_seconds`; default 0: at once; a caster that dies first
+//! loses it). Then, from where the caster stands along the aim it sent, it does the effect:
 //! - `Strike`: a swing in front (the combat kit's lag-compensated arc), damage by melee power;
 //! - `Burst`: everything the caster may hurt within the radius, damage by spell power;
 //! - `Bolt`: a flying contract `Projectile` (source `Ability`), damage by spell power;
@@ -28,8 +32,8 @@ mod looks;
 use bevy::prelude::*;
 use retreat_combat_kit::fly_projectiles;
 use retreat_engine_api::{
-    AppCommandExt, AppHudExt, AppInputExt, AppNetExt, HudAnchor, HudKind, HudWidget, InputAction,
-    InputKey, RemovePhysicsBody, RetiredEntity, VisualEffects,
+    AppCommandExt, AppHudExt, AppInputExt, AppNetExt, AppNetStateExt, HudAnchor, HudKind,
+    HudWidget, InputAction, InputKey, RemovePhysicsBody, RetiredEntity, VisualEffects,
 };
 use retreat_gameplay_api::{
     AbilityCooldowns, ActiveBuffs, GameplaySystems, PlayerId, PlayingCharacter, ProjectileSource,
@@ -67,6 +71,7 @@ impl Plugin for AbilitiesModulePlugin {
         add_gameplay_contract(app);
         app.init_resource::<AbilitiesConfig>()
             .init_resource::<VisualEffects>()
+            .register_net_state::<cast::PendingCast>()
             .register_command(
                 "abilities.cast",
                 "abilities.cast <ability> <yaw> <pitch> [view_tick]",
@@ -92,7 +97,12 @@ impl Plugin for AbilitiesModulePlugin {
             })
             .add_systems(
                 FixedUpdate,
-                (attach_state, advance_timers, fly)
+                (
+                    attach_state,
+                    advance_timers,
+                    cast::cast_pending_effects,
+                    fly,
+                )
                     .chain()
                     .in_set(GameplaySystems::Act),
             )
@@ -130,7 +140,9 @@ type NewBodies = (
 
 fn attach_state(bodies: Query<Entity, NewBodies>, mut commands: Commands) {
     for body in &bodies {
-        commands.entity(body).insert(AbilityCooldowns::default());
+        commands
+            .entity(body)
+            .insert((AbilityCooldowns::default(), cast::PendingCast::default()));
     }
 }
 

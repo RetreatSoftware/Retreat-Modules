@@ -296,3 +296,46 @@ fn a_too_loud_bolt_names_its_field() {
         },
     );
 }
+
+#[test]
+fn a_shot_leaves_at_its_release_time_and_not_before() {
+    let (mut app, ada) = app("bow");
+    // Released at 0.6 of the bow's attack time: the test bow takes 0.5 s, so 0.3 s = 20 ticks.
+    app.world_mut().insert_resource(AttackTiming {
+        bow: 0.6,
+        ..default()
+    });
+    let attack_seconds = 0.5;
+    let delay = (0.6_f32 * attack_seconds * 64.0).ceil() as usize;
+    send(&mut app, "ranged.shoot 0 0").unwrap();
+    // Paid and drawing (the animation's count rose); nothing flies, nothing counted as shot.
+    assert_eq!(app.world().get::<Vitals>(ada).unwrap().stamina(), 12);
+    assert_eq!(app.world().get::<ShownActions>(ada).unwrap().attacks, 1);
+    for _ in 0..delay {
+        tick(&mut app);
+        ok(&mut app, "assert.projectiles 0");
+        ok(&mut app, "assert.ranged_shots ada 0");
+    }
+    tick(&mut app);
+    ok(&mut app, "assert.projectiles 1");
+    ok(&mut app, "assert.ranged_shots ada 1");
+}
+
+#[test]
+fn a_shooter_that_dies_before_the_release_shoots_nothing() {
+    let (mut app, ada) = app("bow");
+    app.world_mut().insert_resource(AttackTiming {
+        bow: 0.6,
+        ..default()
+    });
+    send(&mut app, "ranged.shoot 0 0").unwrap();
+    tick(&mut app);
+    let mut health = *app.world().get::<Health>(ada).unwrap();
+    health.apply_damage(1000);
+    app.world_mut().entity_mut(ada).insert(health);
+    for _ in 0..64 {
+        tick(&mut app);
+    }
+    ok(&mut app, "assert.projectiles 0");
+    ok(&mut app, "assert.ranged_shots ada 0");
+}

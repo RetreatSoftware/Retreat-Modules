@@ -14,6 +14,7 @@ bevy.workspace = true
 retreat_engine_api.workspace = true
 retreat_gameplay_api.workspace = true
 retreat_combat_kit.workspace = true
+serde.workspace = true
 
 # Module manifest (schema in Retreat-Modules/CLAUDE.md).
 [package.metadata.retreat]

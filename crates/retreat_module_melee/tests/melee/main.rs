@@ -340,3 +340,73 @@ fn a_too_loud_swing_names_its_field() {
         ..MeleeConfig::default()
     });
 }
+
+/// Bare hands' hit at a third of their 0.6 s: 0.2 s, 13 ticks after the swing starts.
+fn with_hit_time(app: &mut App) {
+    app.world_mut().insert_resource(AttackTiming {
+        bare_hands: 1.0 / 3.0,
+        ..default()
+    });
+}
+
+#[test]
+fn a_swing_lands_at_its_hit_time_and_not_before() {
+    let (mut app, ada) = app();
+    with_hit_time(&mut app);
+    send(&mut app, AT_RAT).unwrap();
+    // Started: counted, paid, the animation's count risen; nothing hit yet.
+    ok(&mut app, "assert.melee_swings ada 1");
+    ok(&mut app, "assert.melee_landed ada 0");
+    assert_eq!(app.world().get::<Vitals>(ada).unwrap().stamina(), 25);
+    assert_eq!(app.world().get::<ShownActions>(ada).unwrap().attacks, 1);
+    for _ in 0..12 {
+        tick(&mut app);
+        assert!(hits(&app).is_empty(), "no hit before the hit time");
+    }
+    tick(&mut app);
+    let rat = rat(app.world_mut()).unwrap().0;
+    assert_eq!(hits(&app), [(rat, 4)], "the hit, 13 ticks after the start");
+    ok(&mut app, "assert.melee_landed ada 1");
+}
+
+#[test]
+fn a_swing_whose_swinger_dies_before_the_hit_time_never_lands() {
+    let (mut app, ada) = app();
+    with_hit_time(&mut app);
+    send(&mut app, AT_RAT).unwrap();
+    for _ in 0..5 {
+        tick(&mut app);
+    }
+    let mut health = *app.world().get::<Health>(ada).unwrap();
+    health.apply_damage(100);
+    app.world_mut().entity_mut(ada).insert(health);
+    for _ in 0..30 {
+        tick(&mut app);
+    }
+    assert!(hits(&app).is_empty(), "the dead do not land a swing");
+    ok(&mut app, "assert.melee_landed ada 0");
+    assert_eq!(
+        app.world().get::<Vitals>(ada).unwrap().stamina(),
+        25,
+        "the stamina stays spent"
+    );
+}
+
+#[test]
+fn a_swing_lands_from_where_the_swinger_stands_at_the_hit_time() {
+    let (mut app, ada) = app();
+    with_hit_time(&mut app);
+    // The rat is 1.5 m ahead: in reach at the start, out of reach once Ada stepped back 3 m.
+    send(&mut app, AT_RAT).unwrap();
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_xyz(0.0, 1.0, 3.0));
+    for _ in 0..20 {
+        tick(&mut app);
+    }
+    assert!(
+        hits(&app).is_empty(),
+        "judged where the swinger is at the hit"
+    );
+    ok(&mut app, "assert.melee_landed ada 1");
+}
