@@ -76,6 +76,15 @@ Sibling repositories (cloned next to this one under `Retreat/`): `Retreat-CoreSD
     both copies keep needing the same fixes, the shared part moves to a contract or library crate (as with
     `retreat_weapon_kit`).
 - **Stable modules:** none yet (all modules are in development).
+- **Module granularity: one module per mechanic a game could want without the others** (decided with the user
+  2026-12-02). Two features are separate modules when a plausible game would select one and not the other, or swap
+  one for a different version (examples: `entry_portals` / `extraction_portals`, `grid_inventory` / `equipment`,
+  `crawler_health` / `vitals`). They are one module when no game could use one without the other (one is useless
+  alone, or they share state that only makes sense together). Size is not a reason either way: a 50-line mechanic
+  (`death_return`) is a module, a large cohesive one (`account`) stays whole. Code that two modules both need goes to
+  a contract or library crate as pure rules (e.g. the channel rules in `retreat_gameplay_api/src/interaction.rs`),
+  never into a dependency between modules. Two modules that cannot run in one game declare `conflicts`.
+  Audit 2026-12-02 (all modules): no pair fails this rule, so nothing was merged.
 
 ## Working rules
 
