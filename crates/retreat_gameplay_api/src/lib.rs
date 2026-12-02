@@ -137,7 +137,7 @@ pub use expedition::{
     EntryPortalSpots, ExtractionSpot, ExtractionSpots, GameWorld, Lingering, MapMarker, MarkerKind,
     Protection, ReviveRequested, city_arrival, send_character_to,
 };
-pub use gate::{BossDefeated, DungeonReset, EntryGate, GateRank};
+pub use gate::{BossDefeated, ClosedDungeons, DungeonReset, EntryGate, GateRank};
 pub use grid_item::{
     CharacterLevel, EquipSlot, GridItem, GridItemCatalog, ItemAffix, ItemBase, ItemRarity, ItemUid,
     RolledAffix, WeaponProfile, WeaponStyle, item_entity_name,
@@ -295,6 +295,7 @@ pub fn add_gameplay_contract(app: &mut App) {
         .add_message::<ReviveRequested>()
         .add_message::<BossDefeated>()
         .add_message::<DungeonReset>()
+        .init_resource::<ClosedDungeons>()
         .init_resource::<GameWorld>()
         .init_resource::<AttackTiming>()
         .init_resource::<ReadoutsCovered>()

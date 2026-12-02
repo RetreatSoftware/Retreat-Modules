@@ -9,10 +9,10 @@ use retreat_engine_api::{
     RetiredEntity, SimulationRng,
 };
 use retreat_gameplay_api::{
-    BossDefeated, CharacterSize, CombatFaction, CombatantDied, DungeonReset, GridItemCatalog,
-    Health, HitApplied, LookAngles, LootLook, LootPile, LootTables, MapAreas, MonsterSpot,
-    MonsterSpots, PlayerId, SimulationDice, XpAwarded, XpSource, is_authority, roll_loot,
-    spawn_loot_pile, ticks_from_seconds,
+    BossDefeated, CharacterSize, ClosedDungeons, CombatFaction, CombatantDied, DungeonReset,
+    GridItemCatalog, Health, HitApplied, LookAngles, LootLook, LootPile, LootTables, MapAreas,
+    MonsterSpot, MonsterSpots, PlayerId, SimulationDice, XpAwarded, XpSource, is_authority,
+    roll_loot, spawn_loot_pile, ticks_from_seconds,
 };
 
 use crate::brain::{Brain, Mode};
@@ -65,7 +65,16 @@ pub(crate) fn spawn_due(world: &mut World) {
         return;
     }
     let spots = world.resource::<MonsterSpots>().0.clone();
+    let areas = world.resource::<MapAreas>().clone();
+    let closed = world.resource::<ClosedDungeons>().clone();
     for spot in spots {
+        // A dungeon no gate leads to holds no monster (its spot waits, its timer unchanged).
+        if areas
+            .at(spot.feet)
+            .is_some_and(|area| closed.is_closed(&area.id))
+        {
+            continue;
+        }
         let mut life = world
             .resource::<SpotLives>()
             .0

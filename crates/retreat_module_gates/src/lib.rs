@@ -26,6 +26,9 @@
 //!   arrival point with everything it carries (nothing moves: like an extraction), the gate leaves and
 //!   the contract's `DungeonReset` tells the other modules to put the dungeon back as new for the next
 //!   gate.
+//! - **Closed dungeons** (decided 2026-12-02, the load run): the contract's `ClosedDungeons` lists
+//!   every slot with no open gate (published in `GameplaySystems::Drops`); nothing lives there
+//!   (`monsters` spawns no monster), since nobody can reach it. A gate opening fills its dungeon.
 //!
 //! Commands: `gates.open <dungeon> <spot> [shown rank]` and `gates.close <dungeon>` (where the game is
 //! decided: scripts and the server), `gates.spawn_now` (the next spawn check in this tick),
@@ -40,7 +43,7 @@ use bevy::prelude::*;
 use retreat_engine_api::{AppCommandExt, AppHudExt, HudAnchor, HudKind, HudWidget};
 use retreat_gameplay_api::{AreaId, GameplaySystems, GateRank, add_gameplay_contract};
 
-pub use life::{GateLife, gate_entity_name};
+pub use life::{GateLife, closed_slots, gate_entity_name};
 
 /// A dungeon a gate can lead to (game data): an area of the map and its true rank.
 #[derive(Debug, Clone, PartialEq)]
@@ -214,6 +217,11 @@ impl Plugin for GatesModulePlugin {
         if !problems.is_empty() {
             panic!("invalid GatesConfig:\n{}", problems.join("\n"));
         }
+        // Until the first tick publishes it: no gate is open, so every slot is closed (nothing may
+        // spawn in a slot before its gate opens).
+        let closed = closed_slots(&app.world().resource::<GatesConfig>().slots, &[]);
+        app.world_mut()
+            .insert_resource(retreat_gameplay_api::ClosedDungeons(closed));
         app.init_resource::<life::GateClock>()
             .register_command(
                 "gates.open",
@@ -254,7 +262,11 @@ impl Plugin for GatesModulePlugin {
             .add_systems(FixedUpdate, (life::run_gates.in_set(GameplaySystems::Act),))
             .add_systems(
                 FixedUpdate,
-                (life::clear_on_boss, life::age_announcements)
+                (
+                    life::clear_on_boss,
+                    life::age_announcements,
+                    life::publish_closed_dungeons,
+                )
                     .chain()
                     .in_set(GameplaySystems::Drops),
             )

@@ -110,6 +110,20 @@ pub struct DungeonReset {
     pub area: AreaId,
 }
 
+/// The dungeon areas a gate can lead to that have no open gate now (decided 2026-12-02: nobody can
+/// reach them, so nothing lives there; 84 idle monsters in twelve empty dungeons cost the server
+/// most of its tick). Kept by the gates module (`GameplaySystems::Drops`); the monsters module
+/// spawns nothing in them. Empty in a game without gates: every area is open.
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClosedDungeons(pub std::collections::BTreeSet<AreaId>);
+
+impl ClosedDungeons {
+    /// Whether `area` is a dungeon with no gate open.
+    pub fn is_closed(&self, area: &AreaId) -> bool {
+        self.0.contains(area)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::GateRank;

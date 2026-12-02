@@ -33,7 +33,8 @@
 //! **Bosses and resets** (GDD section 3): a kind flagged [`MonsterKind::boss`] writes the contract's
 //! `BossDefeated` when it dies and its spot waits until the dungeon is reset. On the contract's
 //! `DungeonReset` (`GameplaySystems::Drops`) every monster of that area leaves, its drops go, and
-//! every spot there (the boss's too) has a fresh monster in the next tick.
+//! every spot there (the boss's too) has a fresh monster in the next tick, unless the area is in the
+//! contract's `ClosedDungeons` (a dungeon with no gate open: nothing spawns there until it opens).
 //!
 //! Commands (scripts and tests): `monsters.kill_all`, `monsters.respawn_now` (every waiting spot
 //! now), `assert.monsters <alive>`, `assert.monsters_seen <count>` (on any machine, clients too), `assert.monster_alive <spot>`, `assert.monster_dead <spot>`,

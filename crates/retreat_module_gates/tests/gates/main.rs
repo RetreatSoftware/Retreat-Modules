@@ -323,3 +323,33 @@ fn commands_name_what_is_wrong() {
     assert!(fails(&mut app, "gates.close dungeon_d").contains("no gate into `dungeon_d`"));
     assert!(fails(&mut app, "assert.gate dungeon_e gone").contains("not a gate state"));
 }
+
+#[test]
+fn every_slot_without_an_open_gate_is_published_as_closed() {
+    let names = |app: &App| -> Vec<String> {
+        app.world()
+            .resource::<ClosedDungeons>()
+            .0
+            .iter()
+            .map(|area| area.0.clone())
+            .collect()
+    };
+    let mut app = app(GatesConfig {
+        spawn_every_seconds: 1000.0,
+        ..config()
+    });
+    assert_eq!(
+        names(&app),
+        ["dungeon_d", "dungeon_e"],
+        "closed before any tick"
+    );
+    tick(&mut app);
+    assert_eq!(
+        names(&app),
+        ["dungeon_d"],
+        "the first gate opened dungeon_e"
+    );
+    ok(&mut app, "gates.close dungeon_e");
+    tick(&mut app);
+    assert_eq!(names(&app), ["dungeon_d", "dungeon_e"]);
+}

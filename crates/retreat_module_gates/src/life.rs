@@ -4,8 +4,8 @@ use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 use retreat_engine_api::{NetPose, NetZoneWide, RemoveNetEntity, RetiredEntity, SimulationRng};
 use retreat_gameplay_api::{
-    Announcement, AreaId, BossDefeated, DungeonReset, EntryGate, GateRank, InArea, MapAreas,
-    PlayerId, city_arrival, is_authority, send_character_to, ticks_from_seconds,
+    Announcement, AreaId, BossDefeated, ClosedDungeons, DungeonReset, EntryGate, GateRank, InArea,
+    MapAreas, PlayerId, city_arrival, is_authority, send_character_to, ticks_from_seconds,
 };
 
 use crate::{GateSlot, GateSpot, GatesConfig, shown_rank};
@@ -289,4 +289,29 @@ pub(crate) fn age_announcements(world: &mut World) {
             .entity_mut(entity)
             .insert((GateAnnouncement { ticks_left }, announcement));
     }
+}
+
+/// The slots with no open gate, for the other modules (the contract's `ClosedDungeons`; in
+/// `GameplaySystems::Drops`, after every gate opened or closed this tick).
+pub(crate) fn publish_closed_dungeons(world: &mut World) {
+    if !is_authority(world) {
+        return;
+    }
+    let open: Vec<AreaId> = open_gates(world)
+        .into_iter()
+        .map(|(_, life)| life.dungeon)
+        .collect();
+    let closed = closed_slots(&world.resource::<GatesConfig>().slots, &open);
+    if world.resource::<ClosedDungeons>().0 != closed {
+        world.resource_mut::<ClosedDungeons>().0 = closed;
+    }
+}
+
+/// Every slot's dungeon that is not in `open`. Pure.
+pub fn closed_slots(slots: &[GateSlot], open: &[AreaId]) -> std::collections::BTreeSet<AreaId> {
+    slots
+        .iter()
+        .map(|slot| slot.dungeon.clone())
+        .filter(|dungeon| !open.contains(dungeon))
+        .collect()
 }

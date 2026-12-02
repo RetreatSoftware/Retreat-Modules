@@ -434,3 +434,22 @@ fn a_reset_replaces_the_living_monsters_and_removes_the_drops_of_that_area_only(
         "a fresh one"
     );
 }
+
+#[test]
+fn a_closed_dungeon_holds_no_monster_until_it_opens() {
+    let mut app = app();
+    let dungeon = app.world().resource::<MapAreas>().0[0].id.clone();
+    app.world_mut()
+        .resource_mut::<ClosedDungeons>()
+        .0
+        .insert(dungeon);
+    ticks(&mut app, 4);
+    assert!(
+        find(app.world_mut(), "monster_den_1").is_none(),
+        "no monster"
+    );
+    ok(&mut app, "assert.monsters 0");
+    app.world_mut().resource_mut::<ClosedDungeons>().0.clear();
+    tick(&mut app);
+    ok(&mut app, "assert.monster_alive den");
+}
