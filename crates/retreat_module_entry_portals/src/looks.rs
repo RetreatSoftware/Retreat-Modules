@@ -82,7 +82,7 @@ pub(crate) fn show_panel(world: &mut World) {
         .and_then(|player| playing_body(world, player))
         .and_then(|(body, _)| {
             let feet = size.feet(world.get::<Transform>(body)?.translation);
-            let in_city_portal = world.resource::<EntryPortalSpots>().near(feet).is_some();
+            let in_city_portal = crate::portal_place::entry_place_near(world, feet).is_some();
             let in_entrance = world.resource::<DungeonEntrances>().near(feet).is_some();
             let way_out = world.get::<WayOut>(body).is_some();
             let text = world

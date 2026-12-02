@@ -10,10 +10,9 @@ use retreat_engine_api::{
     CommandArgs, CommandOutcome, CommandResult, NetLocalClient, RemoveNetEntity, RetiredEntity,
 };
 use retreat_gameplay_api::{
-    ChannelAction, CharacterSize, DungeonEntrance, DungeonEntrances, EntryPortalSpots, Health,
-    MapAreas, MapMarker, MarkerKind, Protection, SoloPlayer, SpawnPoint, actor, character_level,
-    city_arrival, local_player_id, playing_body, refused, route_request, send_character_to,
-    ticks_from_seconds,
+    ChannelAction, CharacterSize, DungeonEntrance, DungeonEntrances, Health, MapAreas, MapMarker,
+    MarkerKind, Protection, SoloPlayer, SpawnPoint, actor, character_level, city_arrival,
+    local_player_id, playing_body, refused, route_request, send_character_to, ticks_from_seconds,
 };
 
 use crate::channel;
@@ -56,9 +55,9 @@ fn is_alive(world: &World, body: Entity) -> bool {
 }
 
 /// The entrance a trip from the city portal under `body` arrives at, or why not.
-fn check_enter(world: &World, body: Entity) -> Result<DungeonEntrance, Problem> {
+fn check_enter(world: &mut World, body: Entity) -> Result<DungeonEntrance, Problem> {
     let feet = feet_of(world, body);
-    let Some(spot) = world.resource::<EntryPortalSpots>().near(feet).cloned() else {
+    let Some(spot) = crate::portal_place::entry_place_near(world, feet) else {
         return Err(Problem::Notice("Stand in a portal to enter".to_string()));
     };
     let Some(area) = world.resource::<MapAreas>().get(&spot.dungeon.0).cloned() else {
@@ -263,7 +262,7 @@ pub(crate) fn interact_command(world: &mut World, args: &CommandArgs) -> Command
         return Ok(CommandOutcome::Continue);
     };
     let feet = feet_of(world, body);
-    let in_city_portal = world.resource::<EntryPortalSpots>().near(feet).is_some();
+    let in_city_portal = crate::portal_place::entry_place_near(world, feet).is_some();
     let in_entrance = world.resource::<DungeonEntrances>().near(feet).is_some();
     if in_entrance && !in_city_portal {
         press_leave(world, args, body)

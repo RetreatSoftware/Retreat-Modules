@@ -162,3 +162,38 @@ fn an_open_chest_waits_to_refill_and_refill_now_skips_the_timer() {
     tick(&mut app);
     ok(&mut app, "assert.chest_refills hall 2");
 }
+
+#[test]
+fn a_reset_dungeon_fills_its_chests_again_at_once() {
+    let mut app = app();
+    app.world_mut().insert_resource(MapAreas(vec![Area {
+        id: AreaId("dungeon".to_string()),
+        name: "Dungeon".to_string(),
+        rules: AreaRules {
+            safe: false,
+            pvp: true,
+            tier: 1,
+            max_entry_level: None,
+        },
+        min: Vec2::new(0.0, -50.0),
+        max: Vec2::new(50.0, 50.0),
+        home: false,
+    }]));
+    tick(&mut app);
+    let chest = pile(&mut app);
+    let ada = opener(&mut app, "ada");
+    open(&mut app, chest, ada);
+    set_loot_pile_contents(app.world_mut(), chest, Vec::new());
+    tick(&mut app);
+    ok(&mut app, "assert.chest_refills hall 1");
+    app.world_mut().write_message(DungeonReset {
+        area: AreaId("dungeon".to_string()),
+    });
+    tick(&mut app);
+    ok(&mut app, "assert.chest_refills hall 2");
+    assert_eq!(
+        app.world().get::<LootPile>(chest).unwrap().items,
+        2,
+        "150 gold again"
+    );
+}

@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use retreat_engine_api::{
     CastHit, CommandRegistry, LagCaster, NetServerDriven, PhysicsVelocitySet, RayCast,
-    RetiredEntity, ShapeCast, SimulationRng, run_command_line,
+    RemovePhysicsBody, RetiredEntity, ShapeCast, SimulationRng, run_command_line,
 };
 use retreat_gameplay_api::*;
 use retreat_module_monsters::*;
@@ -31,6 +31,7 @@ fn kind() -> MonsterKind {
         item_level: 2,
         color: [0.5, 0.4, 0.3],
         scale: 0.7,
+        boss: false,
     }
 }
 
@@ -319,4 +320,113 @@ fn experience_is_split_by_damage_with_the_rest_to_the_top_dealer() {
         ]
     );
     assert!(split_xp(10, &dealt(&[])).is_empty());
+}
+
+/// An app whose dungeon has `tier` and whose rat is a boss when `boss`.
+fn app_with(tier: u32, boss: bool) -> App {
+    let mut app = app();
+    {
+        let mut config = app.world_mut().resource_mut::<MonstersConfig>();
+        config.strength_per_tier = 1.5;
+        config.kinds[0].boss = boss;
+    }
+    app.world_mut().resource_mut::<MapAreas>().0[0].rules.tier = tier;
+    app
+}
+
+#[derive(Resource, Default)]
+struct Bosses(Vec<BossDefeated>);
+
+fn collect_bosses(mut defeats: MessageReader<BossDefeated>, mut seen: ResMut<Bosses>) {
+    seen.0.extend(defeats.read().cloned());
+}
+
+fn rat_dies(app: &mut App) {
+    let rat = find(app.world_mut(), "monster_den_1").unwrap();
+    app.world_mut().write_message(CombatantDied {
+        victim: rat,
+        faction: CombatFaction::Monster,
+        killer: None,
+        position: Vec3::new(500.0, 0.9, 0.0),
+    });
+    tick(app);
+}
+
+#[test]
+fn a_higher_tier_makes_health_stronger_by_the_strength_per_tier() {
+    assert_eq!(tier_strength(1.5, 0), 1.0);
+    assert_eq!(tier_strength(1.5, 1), 1.0);
+    assert_eq!(tier_strength(1.5, 3), 2.25);
+    assert_eq!(scaled(20, 2.25), 45);
+    assert_eq!(scaled(1, 0.1), 1);
+    assert_eq!(scaled(0, 3.0), 0);
+    let mut strong = app_with(3, false);
+    tick(&mut strong);
+    let rat = find(strong.world_mut(), "monster_den_1").unwrap();
+    assert_eq!(strong.world().get::<Health>(rat).unwrap().max(), 45);
+    // The default (1 per tier) leaves every tier alike.
+    let mut plain = app();
+    plain.world_mut().resource_mut::<MapAreas>().0[0].rules.tier = 6;
+    tick(&mut plain);
+    let rat = find(plain.world_mut(), "monster_den_1").unwrap();
+    assert_eq!(plain.world().get::<Health>(rat).unwrap().max(), 20);
+}
+
+#[test]
+fn a_boss_death_clears_its_area_and_it_waits_for_the_reset() {
+    let mut app = app_with(1, true);
+    app.init_resource::<Bosses>()
+        .add_systems(FixedUpdate, collect_bosses.after(GameplaySystems::Rewards));
+    tick(&mut app);
+    rat_dies(&mut app);
+    let defeats = app.world().resource::<Bosses>().0.clone();
+    assert_eq!(
+        defeats,
+        vec![BossDefeated {
+            area: AreaId("dungeon".to_string()),
+            feet: Vec3::new(500.0, 0.0, 0.0),
+        }]
+    );
+    // Long after a rat's respawn time it is still dead.
+    ticks(&mut app, 640);
+    ok(&mut app, "assert.monster_dead den");
+    app.world_mut().write_message(DungeonReset {
+        area: AreaId("dungeon".to_string()),
+    });
+    tick(&mut app);
+    tick(&mut app);
+    ok(&mut app, "assert.monster_alive den");
+    assert!(find(app.world_mut(), "monster_den_2").is_some());
+}
+
+#[test]
+fn a_reset_replaces_the_living_monsters_and_removes_the_drops_of_that_area_only() {
+    let mut app = app();
+    tick(&mut app);
+    rat_dies(&mut app);
+    let drop = find(app.world_mut(), "loot_drop_den_1").expect("a drop");
+    ticks(&mut app, 140);
+    ok(&mut app, "assert.monster_alive den");
+    let second = find(app.world_mut(), "monster_den_2").unwrap();
+    // Another area's reset changes nothing.
+    app.world_mut().write_message(DungeonReset {
+        area: AreaId("elsewhere".to_string()),
+    });
+    tick(&mut app);
+    assert!(app.world().get::<RemovePhysicsBody>(second).is_none());
+    app.world_mut().write_message(DungeonReset {
+        area: AreaId("dungeon".to_string()),
+    });
+    tick(&mut app);
+    assert!(app.world().get::<RemovePhysicsBody>(second).is_some());
+    assert!(
+        app.world()
+            .get::<retreat_engine_api::RemoveNetEntity>(drop)
+            .is_some()
+    );
+    tick(&mut app);
+    assert!(
+        find(app.world_mut(), "monster_den_3").is_some(),
+        "a fresh one"
+    );
 }

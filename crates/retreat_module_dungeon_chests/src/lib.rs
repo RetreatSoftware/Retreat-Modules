@@ -10,6 +10,9 @@
 //!   nobody has the chest open, its contents are replaced by a new roll (what was left goes) and
 //!   it counts as a new fill.
 //!
+//! - **A reset dungeon** (the contract's `DungeonReset`: its gate closed, GDD section 3): every chest
+//!   in that area fills again at once (a new fill: its experience can be had again), open or not.
+//!
 //! Commands (scripts): `chests.refill_now` (every chest waiting for a refill, now),
 //! `assert.chest_refills <spot> <fills>`.
 
@@ -19,10 +22,10 @@ use retreat_engine_api::{
     AppCommandExt, CommandArgs, CommandOutcome, CommandResult, RetiredEntity, SimulationRng,
 };
 use retreat_gameplay_api::{
-    CharacterId, ChestSpot, ChestSpots, GameplaySystems, GridItem, GridItemCatalog, LootLook,
-    LootPile, LootPileOpened, LootTables, PlayingCharacter, SimulationDice, XpAwarded, XpSource,
-    add_gameplay_contract, is_authority, roll_loot, set_loot_pile_contents, spawn_loot_pile,
-    ticks_from_seconds,
+    CharacterId, ChestSpot, ChestSpots, DungeonReset, GameplaySystems, GridItem, GridItemCatalog,
+    LootLook, LootPile, LootPileOpened, LootTables, MapAreas, PlayingCharacter, SimulationDice,
+    XpAwarded, XpSource, add_gameplay_contract, is_authority, roll_loot, set_loot_pile_contents,
+    spawn_loot_pile, ticks_from_seconds,
 };
 
 /// A kind of dungeon chest (game data; the testbed's are placeholders).
@@ -90,7 +93,9 @@ impl Plugin for DungeonChestsModulePlugin {
                 (
                     place_chests.in_set(GameplaySystems::Act),
                     reward_openings.in_set(GameplaySystems::Rewards),
-                    refill_chests.in_set(GameplaySystems::Drops),
+                    (refill_chests, refill_reset_dungeons)
+                        .chain()
+                        .in_set(GameplaySystems::Drops),
                 ),
             );
     }
@@ -242,6 +247,46 @@ fn refill_chests(world: &mut World) {
             chest.xp_given_to.clear();
             chest.refill_in = None;
         }
+        world.entity_mut(pile).insert(chest);
+    }
+}
+
+/// A dungeon was reset: each of its chests fills again now (authoritative machine).
+fn refill_reset_dungeons(world: &mut World, reader: &mut SystemState<MessageReader<DungeonReset>>) {
+    let resets: Vec<DungeonReset> = reader
+        .get_mut(world)
+        .expect("the reset messages are registered")
+        .read()
+        .cloned()
+        .collect();
+    if !is_authority(world) || resets.is_empty() {
+        return;
+    }
+    let areas = world.resource::<MapAreas>().clone();
+    let spots = world.resource::<ChestSpots>().0.clone();
+    let config = world.resource::<DungeonChestsConfig>().clone();
+    for (pile, mut chest) in chests(world) {
+        let in_reset = spots
+            .iter()
+            .find(|spot| spot.name == chest.spot)
+            .and_then(|spot| areas.at(spot.feet))
+            .is_some_and(|area| resets.iter().any(|reset| reset.area == area.id));
+        let Some(kind) = config
+            .kinds
+            .iter()
+            .find(|kind| kind.id == chest.kind)
+            .cloned()
+        else {
+            continue;
+        };
+        if !in_reset {
+            continue;
+        }
+        let items = roll(world, &kind);
+        set_loot_pile_contents(world, pile, items);
+        chest.fills += 1;
+        chest.xp_given_to.clear();
+        chest.refill_in = None;
         world.entity_mut(pile).insert(chest);
     }
 }

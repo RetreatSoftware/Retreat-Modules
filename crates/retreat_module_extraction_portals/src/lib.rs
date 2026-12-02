@@ -22,6 +22,13 @@
 //!   containers are its own and stay saved; nothing moves). Moving, being hit, attacking, dying,
 //!   pressing again or the portal closing cancels it with no effect (`channel.rs`). Merely
 //!   walking into the portal no longer extracts.
+//! - **The boss's portal** (GDD sections 3 and 10): when a dungeon's boss dies (the contract's
+//!   `BossDefeated`), a portal `extraction_<n>` (spot `boss_<area>`) opens where it fell, announced
+//!   like the others ("The boss fell: a portal opened"), for
+//!   [`ExtractionPortalsConfig::boss_portal_seconds`] (the GDD's 10 min until the gate closes). It
+//!   does not count against the chance portals of the area.
+//! - **A reset dungeon** (the contract's `DungeonReset`, its gate closed): every portal open in that
+//!   area closes.
 //! - **Sound** (crawler phase 6): [`ExtractionPortalsConfig::extraction_sound`] (default `None`:
 //!   silent), heard where the character arrives in the city when its synced [`Extractions`] rises
 //!   (in practice by the traveller: see `sounds.rs`).
@@ -45,8 +52,9 @@ use retreat_engine_api::{
     UiPanel, VisualMotion,
 };
 use retreat_gameplay_api::{
-    Announcement, AreaId, ExtractionSpot, ExtractionSpots, GameplaySystems, MapAreas, MapMarker,
-    MarkerKind, add_gameplay_contract, is_authority, ticks_from_seconds,
+    Announcement, AreaId, BossDefeated, DungeonReset, ExtractionSpot, ExtractionSpots,
+    GameplaySystems, MapAreas, MapMarker, MarkerKind, add_gameplay_contract, is_authority,
+    ticks_from_seconds,
 };
 use serde::{Deserialize, Serialize};
 
@@ -73,6 +81,9 @@ pub struct ExtractionPortalsConfig {
     pub announced: bool,
     /// An extraction, heard where the character arrives (`None`: silent).
     pub extraction_sound: Option<retreat_gameplay_api::SoundCue>,
+    /// How long the portal that opens where a boss fell stays open (the GDD's 10 min, until its
+    /// gate closes).
+    pub boss_portal_seconds: f32,
 }
 
 impl Default for ExtractionPortalsConfig {
@@ -87,6 +98,7 @@ impl Default for ExtractionPortalsConfig {
             cancel_move_metres: 0.3,
             announced: true,
             extraction_sound: None,
+            boss_portal_seconds: 600.0,
         }
     }
 }
@@ -123,6 +135,7 @@ impl Plugin for ExtractionPortalsModulePlugin {
             ("lifetime_seconds", config.lifetime_seconds),
             ("reach", config.reach),
             ("cancel_move_metres", config.cancel_move_metres),
+            ("boss_portal_seconds", config.boss_portal_seconds),
         ] {
             if !(value.is_finite() && value > 0.0) {
                 panic!("invalid ExtractionPortalsConfig: {name} must be more than 0, got {value}");
@@ -176,7 +189,13 @@ impl Plugin for ExtractionPortalsModulePlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (sounds::attach_extractions, age_portals, open_by_chance)
+                (
+                    sounds::attach_extractions,
+                    age_portals,
+                    open_by_chance,
+                    open_at_bosses,
+                    close_in_reset_dungeons,
+                )
                     .chain()
                     .in_set(GameplaySystems::Drops),
             )
@@ -235,11 +254,17 @@ pub(crate) fn open_portals(world: &mut World) -> Vec<(Entity, ExtractionPortal, 
         .collect()
 }
 
-/// Opens a portal at `spot` (authoritative machine).
+/// Opens a portal at `spot` (authoritative machine) for the configured lifetime.
 fn open_portal(world: &mut World, spot: &ExtractionSpot) {
+    let seconds = world.resource::<ExtractionPortalsConfig>().lifetime_seconds;
+    open_portal_for(world, spot, seconds, "An extraction portal opened");
+}
+
+/// Opens a portal at `spot` for `seconds`, announced with `text` (authoritative machine).
+fn open_portal_for(world: &mut World, spot: &ExtractionSpot, seconds: f32, text: &str) {
     let config = world.resource::<ExtractionPortalsConfig>().clone();
     let timestep = world.resource::<Time<Fixed>>().timestep();
-    let lifetime = ticks_from_seconds(config.lifetime_seconds, timestep).max(1);
+    let lifetime = ticks_from_seconds(seconds, timestep).max(1);
     let number = {
         let mut clock = world.resource_mut::<PortalClock>();
         clock.opened += 1;
@@ -259,10 +284,7 @@ fn open_portal(world: &mut World, spot: &ExtractionSpot) {
         },
     ));
     if config.announced {
-        portal.insert((
-            NetZoneWide,
-            Announcement::new("An extraction portal opened", lifetime),
-        ));
+        portal.insert((NetZoneWide, Announcement::new(text, lifetime)));
     }
 }
 
@@ -327,6 +349,67 @@ fn open_by_chance(world: &mut World) {
         let pick = (rng.0.next_u64() % free.len() as u64) as usize;
         let spot = free[pick].clone();
         open_portal(world, &spot);
+    }
+}
+
+/// The announcement of the portal that opens where a boss fell (short: it must fit the HUD's text
+/// box).
+pub const BOSS_PORTAL_TEXT: &str = "The boss fell: a portal opened";
+
+/// A boss died: a portal opens where it fell (authoritative machine).
+fn open_at_bosses(
+    world: &mut World,
+    reader: &mut bevy::ecs::system::SystemState<MessageReader<BossDefeated>>,
+) {
+    let defeats: Vec<BossDefeated> = reader
+        .get_mut(world)
+        .expect("the boss messages are registered")
+        .read()
+        .cloned()
+        .collect();
+    if !is_authority(world) {
+        return;
+    }
+    let seconds = world
+        .resource::<ExtractionPortalsConfig>()
+        .boss_portal_seconds;
+    for defeat in defeats {
+        let spot = ExtractionSpot {
+            name: format!("boss_{}", defeat.area.0),
+            feet: defeat.feet,
+        };
+        if open_portals(world)
+            .iter()
+            .any(|(_, portal, _)| portal.spot == spot.name)
+        {
+            continue;
+        }
+        open_portal_for(world, &spot, seconds, BOSS_PORTAL_TEXT);
+    }
+}
+
+/// A dungeon was reset (its gate closed): its open portals close (authoritative machine).
+fn close_in_reset_dungeons(
+    world: &mut World,
+    reader: &mut bevy::ecs::system::SystemState<MessageReader<DungeonReset>>,
+) {
+    let resets: Vec<DungeonReset> = reader
+        .get_mut(world)
+        .expect("the reset messages are registered")
+        .read()
+        .cloned()
+        .collect();
+    if !is_authority(world) || resets.is_empty() {
+        return;
+    }
+    let areas = world.resource::<MapAreas>().clone();
+    for (entity, _, at) in open_portals(world) {
+        let reset = areas
+            .at(at)
+            .is_some_and(|area| resets.iter().any(|reset| reset.area == area.id));
+        if reset {
+            world.entity_mut(entity).insert(RemoveNetEntity);
+        }
     }
 }
 

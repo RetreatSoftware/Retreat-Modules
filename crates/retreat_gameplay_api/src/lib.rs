@@ -58,6 +58,7 @@
 //! | loot ([`LootTables`], [`LootPile`], [`LootPileContents`], [`LootPileOpened`], [`LootPileRecord`]) | see `loot.rs` | |
 //! | interaction ([`Channel`], [`ChannelNotice`], [`channel_interruption`]) | see `interaction.rs` | |
 //! | expedition ([`Protection`], [`AttackStarted`], [`Lingering`], [`MapMarker`], [`Announcement`], [`ReviveRequested`], [`GameWorld`], [`EntryPortalSpots`], [`DungeonEntrances`], [`ExtractionSpots`]) | see `expedition.rs` | |
+//! | gates ([`GateRank`], [`EntryGate`], [`BossDefeated`], [`DungeonReset`]) | see `gate.rs` | |
 //! | [`AbilityCooldowns`] (component, shared) | abilities | HUD |
 //! | [`ReadoutsCovered`] (resource) | a HUD module (the facts it draws) | modules with a text readout |
 //! | [`PartyMember`] (component, on a body) | party | `can_harm` callers, minimap marks, chat |
@@ -72,6 +73,7 @@ mod container;
 mod damage;
 mod economy;
 mod expedition;
+mod gate;
 mod grid_item;
 mod health;
 mod interaction;
@@ -135,6 +137,7 @@ pub use expedition::{
     EntryPortalSpots, ExtractionSpot, ExtractionSpots, GameWorld, Lingering, MapMarker, MarkerKind,
     Protection, ReviveRequested, city_arrival, send_character_to,
 };
+pub use gate::{BossDefeated, DungeonReset, EntryGate, GateRank};
 pub use grid_item::{
     CharacterLevel, EquipSlot, GridItem, GridItemCatalog, ItemAffix, ItemBase, ItemRarity, ItemUid,
     RolledAffix, WeaponProfile, WeaponStyle, item_entity_name,
@@ -276,6 +279,7 @@ pub fn add_gameplay_contract(app: &mut App) {
         .register_net_state::<LootPile>()
         .register_net_state::<Projectile>()
         .register_net_state::<Protection>()
+        .register_net_state::<EntryGate>()
         .register_net_state::<Channel>()
         .register_net_state::<ChannelNotice>()
         .register_net_state::<Lingering>()
@@ -289,6 +293,8 @@ pub fn add_gameplay_contract(app: &mut App) {
         .add_message::<ShopTakeRequested>()
         .add_message::<AttackStarted>()
         .add_message::<ReviveRequested>()
+        .add_message::<BossDefeated>()
+        .add_message::<DungeonReset>()
         .init_resource::<GameWorld>()
         .init_resource::<AttackTiming>()
         .init_resource::<ReadoutsCovered>()

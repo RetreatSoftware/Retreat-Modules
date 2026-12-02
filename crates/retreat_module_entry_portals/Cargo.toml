@@ -1,6 +1,6 @@
 [package]
 name = "retreat_module_entry_portals"
-description = "Retreat module: static city portals into the dungeons, the maximum entry level, the dungeons' fixed entrances with announced arrivals, a short way out and the arrival protection."
+description = "Retreat module: city portals (static ones and open gates) into the dungeons, the maximum entry level, the dungeons' fixed entrances with announced arrivals, a short way out and the arrival protection."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -20,7 +20,7 @@ serde.workspace = true
 manifest_version = 1
 id = "entry_portals"
 display_name = "Entry portals"
-summary = "Static portals in the city take a character into their dungeon after a short channel with a progress bar (key F; moving, being hit or attacking cancels it; free; characters above the dungeon's maximum entry level are refused); everyone arrives at the dungeon's fixed entrance portal and everyone in the dungeon is told; the entrance lets the arrival out again only for a few seconds; the arrival is protected for a few seconds unless the character attacks."
+summary = "City portals (static ones of the map and the open gates of the gates module) take a character into their dungeon after a short channel with a progress bar (key F; moving, being hit or attacking cancels it; free; characters above the dungeon's maximum entry level are refused); everyone arrives at the dungeon's fixed entrance portal and everyone in the dungeon is told; the entrance lets the arrival out again only for a few seconds; the arrival is protected for a few seconds unless the character attacks."
 plugin = "retreat_module_entry_portals::EntryPortalsModulePlugin"
 commands = ["portal.enter", "portal.leave", "portal.interact", "assert.way_out", "assert.protected", "assert.unprotected", "assert.entrance_portals", "assert.portal_notice"]
 actions = ["portal_interact"]

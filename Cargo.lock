@@ -4965,6 +4965,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "retreat_module_gates"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
 name = "retreat_module_grid_inventory"
 version = "0.1.0"
 dependencies = [

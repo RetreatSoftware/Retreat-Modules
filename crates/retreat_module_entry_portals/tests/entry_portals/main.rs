@@ -4,8 +4,8 @@
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    CommandRegistry, CommandResult, NetZoneWide, PhysicsTeleport, RemoveNetEntity, RetiredEntity,
-    SimulationRng, run_command_line,
+    CommandRegistry, CommandResult, NetPose, NetZoneWide, PhysicsTeleport, RemoveNetEntity,
+    RetiredEntity, SimulationRng, run_command_line,
 };
 use retreat_gameplay_api::*;
 use retreat_module_entry_portals::*;
@@ -556,4 +556,46 @@ fn zero_seconds_is_an_instant_trip() {
     ok(&mut app, "portal.enter");
     assert!(channel_of(&app, body).is_none());
     assert!(app.world().get::<PhysicsTeleport>(body).is_some());
+}
+
+#[test]
+fn an_open_gate_is_entered_like_a_city_portal_and_its_level_limit_applies() {
+    let mut app = app();
+    app.world_mut().insert_resource(EntryPortalSpots::default());
+    tick(&mut app);
+    let gate = app
+        .world_mut()
+        .spawn((
+            Name::new("gate_1"),
+            NetPose::at(Vec3::new(10.0, 0.0, 10.0)),
+            EntryGate {
+                dungeon: AreaId("dungeon".to_string()),
+                shown_rank: GateRank::E,
+                reach: 2.0,
+                cleared: false,
+            },
+        ))
+        .id();
+    let high = ada(&mut app, Vec3::new(10.5, 0.0, 10.0), 12);
+    ok(&mut app, "portal.enter");
+    ok(
+        &mut app,
+        "assert.portal_notice Level 12 is too high (at most 9)",
+    );
+    app.world_mut().entity_mut(high).insert(CharacterLevel(3));
+    enter(&mut app);
+    let feet = app.world().get::<PhysicsTeleport>(high).expect("sent").0 - Vec3::Y * 0.9;
+    assert!(
+        feet.distance(ENTRANCE) < 1.0e-3,
+        "at the entrance, got {feet}"
+    );
+    // A gate that closed is no way in.
+    stand_at_arrival(&mut app, high);
+    app.world_mut()
+        .entity_mut(high)
+        .insert(Transform::from_xyz(10.0, 0.9, 10.0))
+        .insert(InArea(AreaId("city".to_string())));
+    app.world_mut().entity_mut(gate).insert(RemoveNetEntity);
+    ok(&mut app, "portal.enter");
+    ok(&mut app, "assert.portal_notice Stand in a portal to enter");
 }

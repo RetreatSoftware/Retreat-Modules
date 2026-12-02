@@ -262,3 +262,39 @@ fn corpses_come_back_after_a_restart() {
     other.world_mut().run_schedule(FixedUpdate);
     assert!(corpses(&mut other).is_empty());
 }
+
+#[test]
+fn a_reset_dungeon_ends_its_corpses_at_once_with_their_records() {
+    let mut app = make_app(RecordStore::in_memory());
+    app.world_mut().insert_resource(MapAreas(vec![Area {
+        id: AreaId("dungeon".to_string()),
+        name: "Dungeon".to_string(),
+        rules: AreaRules {
+            safe: false,
+            pvp: true,
+            tier: 1,
+            max_entry_level: None,
+        },
+        min: Vec2::new(450.0, -50.0),
+        max: Vec2::new(550.0, 50.0),
+        home: false,
+    }]));
+    let body = ada_with_items(&mut app);
+    die(&mut app, body, CombatFaction::Player);
+    let key = corpses(&mut app)[0].3.0.clone();
+    app.world_mut().write_message(DungeonReset {
+        area: AreaId("elsewhere".to_string()),
+    });
+    app.world_mut().run_schedule(FixedUpdate);
+    assert_eq!(
+        corpses(&mut app).len(),
+        1,
+        "another area's reset changes nothing"
+    );
+    app.world_mut().write_message(DungeonReset {
+        area: AreaId("dungeon".to_string()),
+    });
+    app.world_mut().run_schedule(FixedUpdate);
+    assert!(corpses(&mut app).is_empty());
+    assert_eq!(record_items(&app, &key), None, "its record is deleted");
+}

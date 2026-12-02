@@ -331,7 +331,12 @@ pub(crate) fn think(world: &mut World) {
                 reach: kind.attack.reach + 0.3,
                 radius: 0.3,
                 rays: (kind.attack.arc_degrees / 12.0).ceil() as u32 + 1,
-                damage: kind.attack.damage,
+                damage: crate::scaled(
+                    kind.attack.damage,
+                    world
+                        .get::<crate::life::Strength>(entity)
+                        .map_or(1.0, |strength| strength.0),
+                ),
                 kind: HitKind::Melee,
             };
             swing_hits(world, &swing, 0.0);

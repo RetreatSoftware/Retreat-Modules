@@ -124,6 +124,7 @@ fn the_contract_registers_the_shared_net_state() {
             "gameplay.character_progress",
             "gameplay.character_stats",
             "gameplay.container_footer",
+            "gameplay.entry_gate",
             "gameplay.faction",
             "gameplay.forced_motion",
             "gameplay.grid_item",

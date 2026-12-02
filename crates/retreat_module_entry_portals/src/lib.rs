@@ -1,7 +1,8 @@
 //! Entry portals (crawler plan phase 4; the bible's entry rules).
 //!
-//! - **Static portals in the city** (map data: the contract's `EntryPortalSpots`, each leading to
-//!   one dungeon area). Standing in one shows the "Portal" panel; its button, key F
+//! - **City portals**: static ones (map data: the contract's `EntryPortalSpots`, each leading to
+//!   one dungeon area) and the open **gates** (the contract's `EntryGate` entities of the `gates`
+//!   module, GDD section 3; `portal_place.rs`): both are entered the same way. Standing in one shows the "Portal" panel; its button, key F
 //!   (`portal.interact`) or `portal.enter` (player requests routed to the server) **channels** the
 //!   trip for [`EntryPortalsConfig::enter_seconds`] (2 s, placeholder) with a progress bar (the
 //!   contract's `Channel`, drawn by `crawler_hud`; the user's reference
@@ -43,6 +44,7 @@ mod channel;
 mod commands;
 mod entrance;
 mod looks;
+mod portal_place;
 mod sounds;
 
 pub use entrance::{ARRIVAL_TEXT, WayOut, entrance_entity_name};

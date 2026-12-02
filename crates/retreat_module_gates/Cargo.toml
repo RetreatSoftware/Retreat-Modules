@@ -1,0 +1,27 @@
+[package]
+name = "retreat_module_gates"
+description = "Retreat module: ranked gates (E to S) that appear in the city, lead into prepared dungeon slots, close after their boss is defeated or after their lifetime, and send everyone still inside back to the city."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "gates"
+display_name = "Gates"
+summary = "Every few minutes a gate appears at a public spot of the city, leading into a free prepared dungeon of its rank (E to S, each rank its own color, the rank shown as text up close; sometimes the shown rank is one too low). A gate closes some minutes after its dungeon's boss is defeated, or after its lifetime; everyone still inside is sent back to the city with everything carried and the dungeon starts over for the next gate."
+plugin = "retreat_module_gates::GatesModulePlugin"
+commands = ["gates.open", "gates.close", "gates.spawn_now", "assert.gates", "assert.gate", "assert.gate_rank_text"]
+requires = ["networking", "physics", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

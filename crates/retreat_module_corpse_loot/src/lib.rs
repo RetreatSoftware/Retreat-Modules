@@ -21,20 +21,23 @@
 //! - **After a server restart** the corpses of this world come back from their records (with their
 //!   full lifetime again: the remaining time is not saved).
 //!
+//! - **A reset dungeon** (the contract's `DungeonReset`: its gate closed, GDD section 3): the corpses
+//!   in that area end at once, as when their lifetime is over.
+//!
 //! Assertion: `assert.corpses <count>` (corpses this machine sees).
 
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::*;
 use retreat_engine_api::serde_json::{Value, json};
 use retreat_engine_api::{
-    AppCommandExt, CommandArgs, CommandOutcome, CommandResult, RecordBatch, RecordKey, RecordStore,
-    RemoveNetEntity, RetiredEntity,
+    AppCommandExt, CommandArgs, CommandOutcome, CommandResult, NetPose, RecordBatch, RecordKey,
+    RecordStore, RemoveNetEntity, RetiredEntity,
 };
 use retreat_gameplay_api::{
-    CharacterSize, CombatFaction, CombatantDied, ContainerId, ContainerKind, GameWorld,
-    GameplaySystems, LootLook, LootPile, LootPileRecord, PlayingCharacter, add_gameplay_contract,
-    allocate_item_uids, container_id, is_authority, items_from_record, pack_into_record,
-    spawn_loot_pile, ticks_from_seconds,
+    CharacterSize, CombatFaction, CombatantDied, ContainerId, ContainerKind, DungeonReset,
+    GameWorld, GameplaySystems, LootLook, LootPile, LootPileRecord, MapAreas, PlayingCharacter,
+    add_gameplay_contract, allocate_item_uids, container_id, is_authority, items_from_record,
+    pack_into_record, spawn_loot_pile, ticks_from_seconds,
 };
 
 /// The data version of a corpse's description record.
@@ -93,7 +96,12 @@ impl Plugin for CorpseLootModulePlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (restore_corpses, make_corpses, age_corpses)
+                (
+                    restore_corpses,
+                    make_corpses,
+                    end_in_reset_dungeons,
+                    age_corpses,
+                )
                     .chain()
                     .in_set(GameplaySystems::Rewards),
             );
@@ -176,6 +184,40 @@ fn make_corpse(world: &mut World, playing: &PlayingCharacter, center: Vec3) -> R
         },
     ));
     Ok(())
+}
+
+/// A dungeon was reset: its corpses end in this tick (`age_corpses` removes them).
+fn end_in_reset_dungeons(
+    world: &mut World,
+    reader: &mut bevy::ecs::system::SystemState<MessageReader<DungeonReset>>,
+) {
+    let resets: Vec<DungeonReset> = reader
+        .get_mut(world)
+        .expect("the reset messages are registered")
+        .read()
+        .cloned()
+        .collect();
+    if !is_authority(world) || resets.is_empty() {
+        return;
+    }
+    let areas = world.resource::<MapAreas>().clone();
+    let mut query = world.query_filtered::<(Entity, &NetPose, &Corpse), (
+        Without<RetiredEntity>,
+        Without<RemoveNetEntity>,
+    )>();
+    let ending: Vec<(Entity, Corpse)> = query
+        .iter(world)
+        .filter(|(_, pose, _)| {
+            areas
+                .at(pose.translation)
+                .is_some_and(|area| resets.iter().any(|reset| reset.area == area.id))
+        })
+        .map(|(entity, _, corpse)| (entity, corpse.clone()))
+        .collect();
+    for (entity, mut corpse) in ending {
+        corpse.ticks_left = 1;
+        world.entity_mut(entity).insert(corpse);
+    }
 }
 
 /// Corpses count down; at the end the corpse and its records are gone.

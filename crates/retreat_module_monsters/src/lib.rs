@@ -26,6 +26,15 @@
 //! kit's swing, judged by health: guards block it) and **recovers**. Beyond its leash, or with no
 //! one to chase, it **returns** home and is healed on arrival.
 //!
+//! **Strength** (GDD section 3: a gate's rank sets its monsters' strength): a monster's health,
+//! damage and experience are its kind's times [`tier_strength`] of the area its spot is in
+//! ([`MonstersConfig::strength_per_tier`]; 1 by default: no change).
+//!
+//! **Bosses and resets** (GDD section 3): a kind flagged [`MonsterKind::boss`] writes the contract's
+//! `BossDefeated` when it dies and its spot waits until the dungeon is reset. On the contract's
+//! `DungeonReset` (`GameplaySystems::Drops`) every monster of that area leaves, its drops go, and
+//! every spot there (the boss's too) has a fresh monster in the next tick.
+//!
 //! Commands (scripts and tests): `monsters.kill_all`, `monsters.respawn_now` (every waiting spot
 //! now), `assert.monsters <alive>`, `assert.monsters_seen <count>` (on any machine, clients too), `assert.monster_alive <spot>`, `assert.monster_dead <spot>`,
 //! `assert.monster_mode <spot> <idle|chase|windup|recover|return>`.
@@ -77,6 +86,9 @@ pub struct MonsterKind {
     /// Color (sRGB) and size (1: a character's size) of its looks.
     pub color: [f32; 3],
     pub scale: f32,
+    /// A dungeon's boss (GDD section 3): its death clears the dungeon (the contract's
+    /// `BossDefeated`) and it does not come back until the dungeon is reset (`DungeonReset`).
+    pub boss: bool,
 }
 
 /// The model monsters are drawn with (`None` in [`MonstersConfig::model`]: a plain capsule).
@@ -101,6 +113,10 @@ pub struct MonstersConfig {
     /// Side of a navigation cell.
     pub nav_cell: f32,
     pub model: Option<MonsterModel>,
+    /// How much stronger each tier above 1 makes a monster (its area's `AreaRules::tier`; a gate's
+    /// rank E is tier 1): health, damage and experience are multiplied by this per tier above 1
+    /// ([`tier_strength`]). 1: every tier alike (the default).
+    pub strength_per_tier: f32,
 }
 
 impl MonstersConfig {
@@ -134,6 +150,12 @@ impl MonstersConfig {
                 problems.push(format!("monster kind `{}` has no health", kind.id));
             }
         }
+        if !(self.strength_per_tier.is_finite() && self.strength_per_tier > 0.0) {
+            problems.push(format!(
+                "strength_per_tier must be more than 0, got {}",
+                self.strength_per_tier
+            ));
+        }
         if !(self.nav_cell.is_finite() && self.nav_cell > 0.0) {
             problems.push(format!(
                 "nav_cell must be more than 0, got {}",
@@ -142,6 +164,20 @@ impl MonstersConfig {
         }
         problems
     }
+}
+
+/// How much stronger than tier 1 a monster in an area of `tier` is: `per_tier` to the power of the
+/// tiers above 1 (tier 0, the city, counts as 1). Pure.
+pub fn tier_strength(per_tier: f32, tier: u32) -> f32 {
+    per_tier.powi(tier.saturating_sub(1) as i32)
+}
+
+/// `amount` made `strength` times stronger, rounded, at least 1 when `amount` was. Pure.
+pub fn scaled(amount: u32, strength: f32) -> u32 {
+    if amount == 0 {
+        return 0;
+    }
+    ((amount as f32 * strength).round() as u32).max(1)
 }
 
 /// The placeholder numbers with no kinds (a game adds its own).
@@ -153,6 +189,7 @@ impl Default for MonstersConfig {
             drop_reach: 1.6,
             nav_cell: 0.5,
             model: None,
+            strength_per_tier: 1.0,
         }
     }
 }
@@ -228,7 +265,9 @@ impl Plugin for MonstersModulePlugin {
                         .chain()
                         .in_set(GameplaySystems::Act),
                     life::reward_deaths.in_set(GameplaySystems::Rewards),
-                    life::age_drops.in_set(GameplaySystems::Drops),
+                    (life::age_drops, life::reset_dungeons)
+                        .chain()
+                        .in_set(GameplaySystems::Drops),
                     looks::show_swings.after(GameplaySystems::Respawned),
                 ),
             )

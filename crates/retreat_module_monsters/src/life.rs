@@ -9,9 +9,10 @@ use retreat_engine_api::{
     RetiredEntity, SimulationRng,
 };
 use retreat_gameplay_api::{
-    CharacterSize, CombatFaction, CombatantDied, GridItemCatalog, Health, HitApplied, LookAngles,
-    LootLook, LootPile, LootTables, MonsterSpot, MonsterSpots, PlayerId, SimulationDice, XpAwarded,
-    XpSource, is_authority, roll_loot, spawn_loot_pile, ticks_from_seconds,
+    BossDefeated, CharacterSize, CombatFaction, CombatantDied, DungeonReset, GridItemCatalog,
+    Health, HitApplied, LookAngles, LootLook, LootPile, LootTables, MapAreas, MonsterSpot,
+    MonsterSpots, PlayerId, SimulationDice, XpAwarded, XpSource, is_authority, roll_loot,
+    spawn_loot_pile, ticks_from_seconds,
 };
 
 use crate::brain::{Brain, Mode};
@@ -31,6 +32,23 @@ pub(crate) struct SpotLife {
 /// Every spot's monster, by spot name.
 #[derive(Resource, Debug, Clone, Default)]
 pub(crate) struct SpotLives(pub BTreeMap<String, SpotLife>);
+
+/// On a monster (authoritative machine only): how many times stronger than its kind it is (its
+/// area's tier, [`crate::tier_strength`]).
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Strength(pub f32);
+
+/// A boss's spot waits this long: until its dungeon is reset.
+const UNTIL_RESET: u32 = u32::MAX;
+
+/// The strength of a monster living at `feet` (its area's tier; outside every area: 1).
+fn strength_at(world: &World, feet: Vec3) -> f32 {
+    let tier = world
+        .resource::<MapAreas>()
+        .at(feet)
+        .map_or(1, |area| area.rules.tier);
+    crate::tier_strength(world.resource::<MonstersConfig>().strength_per_tier, tier)
+}
 
 /// On a drop (server only): ticks until it goes.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -82,6 +100,7 @@ fn spawn_monster(world: &mut World, spot: &MonsterSpot, life: u32) -> Option<Str
         return None;
     };
     let size = *world.resource::<CharacterSize>();
+    let strength = strength_at(world, spot.feet);
     let name = monster_entity_name(&spot.name, life);
     let center = size.center(spot.feet);
     world.spawn((
@@ -96,7 +115,8 @@ fn spawn_monster(world: &mut World, spot: &MonsterSpot, life: u32) -> Option<Str
             yaw: spot.yaw,
             pitch: 0.0,
         },
-        Health::full(kind.health),
+        Health::full(crate::scaled(kind.health, strength)),
+        Strength(strength),
         CombatFaction::Monster,
         NetServerDriven,
         Monster {
@@ -200,7 +220,10 @@ pub(crate) fn reward_deaths(
             .get::<DamageTally>(death.victim)
             .cloned()
             .unwrap_or_default();
-        for (who, amount) in split_xp(kind.xp, &tally.0) {
+        let strength = world
+            .get::<Strength>(death.victim)
+            .map_or(1.0, |strength| strength.0);
+        for (who, amount) in split_xp(crate::scaled(kind.xp, strength), &tally.0) {
             if let Some(body) = retreat_combat_kit::named(world, &who)
                 && amount > 0
             {
@@ -231,9 +254,29 @@ pub(crate) fn reward_deaths(
             .entity_mut(death.victim)
             .insert(RemovePhysicsBody)
             .remove::<Brain>();
+        if kind.boss {
+            let feet = world.resource::<CharacterSize>().feet(death.position);
+            let area = world
+                .resource::<MapAreas>()
+                .at(feet)
+                .map(|area| area.id.clone());
+            match area {
+                Some(area) => {
+                    world.write_message(BossDefeated { area, feet });
+                }
+                None => error!(
+                    "monsters: boss `{}` died outside every area; its dungeon cannot be cleared",
+                    monster.spot
+                ),
+            }
+        }
         if let Some(spot) = world.resource_mut::<SpotLives>().0.get_mut(&monster.spot) {
             spot.alive = None;
-            spot.respawn_ticks = ticks_from_seconds(kind.respawn_seconds, timestep);
+            spot.respawn_ticks = if kind.boss {
+                UNTIL_RESET
+            } else {
+                ticks_from_seconds(kind.respawn_seconds, timestep)
+            };
         }
     }
 }
@@ -297,5 +340,58 @@ pub(crate) fn age_drops(
         if emptied || age.0 == 0 {
             commands.entity(entity).insert(RemoveNetEntity);
         }
+    }
+}
+
+/// A dungeon starts over (the contract's `DungeonReset`, where the game is decided): its monsters
+/// leave, its drops go, and every spot in it has a fresh monster in the next tick.
+pub(crate) fn reset_dungeons(
+    world: &mut World,
+    reader: &mut SystemState<MessageReader<DungeonReset>>,
+) {
+    let resets: Vec<DungeonReset> = reader
+        .get_mut(world)
+        .expect("the reset messages are registered")
+        .read()
+        .cloned()
+        .collect();
+    if !is_authority(world) || resets.is_empty() {
+        return;
+    }
+    let areas = world.resource::<MapAreas>().clone();
+    let in_reset = |at: Vec3| {
+        areas
+            .at(at)
+            .is_some_and(|area| resets.iter().any(|reset| reset.area == area.id))
+    };
+    let spots: Vec<MonsterSpot> = world.resource::<MonsterSpots>().0.clone();
+    for spot in spots.iter().filter(|spot| in_reset(spot.feet)) {
+        let alive = world
+            .resource::<SpotLives>()
+            .0
+            .get(&spot.name)
+            .and_then(|life| life.alive.clone());
+        if let Some(name) = alive
+            && let Some(body) = retreat_combat_kit::named(world, &name)
+        {
+            world
+                .entity_mut(body)
+                .insert(RemovePhysicsBody)
+                .remove::<Brain>();
+        }
+        if let Some(life) = world.resource_mut::<SpotLives>().0.get_mut(&spot.name) {
+            life.alive = None;
+            life.respawn_ticks = 0;
+        }
+    }
+    let mut query = world
+        .query_filtered::<(Entity, &retreat_engine_api::NetPose), (With<DropAge>, LiveDrops)>();
+    let drops: Vec<Entity> = query
+        .iter(world)
+        .filter(|(_, pose)| in_reset(pose.translation))
+        .map(|(entity, _)| entity)
+        .collect();
+    for drop in drops {
+        world.entity_mut(drop).insert(RemoveNetEntity);
     }
 }

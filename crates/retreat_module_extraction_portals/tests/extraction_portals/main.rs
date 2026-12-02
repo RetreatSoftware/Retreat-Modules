@@ -423,3 +423,57 @@ fn zero_seconds_extracts_at_the_press() {
     assert!(channel_of(&app, ada).is_none());
     assert!(app.world().get::<PhysicsTeleport>(ada).is_some());
 }
+
+#[test]
+fn a_boss_death_opens_an_announced_portal_where_it_fell_for_its_own_time() {
+    let mut app = app(ExtractionPortalsConfig {
+        boss_portal_seconds: 2.0,
+        ..quick(0)
+    });
+    tick(&mut app);
+    let feet = Vec3::new(522.0, 0.0, 5.0);
+    app.world_mut().write_message(BossDefeated {
+        area: AreaId("dungeon".to_string()),
+        feet,
+    });
+    tick(&mut app);
+    assert_eq!(
+        portals(&mut app),
+        vec![("boss_dungeon".to_string(), feet, true)]
+    );
+    let text = {
+        let world = app.world_mut();
+        world
+            .query::<&Announcement>()
+            .iter(world)
+            .map(|announcement| announcement.text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(text, vec![BOSS_PORTAL_TEXT.to_string()]);
+    assert!(
+        retreat_engine_api::ui_text_width(BOSS_PORTAL_TEXT, 22.0)
+            <= retreat_engine_api::HUD_TEXT_WIDTH
+    );
+    for _ in 0..130 {
+        tick(&mut app);
+    }
+    assert!(portals(&mut app).is_empty(), "closed after its 2 s");
+}
+
+#[test]
+fn a_reset_dungeon_closes_its_portals_and_no_other() {
+    let mut app = app(quick(0));
+    tick(&mut app);
+    run(&mut app, "extraction.open_now middle").unwrap();
+    tick(&mut app);
+    app.world_mut().write_message(DungeonReset {
+        area: AreaId("city".to_string()),
+    });
+    tick(&mut app);
+    assert_eq!(portals(&mut app).len(), 1);
+    app.world_mut().write_message(DungeonReset {
+        area: AreaId("dungeon".to_string()),
+    });
+    tick(&mut app);
+    assert!(portals(&mut app).is_empty());
+}
