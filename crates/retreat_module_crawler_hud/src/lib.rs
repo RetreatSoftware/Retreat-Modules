@@ -12,6 +12,10 @@
 //! - The bottom lines (bars and abilities) step aside **while item windows are open** (the engine's
 //!   `UiGrids` shows any), so the windows keep the room they need in a short view.
 //! - **Middle:** "Protected N s" while the contract's `Protection` lasts ([`PROTECTION_WIDGET`]).
+//! - **Middle:** also the progress bar of a timed interaction ([`CHANNEL_WIDGET`], the contract's
+//!   `Channel`: "Extracting 62%") with, under it for [`CHANNEL_NOTICE_SECONDS`] after it ends
+//!   early, why (`ChannelNotice`, [`CHANNEL_NOTICE_WIDGET`]). The channel bar does not step aside
+//!   for item windows (opening one does not cancel it).
 //! - **Top center:** the newest `Announcement` (least time gone, `Announcement::age_ticks`) this
 //!   machine receives in its character's area
 //!   ([`ANNOUNCEMENT_WIDGET`]; the engine sends a dungeon's announcements only to those in it).
@@ -26,9 +30,9 @@ use retreat_engine_api::{
     RetiredEntity, UiGrids, UiHud,
 };
 use retreat_gameplay_api::{
-    ABILITY_KEY_COUNT, AbilityCatalog, AbilityCooldowns, Announcement, CharacterProgress, Health,
-    InArea, KnownAbilities, MapAreas, Protection, ReadoutFact, ReadoutsCovered, SoloPlayer, Vitals,
-    add_gameplay_contract, local_player_id, playing_body,
+    ABILITY_KEY_COUNT, AbilityCatalog, AbilityCooldowns, Announcement, Channel, ChannelNotice,
+    CharacterProgress, Health, InArea, KnownAbilities, MapAreas, Protection, ReadoutFact,
+    ReadoutsCovered, SoloPlayer, Vitals, add_gameplay_contract, local_player_id, playing_body,
 };
 
 pub const XP_WIDGET: &str = "chud_1_xp";
@@ -36,7 +40,11 @@ pub const MANA_WIDGET: &str = "chud_2_mana";
 pub const STAMINA_WIDGET: &str = "chud_3_stamina";
 pub const HEALTH_WIDGET: &str = "chud_4_health";
 pub const ABILITIES_WIDGET: &str = "chud_5_abilities";
+pub const CHANNEL_WIDGET: &str = "chud_channel";
+pub const CHANNEL_NOTICE_WIDGET: &str = "chud_channel_notice";
 pub const PROTECTION_WIDGET: &str = "chud_protection";
+/// How long a [`ChannelNotice`] shows after it changes (placeholder).
+pub const CHANNEL_NOTICE_SECONDS: f32 = 3.0;
 pub const ANNOUNCEMENT_WIDGET: &str = "chud_announcement";
 
 /// Sizes and colors (insert before adding the plugin to change).
@@ -50,6 +58,8 @@ pub struct CrawlerHudConfig {
     pub stamina_color: Color,
     pub mana_color: Color,
     pub xp_color: Color,
+    pub channel_color: Color,
+    pub channel_width: f32,
     pub bar_background: Color,
     /// The facts this HUD draws are left out of the modules' plain text readouts (contract
     /// `ReadoutsCovered`: health, stamina and mana, level and experience, abilities).
@@ -66,6 +76,8 @@ impl Default for CrawlerHudConfig {
             stamina_color: Color::srgb(0.85, 0.7, 0.15),
             mana_color: Color::srgb(0.2, 0.38, 0.9),
             xp_color: Color::srgb(0.55, 0.3, 0.8),
+            channel_color: Color::srgb(0.95, 0.85, 0.35),
+            channel_width: 260.0,
             bar_background: Color::srgba(0.05, 0.05, 0.08, 0.75),
             cover_text_readouts: true,
         }
@@ -117,6 +129,22 @@ impl Plugin for CrawlerHudModulePlugin {
             kind: HudKind::Text { font_size: 18.0 },
             visible: false,
         })
+        .register_hud_widget(HudWidget {
+            id: CHANNEL_WIDGET,
+            anchor: HudAnchor::Center,
+            kind: HudKind::Bar {
+                width: config.channel_width,
+                height: config.bar_height,
+            },
+            visible: false,
+        })
+        .register_hud_widget(HudWidget {
+            id: CHANNEL_NOTICE_WIDGET,
+            anchor: HudAnchor::Center,
+            kind: HudKind::Text { font_size: 18.0 },
+            visible: false,
+        })
+        .init_resource::<ChannelNoticeMemory>()
         .register_hud_widget(HudWidget {
             id: PROTECTION_WIDGET,
             anchor: HudAnchor::Center,
@@ -180,6 +208,27 @@ pub fn protection_line(ticks: u32, tick_seconds: f32) -> String {
         "Protected {} s",
         (ticks as f32 * tick_seconds).ceil() as u32
     )
+}
+
+/// "Extracting 62%" for a channel: its label and how full it is. Pure.
+pub fn channel_line(channel: &Channel) -> String {
+    format!(
+        "{} {}%",
+        channel.action.label(),
+        (channel.fraction() * 100.0).floor() as u32
+    )
+}
+
+/// The last notice serial this machine saw and the ticks it has shown for (render state).
+#[derive(Resource, Debug, Default)]
+struct ChannelNoticeMemory {
+    serial: u32,
+    shown_seconds: f32,
+}
+
+/// Whether a notice that has shown `shown_seconds` so far still shows. Pure.
+pub fn channel_notice_visible(shown_seconds: f32) -> bool {
+    shown_seconds < CHANNEL_NOTICE_SECONDS
 }
 
 /// One line of the HUD: hidden for `None`, else its text, fill (bars) and colors.
@@ -307,6 +356,40 @@ fn show_hud(world: &mut World) {
     lines.push((
         ABILITIES_WIDGET,
         (!abilities.is_empty() && !windows_open).then(|| text(abilities, Color::WHITE)),
+    ));
+    let channel = body.and_then(|body| world.get::<Channel>(body).copied());
+    lines.push((
+        CHANNEL_WIDGET,
+        channel.map(|channel| Line {
+            text: channel_line(&channel),
+            fill: Some(channel.fraction()),
+            style: HudStyle {
+                color: config.channel_color,
+                panel: Some(config.bar_background),
+            },
+        }),
+    ));
+    let notice = body
+        .and_then(|body| world.get::<ChannelNotice>(body).cloned())
+        .filter(|notice| !notice.text.is_empty());
+    let frame_seconds = world.resource::<Time>().delta_secs();
+    let shown = {
+        let mut memory = world.resource_mut::<ChannelNoticeMemory>();
+        match &notice {
+            Some(notice) if notice.serial != memory.serial => {
+                memory.serial = notice.serial;
+                memory.shown_seconds = 0.0;
+            }
+            Some(_) => memory.shown_seconds += frame_seconds,
+            None => {}
+        }
+        channel_notice_visible(memory.shown_seconds)
+    };
+    lines.push((
+        CHANNEL_NOTICE_WIDGET,
+        notice
+            .filter(|_| shown && channel.is_none())
+            .map(|notice| text(notice.text, Color::srgb(1.0, 0.75, 0.3))),
     ));
     let protection = body.and_then(|body| world.get::<Protection>(body).copied());
     lines.push((

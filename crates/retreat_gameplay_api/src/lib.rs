@@ -56,6 +56,7 @@
 //! | combat ([`CombatFaction`], [`HitRequested`], [`HitApplied`], [`CombatantDied`], [`Guard`], [`ForcedMotion`], [`Vitals`]) | see `combat.rs` | |
 //! | progression ([`XpAwarded`], [`CharacterProgress`], [`KnownAbilities`], [`ClassCatalog`], [`AbilityCatalog`]) | see `progression.rs` | |
 //! | loot ([`LootTables`], [`LootPile`], [`LootPileContents`], [`LootPileOpened`], [`LootPileRecord`]) | see `loot.rs` | |
+//! | interaction ([`Channel`], [`ChannelNotice`], [`channel_interruption`]) | see `interaction.rs` | |
 //! | expedition ([`Protection`], [`AttackStarted`], [`Lingering`], [`MapMarker`], [`Announcement`], [`ReviveRequested`], [`GameWorld`], [`EntryPortalSpots`], [`DungeonEntrances`], [`ExtractionSpots`]) | see `expedition.rs` | |
 //! | [`AbilityCooldowns`] (component, shared) | abilities | HUD |
 //! | [`ReadoutsCovered`] (resource) | a HUD module (the facts it draws) | modules with a text readout |
@@ -73,6 +74,7 @@ mod economy;
 mod expedition;
 mod grid_item;
 mod health;
+mod interaction;
 mod item;
 mod item_roll;
 mod item_world;
@@ -138,6 +140,10 @@ pub use grid_item::{
     RolledAffix, WeaponProfile, WeaponStyle, item_entity_name,
 };
 pub use health::{DamageOutcome, Health, RespawnTimer};
+pub use interaction::{
+    Channel, ChannelAction, ChannelInterruption, ChannelNotice, channel_interruption,
+    next_channel_notice,
+};
 pub use item::{
     AmmoSource, GrantRequested, HealRequested, Inventory, ItemCatalog, ItemDefinition, ItemId,
     ItemKind, ItemStack, ItemsLost, LastPickup, owns_weapon, reserve_of,
@@ -270,6 +276,8 @@ pub fn add_gameplay_contract(app: &mut App) {
         .register_net_state::<LootPile>()
         .register_net_state::<Projectile>()
         .register_net_state::<Protection>()
+        .register_net_state::<Channel>()
+        .register_net_state::<ChannelNotice>()
         .register_net_state::<Lingering>()
         .register_net_state::<MapMarker>()
         .register_net_state::<Announcement>()

@@ -14,32 +14,39 @@
 //!   every client in its dungeon however far (`NetZoneWide`), so every minimap there shows it, with
 //!   an announcement. [`ExtractionPortalsConfig::announced`] off would leave portals to be found by
 //!   exploring (only those near receive them).
-//! - **Reaching one:** a living character whose feet come within the portal's reach is sent to the
-//!   city's arrival point (`city_arrival`) at once, carrying everything it carries (its containers
-//!   are its own and stay saved; nothing moves).
+//! - **Using one (the user's reference `World_Interactions_Reference.md`, 2026-12-02):** a living
+//!   character within the portal's reach presses F (`extraction.use`, or the "Extraction" panel's
+//!   button) and **channels** for [`ExtractionPortalsConfig::channel_seconds`] (4 s, placeholder)
+//!   with a progress bar (the contract's `Channel`, drawn by `crawler_hud`); on completion it is
+//!   sent to the city's arrival point (`city_arrival`), carrying everything it carries (its
+//!   containers are its own and stay saved; nothing moves). Moving, being hit, attacking, dying,
+//!   pressing again or the portal closing cancels it with no effect (`channel.rs`). Merely
+//!   walking into the portal no longer extracts.
 //! - **Sound** (crawler phase 6): [`ExtractionPortalsConfig::extraction_sound`] (default `None`:
 //!   silent), heard where the character arrives in the city when its synced [`Extractions`] rises
 //!   (in practice by the traveller: see `sounds.rs`).
 //!
-//! Commands: `extraction.open_now <spot>` (opens one at once, for scripts and the server; not
+//! Commands: `extraction.use` (key F; a player request), `extraction.open_now <spot>` (opens one at once, for scripts and the server; not
 //! from clients), `extraction.open_only <spot>` (the same, but first closes every other open
 //! portal of the map and keeps one already open at that spot: a scripted scene on a real-time
 //! server, where a portal opened by chance would add a second or take the spot; crawler phase 6),
 //! `assert.extraction_portals <count>` (portals this machine sees).
 
+mod channel;
 mod sounds;
 
 pub use sounds::Extractions;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    AppCommandExt, AppNetStateExt, BoxVisual, CommandArgs, CommandOutcome, CommandResult, NetPose,
-    NetState, NetZoneWide, RemoveNetEntity, RetiredEntity, SimulationRng, VisualMotion,
+    AppCommandExt, AppInputExt, AppNetExt, AppNetStateExt, AppUiExt, BoxVisual, CommandArgs,
+    CommandOutcome, CommandResult, InputAction, InputKey, NetPose, NetState, NetZoneWide,
+    PanelAnchor, PanelDirection, RemoveNetEntity, RetiredEntity, SimulationRng, UiButtonEntry,
+    UiPanel, VisualMotion,
 };
 use retreat_gameplay_api::{
-    Announcement, AreaId, CharacterSize, ExtractionSpot, ExtractionSpots, GameplaySystems, Health,
-    MapAreas, MapMarker, MarkerKind, PlayerId, PlayingCharacter, add_gameplay_contract,
-    city_arrival, is_authority, send_character_to, ticks_from_seconds,
+    Announcement, AreaId, ExtractionSpot, ExtractionSpots, GameplaySystems, MapAreas, MapMarker,
+    MarkerKind, add_gameplay_contract, is_authority, ticks_from_seconds,
 };
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +63,11 @@ pub struct ExtractionPortalsConfig {
     pub max_open_per_area: u32,
     /// How near a character's feet must come (horizontal metres).
     pub reach: f32,
+    /// How long extracting is channeled with the progress bar (the user's 4 s, placeholder; 0: at
+    /// the press). Moving, being hit, attacking or the portal closing cancels it.
+    pub channel_seconds: f32,
+    /// How far the feet may drift while channeling before it is cancelled as "moved" (metres).
+    pub cancel_move_metres: f32,
     /// Tell the whole dungeon (decided with the user: on; see the module docs). Off: only those
     /// near see it.
     pub announced: bool,
@@ -71,6 +83,8 @@ impl Default for ExtractionPortalsConfig {
             lifetime_seconds: 90.0,
             max_open_per_area: 1,
             reach: 1.5,
+            channel_seconds: 4.0,
+            cancel_move_metres: 0.3,
             announced: true,
             extraction_sound: None,
         }
@@ -89,6 +103,13 @@ impl NetState for ExtractionPortal {
     const ID: &'static str = "extraction_portals.portal";
 }
 
+pub(crate) const PANEL: &str = "extraction_portal";
+const PANEL_ENTRIES: &[UiButtonEntry] = &[UiButtonEntry {
+    id: "extract",
+    label: "Extract [F]",
+    command_line: "extraction.use",
+}];
+
 /// Adds extraction portals.
 pub struct ExtractionPortalsModulePlugin;
 
@@ -101,10 +122,17 @@ impl Plugin for ExtractionPortalsModulePlugin {
             ("check_seconds", config.check_seconds),
             ("lifetime_seconds", config.lifetime_seconds),
             ("reach", config.reach),
+            ("cancel_move_metres", config.cancel_move_metres),
         ] {
             if !(value.is_finite() && value > 0.0) {
                 panic!("invalid ExtractionPortalsConfig: {name} must be more than 0, got {value}");
             }
+        }
+        if !(config.channel_seconds.is_finite() && config.channel_seconds >= 0.0) {
+            panic!(
+                "invalid ExtractionPortalsConfig: channel_seconds must be 0 or more, got {}",
+                config.channel_seconds
+            );
         }
         if config.open_chance_percent > 100 {
             panic!("invalid ExtractionPortalsConfig: open_chance_percent goes from 0 to 100");
@@ -115,6 +143,22 @@ impl Plugin for ExtractionPortalsModulePlugin {
         app.register_net_state::<ExtractionPortal>()
             .register_net_state::<Extractions>()
             .init_resource::<PortalClock>()
+            .init_resource::<channel::ChannelEvents>()
+            .register_command("extraction.use", "extraction.use", channel::use_command)
+            .allow_client_command("extraction.use")
+            .register_action(InputAction {
+                id: "extraction_use",
+                command_line: "extraction.use",
+                default_keys: &[InputKey::F],
+            })
+            .register_panel(UiPanel {
+                id: PANEL,
+                title: Some("Extraction"),
+                anchor: PanelAnchor::TopLeft,
+                direction: PanelDirection::Column,
+                entries: PANEL_ENTRIES,
+                visible: false,
+            })
             .register_command(
                 "extraction.open_now",
                 "extraction.open_now <spot>",
@@ -132,12 +176,7 @@ impl Plugin for ExtractionPortalsModulePlugin {
             )
             .add_systems(
                 FixedUpdate,
-                (
-                    sounds::attach_extractions,
-                    age_portals,
-                    open_by_chance,
-                    extract_arrivals,
-                )
+                (sounds::attach_extractions, age_portals, open_by_chance)
                     .chain()
                     .in_set(GameplaySystems::Drops),
             )
@@ -145,7 +184,13 @@ impl Plugin for ExtractionPortalsModulePlugin {
                 FixedUpdate,
                 sounds::play_extraction_sounds.after(GameplaySystems::Respawned),
             )
-            .add_systems(Update, dress_portals);
+            .add_systems(
+                FixedUpdate,
+                (channel::read_events, channel::run_channels)
+                    .chain()
+                    .in_set(GameplaySystems::Rewards),
+            )
+            .add_systems(Update, (dress_portals, channel::show_panel));
     }
 }
 
@@ -172,7 +217,7 @@ fn spots_by_area(areas: &MapAreas, spots: &[ExtractionSpot]) -> Vec<(AreaId, Vec
 }
 
 /// Open portals: entity, portal, position.
-fn open_portals(world: &mut World) -> Vec<(Entity, ExtractionPortal, Vec3)> {
+pub(crate) fn open_portals(world: &mut World) -> Vec<(Entity, ExtractionPortal, Vec3)> {
     let mut query = world.query_filtered::<(Entity, &Name, &ExtractionPortal, &NetPose), (
         Without<RetiredEntity>,
         Without<RemoveNetEntity>,
@@ -282,43 +327,6 @@ fn open_by_chance(world: &mut World) {
         let pick = (rng.0.next_u64() % free.len() as u64) as usize;
         let spot = free[pick].clone();
         open_portal(world, &spot);
-    }
-}
-
-/// Living characters that reach an open portal are back in the city.
-fn extract_arrivals(world: &mut World) {
-    if !is_authority(world) {
-        return;
-    }
-    let portals = open_portals(world);
-    if portals.is_empty() {
-        return;
-    }
-    let size = *world.resource::<CharacterSize>();
-    let mut bodies = world.query_filtered::<(Entity, &Name, &Transform, Option<&Health>), (
-        With<PlayingCharacter>,
-        With<PlayerId>,
-        Without<RetiredEntity>,
-    )>();
-    let mut reaching: Vec<(String, Entity)> = bodies
-        .iter(world)
-        .filter(|(_, _, _, health)| health.is_none_or(|health| health.is_alive()))
-        .filter(|(_, _, transform, _)| {
-            let feet = size.feet(transform.translation);
-            portals
-                .iter()
-                .any(|(_, portal, at)| at.xz().distance(feet.xz()) <= portal.reach)
-        })
-        .map(|(entity, name, _, _)| (name.to_string(), entity))
-        .collect();
-    reaching.sort();
-    for (_, body) in reaching {
-        let Some(place) = city_arrival(world, Some(body)) else {
-            error!("extraction_portals: the map has no home area spawn point to return to");
-            return;
-        };
-        send_character_to(world, body, place);
-        sounds::count_extraction(world, body, place.feet);
     }
 }
 

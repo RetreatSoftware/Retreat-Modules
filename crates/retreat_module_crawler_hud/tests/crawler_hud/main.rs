@@ -166,3 +166,57 @@ fn the_hud_follows_the_character_and_hides_what_it_lacks() {
     }
     assert!(widget(&app, ANNOUNCEMENT_WIDGET).visible);
 }
+
+#[test]
+fn a_channel_shows_a_filling_bar_and_its_cancel_notice_for_a_few_seconds() {
+    let mut channel = Channel::start(ChannelAction::Extract, 200, Vec3::ZERO);
+    assert_eq!(channel_line(&channel), "Extracting 0%");
+    channel.ticks_left = 100;
+    assert_eq!(channel_line(&channel), "Extracting 50%");
+    channel.ticks_left = 1;
+    assert_eq!(channel_line(&channel), "Extracting 99%");
+    assert!(channel_notice_visible(0.0));
+    assert!(channel_notice_visible(2.9));
+    assert!(!channel_notice_visible(3.0));
+
+    let mut app = app();
+    let body = app
+        .world_mut()
+        .spawn((
+            PlayerId(0),
+            PlayingCharacter {
+                id: CharacterId("ada-1".to_string()),
+                name: "Ada".to_string(),
+                account: AccountId("ada".to_string()),
+            },
+            InArea(AreaId("dungeon".to_string())),
+        ))
+        .id();
+    app.update();
+    assert!(!widget(&app, CHANNEL_WIDGET).visible, "no channel, no bar");
+    app.world_mut().entity_mut(body).insert(Channel::start(
+        ChannelAction::Extract,
+        200,
+        Vec3::ZERO,
+    ));
+    app.update();
+    let bar = widget(&app, CHANNEL_WIDGET);
+    assert!(bar.visible);
+    assert_eq!(bar.text, "Extracting 0%");
+    app.world_mut()
+        .entity_mut(body)
+        .remove::<Channel>()
+        .insert(ChannelNotice {
+            text: "Cancelled: you moved".to_string(),
+            serial: 1,
+        });
+    app.update();
+    assert!(!widget(&app, CHANNEL_WIDGET).visible);
+    let notice = widget(&app, CHANNEL_NOTICE_WIDGET);
+    assert!(notice.visible);
+    assert_eq!(notice.text, "Cancelled: you moved");
+    assert!(
+        retreat_engine_api::ui_text_width("Cancelled: you were hit", 18.0)
+            <= retreat_engine_api::HUD_TEXT_WIDTH
+    );
+}

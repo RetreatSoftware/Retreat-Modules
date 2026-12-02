@@ -106,6 +106,25 @@ fn ok(app: &mut App, line: &str) {
     run(app, line).unwrap_or_else(|error| panic!("`{line}` failed: {error}"));
 }
 
+/// Ticks of a 2 s channel at 64 ticks a second.
+const CHANNEL_TICKS: usize = 128;
+
+/// Presses `line` and waits out the whole channel: the trip is done when this returns.
+fn channeled(app: &mut App, line: &str) {
+    ok(app, line);
+    for _ in 0..CHANNEL_TICKS {
+        tick(app);
+    }
+}
+
+fn enter(app: &mut App) {
+    channeled(app, "portal.enter");
+}
+
+fn leave(app: &mut App) {
+    channeled(app, "portal.leave");
+}
+
 /// The arrival announcements this machine has: place and text (each sent to the whole dungeon).
 fn announcements(app: &mut App) -> Vec<(Vec3, String)> {
     let world = app.world_mut();
@@ -137,7 +156,7 @@ fn everyone_arrives_at_the_dungeons_fixed_entrance_and_the_dungeon_is_told() {
     tick(&mut app);
     ok(&mut app, "assert.entrance_portals 1");
     let body = ada(&mut app, Vec3::new(0.5, 0.0, -25.0), 3);
-    ok(&mut app, "portal.enter");
+    enter(&mut app);
     let world = app.world();
     let feet = world.get::<PhysicsTeleport>(body).expect("sent").0 - Vec3::Y * 0.9;
     assert!(
@@ -161,7 +180,7 @@ fn everyone_arrives_at_the_dungeons_fixed_entrance_and_the_dungeon_is_told() {
     app.world_mut()
         .entity_mut(body)
         .insert(Transform::from_xyz(0.0, 0.9, -25.0));
-    ok(&mut app, "portal.enter");
+    enter(&mut app);
     let again = app.world().get::<PhysicsTeleport>(body).unwrap().0 - Vec3::Y * 0.9;
     assert!(again.distance(ENTRANCE) < 1.0e-3);
     assert_eq!(announcements(&mut app).len(), 2);
@@ -179,9 +198,9 @@ fn everyone_arrives_at_the_dungeons_fixed_entrance_and_the_dungeon_is_told() {
 fn the_entrance_lets_the_arrival_out_only_right_after_arriving() {
     let mut app = app();
     let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
-    ok(&mut app, "portal.enter");
+    enter(&mut app);
     stand_at_arrival(&mut app, body);
-    ok(&mut app, "portal.leave");
+    leave(&mut app);
     let home = app
         .world()
         .get::<PhysicsTeleport>(body)
@@ -199,7 +218,7 @@ fn the_entrance_lets_the_arrival_out_only_right_after_arriving() {
         .entity_mut(body)
         .insert(Transform::from_xyz(0.0, 0.9, -25.0))
         .remove::<PhysicsTeleport>();
-    ok(&mut app, "portal.enter");
+    enter(&mut app);
     stand_at_arrival(&mut app, body);
     for _ in 0..319 {
         tick(&mut app);
@@ -217,7 +236,7 @@ fn the_entrance_lets_the_arrival_out_only_right_after_arriving() {
     app.world_mut()
         .entity_mut(body)
         .insert(Transform::from_xyz(0.0, 0.9, -25.0));
-    ok(&mut app, "portal.enter");
+    enter(&mut app);
     app.world_mut()
         .entity_mut(body)
         .insert(Transform::from_xyz(515.0, 0.9, 0.0))
@@ -245,7 +264,7 @@ fn a_character_above_the_maximum_entry_level_is_refused_and_underleveled_entry_i
     );
     assert!(announcements(&mut app).is_empty(), "nothing announced");
     app.world_mut().entity_mut(body).insert(CharacterLevel(1));
-    ok(&mut app, "portal.enter");
+    enter(&mut app);
     assert!(app.world().get::<PhysicsTeleport>(body).is_some());
     ok(&mut app, "assert.portal_notice");
     assert!(may_enter(9, Some(9)));
@@ -266,7 +285,7 @@ fn away_from_a_portal_nothing_happens_but_a_notice() {
 fn protection_lasts_its_time_and_ends_at_once_on_an_attack() {
     let mut app = app();
     let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
-    ok(&mut app, "portal.enter");
+    enter(&mut app);
     ok(&mut app, "assert.protected ada");
     // 4 s at 64 ticks a second.
     for _ in 0..255 {
@@ -279,7 +298,7 @@ fn protection_lasts_its_time_and_ends_at_once_on_an_attack() {
     app.world_mut()
         .entity_mut(body)
         .insert(Transform::from_xyz(0.0, 0.9, -25.0));
-    ok(&mut app, "portal.enter");
+    enter(&mut app);
     tick(&mut app);
     ok(&mut app, "assert.protected ada");
     app.world_mut()
@@ -296,7 +315,7 @@ fn an_arrival_announcement_is_gone_after_its_time() {
         ..EntryPortalsConfig::default()
     });
     ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
-    ok(&mut app, "portal.enter");
+    enter(&mut app);
     assert_eq!(announcements(&mut app).len(), 1);
     for _ in 0..70 {
         tick(&mut app);
@@ -329,7 +348,7 @@ fn entering_and_leaving_are_heard_once_each_where_the_character_arrives() {
     tick(&mut app);
     tick(&mut app);
     assert!(heard(&mut app).is_empty());
-    ok(&mut app, "portal.enter");
+    enter(&mut app);
     tick(&mut app);
     assert_eq!(
         heard(&mut app),
@@ -340,7 +359,7 @@ fn entering_and_leaving_are_heard_once_each_where_the_character_arrives() {
         tick(&mut app);
     }
     assert!(heard(&mut app).is_empty(), "a trip is heard once");
-    ok(&mut app, "portal.leave");
+    leave(&mut app);
     tick(&mut app);
     assert_eq!(
         heard(&mut app),
@@ -353,7 +372,7 @@ fn trips_are_silent_by_default() {
     let mut app = app();
     let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
     tick(&mut app);
-    ok(&mut app, "portal.enter");
+    enter(&mut app);
     tick(&mut app);
     assert_eq!(app.world().get::<PortalTrips>(body).unwrap().trips, 1);
     assert!(heard(&mut app).is_empty());
@@ -370,4 +389,171 @@ fn a_too_loud_portal_names_its_field() {
             ..EntryPortalsConfig::default()
         })
         .add_plugins(EntryPortalsModulePlugin);
+}
+
+/// A cancel notice and what makes it happen.
+type Interruption = (&'static str, fn(&mut App, Entity));
+
+fn channel_of(app: &App, body: Entity) -> Option<Channel> {
+    app.world().get::<Channel>(body).copied()
+}
+
+fn channel_notice(app: &App, body: Entity) -> String {
+    app.world()
+        .get::<ChannelNotice>(body)
+        .map_or(String::new(), |notice| notice.text.clone())
+}
+
+#[test]
+fn the_trip_happens_only_when_the_channel_completes() {
+    let mut app = app();
+    let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
+    ok(&mut app, "portal.enter");
+    let started = channel_of(&app, body).expect("a channel started");
+    assert_eq!(started.action, ChannelAction::EnterDungeon);
+    assert_eq!(started.total_ticks, CHANNEL_TICKS as u32);
+    assert!(
+        app.world().get::<PhysicsTeleport>(body).is_none(),
+        "not yet"
+    );
+    for _ in 0..CHANNEL_TICKS - 1 {
+        tick(&mut app);
+    }
+    let almost = channel_of(&app, body).expect("still channeling");
+    assert!(almost.fraction() > 0.99 && almost.fraction() < 1.0);
+    assert!(
+        app.world().get::<PhysicsTeleport>(body).is_none(),
+        "not yet"
+    );
+    tick(&mut app);
+    assert!(channel_of(&app, body).is_none(), "the channel ended");
+    assert!(app.world().get::<PhysicsTeleport>(body).is_some(), "sent");
+}
+
+#[test]
+fn moving_a_hit_an_attack_or_death_cancel_the_channel_with_no_trip() {
+    let cases: [Interruption; 4] = [
+        ("Cancelled: you moved", |app, body| {
+            app.world_mut()
+                .entity_mut(body)
+                .insert(Transform::from_xyz(2.0, 0.9, -25.0));
+        }),
+        ("Cancelled: you were hit", |app, body| {
+            app.world_mut().write_message(HitApplied {
+                target: body,
+                attacker: None,
+                amount: 5,
+                kind: HitKind::Melee,
+                blocked: false,
+                remaining: 20,
+            });
+        }),
+        ("Cancelled: you attacked", |app, body| {
+            app.world_mut()
+                .write_message(AttackStarted { attacker: body });
+        }),
+        ("Cancelled", |app, body| {
+            let mut health = Health::full(10);
+            health.apply_damage(10);
+            app.world_mut().entity_mut(body).insert(health);
+        }),
+    ];
+    for (text, interrupt) in cases {
+        let mut app = app();
+        let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
+        ok(&mut app, "portal.enter");
+        for _ in 0..40 {
+            tick(&mut app);
+        }
+        assert!(channel_of(&app, body).is_some(), "{text}: still going");
+        interrupt(&mut app, body);
+        tick(&mut app);
+        assert!(channel_of(&app, body).is_none(), "{text}: cancelled");
+        assert_eq!(channel_notice(&app, body), text);
+        for _ in 0..CHANNEL_TICKS {
+            tick(&mut app);
+        }
+        assert!(
+            app.world().get::<PhysicsTeleport>(body).is_none(),
+            "{text}: no trip"
+        );
+    }
+}
+
+#[test]
+fn a_blocked_hit_does_not_cancel_and_pressing_again_does() {
+    let mut app = app();
+    let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
+    ok(&mut app, "portal.enter");
+    app.world_mut().write_message(HitApplied {
+        target: body,
+        attacker: None,
+        amount: 0,
+        kind: HitKind::Melee,
+        blocked: true,
+        remaining: 20,
+    });
+    tick(&mut app);
+    assert!(
+        channel_of(&app, body).is_some(),
+        "a blocked hit costs nothing"
+    );
+    ok(&mut app, "portal.interact");
+    assert!(channel_of(&app, body).is_none(), "pressing again cancels");
+    assert_eq!(channel_notice(&app, body), "Cancelled");
+    for _ in 0..CHANNEL_TICKS {
+        tick(&mut app);
+    }
+    assert!(app.world().get::<PhysicsTeleport>(body).is_none());
+}
+
+#[test]
+fn the_interact_key_enters_in_a_city_portal_and_leaves_in_the_entrance() {
+    let mut app = app();
+    let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
+    channeled(&mut app, "portal.interact");
+    let at = app.world().get::<PhysicsTeleport>(body).expect("entered").0;
+    assert!((at - Vec3::Y * 0.9).distance(ENTRANCE) < 1.0e-3);
+    stand_at_arrival(&mut app, body);
+    ok(&mut app, "portal.interact");
+    assert_eq!(
+        channel_of(&app, body).map(|channel| channel.action),
+        Some(ChannelAction::LeaveEntrance)
+    );
+    for _ in 0..CHANNEL_TICKS {
+        tick(&mut app);
+    }
+    assert_eq!(app.world().get::<InArea>(body).unwrap().0.0, "city");
+}
+
+#[test]
+fn a_leave_channel_started_in_time_completes_after_the_way_out_closed() {
+    let mut app = app();
+    app.insert_resource(EntryPortalsConfig {
+        way_out_seconds: 1.0,
+        ..EntryPortalsConfig::default()
+    });
+    let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
+    enter(&mut app);
+    stand_at_arrival(&mut app, body);
+    ok(&mut app, "portal.leave");
+    assert!(channel_of(&app, body).is_some());
+    for _ in 0..CHANNEL_TICKS {
+        tick(&mut app);
+    }
+    ok(&mut app, "assert.way_out ada no");
+    assert_eq!(app.world().get::<InArea>(body).unwrap().0.0, "city");
+}
+
+#[test]
+fn zero_seconds_is_an_instant_trip() {
+    let mut app = app();
+    app.insert_resource(EntryPortalsConfig {
+        enter_seconds: 0.0,
+        ..EntryPortalsConfig::default()
+    });
+    let body = ada(&mut app, Vec3::new(0.0, 0.0, -25.0), 1);
+    ok(&mut app, "portal.enter");
+    assert!(channel_of(&app, body).is_none());
+    assert!(app.world().get::<PhysicsTeleport>(body).is_some());
 }

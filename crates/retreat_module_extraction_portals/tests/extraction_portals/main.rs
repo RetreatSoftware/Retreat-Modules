@@ -18,6 +18,7 @@ fn app_with(config: ExtractionPortalsConfig) -> App {
         .insert_resource(config)
         .add_plugins(ExtractionPortalsModulePlugin);
     let world = app.world_mut();
+    world.insert_resource(SoloPlayer(Some(PlayerId(0))));
     let rules = |safe: bool| AreaRules {
         safe,
         pvp: !safe,
@@ -65,13 +66,25 @@ fn quick(chance: u32) -> ExtractionPortalsConfig {
     ExtractionPortalsConfig {
         check_seconds: 1.0,
         open_chance_percent: chance,
-        lifetime_seconds: 2.0,
+        // Longer than the 4 s channel, so a portal outlives an extraction.
+        lifetime_seconds: 30.0,
         ..ExtractionPortalsConfig::default()
     }
 }
 
 fn tick(app: &mut App) {
     app.world_mut().run_schedule(FixedUpdate);
+}
+
+/// Ticks of the default 4 s channel at 64 ticks a second.
+const CHANNEL_TICKS: usize = 256;
+
+/// Presses `extraction.use` and waits out the whole channel.
+fn extract(app: &mut App) {
+    run(app, "extraction.use").unwrap();
+    for _ in 0..CHANNEL_TICKS {
+        tick(app);
+    }
 }
 
 fn run(app: &mut App, line: &str) -> CommandResult {
@@ -112,7 +125,10 @@ fn character(app: &mut App, x: f32) -> Entity {
 
 #[test]
 fn a_sure_chance_opens_one_portal_per_area_at_a_spot_and_it_closes_after_its_time() {
-    let mut app = app(quick(100));
+    let mut app = app(ExtractionPortalsConfig {
+        lifetime_seconds: 2.0,
+        ..quick(100)
+    });
     for _ in 0..64 {
         tick(&mut app);
     }
@@ -149,7 +165,12 @@ fn reaching_an_open_portal_returns_to_the_city_with_everything() {
     let ada = character(&mut app, 499.0);
     run(&mut app, "extraction.open_now middle").unwrap();
     run(&mut app, "assert.extraction_portals 1").unwrap();
-    tick(&mut app);
+    // Walking into the portal is no longer enough.
+    for _ in 0..10 {
+        tick(&mut app);
+    }
+    assert!(app.world().get::<PhysicsTeleport>(ada).is_none());
+    extract(&mut app);
     let world = app.world();
     let to = world.get::<PhysicsTeleport>(ada).expect("extracted").0;
     assert_eq!(to - Vec3::Y * 0.9, Vec3::new(0.0, 0.0, 8.0));
@@ -177,9 +198,20 @@ fn the_dead_and_the_far_do_not_extract() {
     let mut health = Health::full(10);
     health.apply_damage(10);
     app.world_mut().entity_mut(dead).insert(health);
-    tick(&mut app);
+    app.world_mut()
+        .entity_mut(far)
+        .insert(Transform::from_xyz(520.0, 0.9, 0.0));
+    extract(&mut app);
     assert!(app.world().get::<PhysicsTeleport>(far).is_none());
+    assert!(
+        app.world().get::<Channel>(far).is_none(),
+        "no channel when far"
+    );
+    app.world_mut()
+        .insert_resource(SoloPlayer(Some(PlayerId(1))));
+    extract(&mut app);
     assert!(app.world().get::<PhysicsTeleport>(dead).is_none());
+    assert!(app.world().get::<Channel>(dead).is_none());
     let error = run(&mut app, "extraction.open_now nowhere").unwrap_err();
     assert!(
         error.to_string().contains("spots: west, middle, east"),
@@ -258,7 +290,7 @@ fn an_extraction_is_heard_once_where_the_character_arrives() {
     app.world_mut()
         .entity_mut(ada)
         .insert(Transform::from_xyz(500.0, 0.9, 0.0));
-    tick(&mut app);
+    extract(&mut app);
     assert_eq!(
         heard(&mut app),
         [(
@@ -283,7 +315,7 @@ fn extractions_are_silent_by_default() {
     let ada = character(&mut app, 499.0);
     tick(&mut app);
     run(&mut app, "extraction.open_now middle").unwrap();
-    tick(&mut app);
+    extract(&mut app);
     assert_eq!(app.world().get::<Extractions>(ada).unwrap().count, 1);
     assert!(heard(&mut app).is_empty());
 }
@@ -295,4 +327,99 @@ fn a_too_loud_extraction_names_its_field() {
         extraction_sound: Some(SoundCue::new("sounds/extraction.wav", 99.0)),
         ..quick(0)
     });
+}
+
+/// A cancel notice and what makes it happen.
+type Interruption = (&'static str, fn(&mut App, Entity));
+
+fn channel_of(app: &App, body: Entity) -> Option<Channel> {
+    app.world().get::<Channel>(body).copied()
+}
+
+#[test]
+fn the_extraction_happens_only_when_the_channel_completes() {
+    let mut app = app(quick(0));
+    let ada = character(&mut app, 499.0);
+    run(&mut app, "extraction.open_now middle").unwrap();
+    run(&mut app, "extraction.use").unwrap();
+    let started = channel_of(&app, ada).expect("a channel started");
+    assert_eq!(started.action, ChannelAction::Extract);
+    assert_eq!(started.total_ticks, CHANNEL_TICKS as u32);
+    for _ in 0..CHANNEL_TICKS - 1 {
+        tick(&mut app);
+    }
+    assert!(app.world().get::<PhysicsTeleport>(ada).is_none(), "not yet");
+    assert!(channel_of(&app, ada).unwrap().fraction() > 0.99);
+    tick(&mut app);
+    assert!(channel_of(&app, ada).is_none());
+    assert!(app.world().get::<PhysicsTeleport>(ada).is_some(), "sent");
+}
+
+#[test]
+fn moving_a_hit_an_attack_or_the_portal_closing_cancel_it_and_pressing_again_too() {
+    let cases: [Interruption; 5] = [
+        ("Cancelled: you moved", |app, body| {
+            app.world_mut()
+                .entity_mut(body)
+                .insert(Transform::from_xyz(500.5, 0.9, 0.0));
+        }),
+        ("Cancelled: you were hit", |app, body| {
+            app.world_mut().write_message(HitApplied {
+                target: body,
+                attacker: None,
+                amount: 3,
+                kind: HitKind::Melee,
+                blocked: false,
+                remaining: 7,
+            });
+        }),
+        ("Cancelled: you attacked", |app, body| {
+            app.world_mut()
+                .write_message(AttackStarted { attacker: body });
+        }),
+        ("Cancelled: the portal closed", |app, _| {
+            run(app, "extraction.open_only west").unwrap();
+        }),
+        ("Cancelled", |app, _| {
+            run(app, "extraction.use").unwrap();
+        }),
+    ];
+    for (text, interrupt) in cases {
+        let mut app = app(quick(0));
+        let ada = character(&mut app, 499.0);
+        run(&mut app, "extraction.open_now middle").unwrap();
+        run(&mut app, "extraction.use").unwrap();
+        for _ in 0..40 {
+            tick(&mut app);
+        }
+        assert!(channel_of(&app, ada).is_some(), "{text}: going");
+        interrupt(&mut app, ada);
+        tick(&mut app);
+        assert!(channel_of(&app, ada).is_none(), "{text}: cancelled");
+        assert_eq!(
+            app.world().get::<ChannelNotice>(ada).unwrap().text,
+            text,
+            "{text}"
+        );
+        for _ in 0..CHANNEL_TICKS {
+            tick(&mut app);
+        }
+        assert!(
+            app.world().get::<PhysicsTeleport>(ada).is_none(),
+            "{text}: no trip"
+        );
+    }
+}
+
+#[test]
+fn zero_seconds_extracts_at_the_press() {
+    let mut app = app(ExtractionPortalsConfig {
+        channel_seconds: 0.0,
+        ..quick(0)
+    });
+    let ada = character(&mut app, 499.0);
+    run(&mut app, "extraction.open_now middle").unwrap();
+    run(&mut app, "extraction.use").unwrap();
+    assert!(channel_of(&app, ada).is_none());
+    assert!(app.world().get::<PhysicsTeleport>(ada).is_some());
 }

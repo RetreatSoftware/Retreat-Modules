@@ -118,6 +118,8 @@ fn the_contract_registers_the_shared_net_state() {
             "gameplay.active_buffs",
             "gameplay.announcement",
             "gameplay.attack_slow",
+            "gameplay.channel",
+            "gameplay.channel_notice",
             "gameplay.character_level",
             "gameplay.character_progress",
             "gameplay.character_stats",
@@ -549,4 +551,51 @@ mod shops {
         assert!(ContainerKind::Vendor.is_shop() && ContainerKind::Market.is_shop());
         assert!(!ContainerKind::TradeView.is_shop());
     }
+}
+
+#[test]
+fn a_channel_fills_from_zero_to_one_and_never_below_one_tick() {
+    let mut channel = Channel::start(ChannelAction::Extract, 4, Vec3::new(1.0, 0.0, 2.0));
+    assert_eq!(channel.fraction(), 0.0);
+    channel.ticks_left = 1;
+    assert_eq!(channel.fraction(), 0.75);
+    channel.ticks_left = 0;
+    assert_eq!(channel.fraction(), 1.0);
+    assert_eq!(
+        Channel::start(ChannelAction::Extract, 0, Vec3::ZERO).total_ticks,
+        1
+    );
+}
+
+#[test]
+fn a_channel_is_interrupted_by_death_a_hit_an_attack_or_moving_in_that_order() {
+    let start = Vec2::new(1.0, 2.0);
+    let here = Vec3::new(1.1, 0.0, 2.0);
+    let far = Vec3::new(2.0, 0.0, 2.0);
+    let check =
+        |feet, alive, hurt, attacked| channel_interruption(start, feet, 0.3, alive, hurt, attacked);
+    assert_eq!(check(here, true, false, false), None);
+    assert_eq!(
+        check(far, true, false, false),
+        Some(ChannelInterruption::Moved)
+    );
+    assert_eq!(
+        check(here, true, false, true),
+        Some(ChannelInterruption::Attacked)
+    );
+    assert_eq!(
+        check(far, true, true, true),
+        Some(ChannelInterruption::Hurt)
+    );
+    assert_eq!(
+        check(far, false, true, true),
+        Some(ChannelInterruption::Died)
+    );
+}
+
+#[test]
+fn the_same_channel_notice_twice_has_two_serials() {
+    let first = next_channel_notice(None, "Cancelled: you moved");
+    let second = next_channel_notice(Some(&first), "Cancelled: you moved");
+    assert_eq!((first.serial, second.serial), (1, 2));
 }

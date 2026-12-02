@@ -2,19 +2,14 @@
 //! random arrival point): where everyone arrives, the arrival announcements and the short way out.
 
 use bevy::prelude::*;
-use retreat_engine_api::{
-    CommandArgs, CommandOutcome, CommandResult, NetPose, NetState, NetZoneWide, RemoveNetEntity,
-    RetiredEntity,
-};
+use retreat_engine_api::{NetPose, NetState, NetZoneWide, RemoveNetEntity, RetiredEntity};
 use retreat_gameplay_api::{
-    Announcement, CharacterSize, DungeonEntrance, DungeonEntrances, Health, MapMarker, MarkerKind,
-    Protection, actor, city_arrival, is_authority, playing_body, refused, route_request,
-    send_character_to, ticks_from_seconds,
+    Announcement, CharacterSize, DungeonEntrance, DungeonEntrances, MapMarker, MarkerKind,
+    is_authority, ticks_from_seconds,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::EntryPortalsConfig;
-use crate::commands::notice;
 
 /// The text everyone in the dungeon reads when someone arrives (short: it must fit the HUD's text
 /// box).
@@ -136,42 +131,4 @@ pub(crate) fn entrance_at(world: &World, body: Entity) -> Option<DungeonEntrance
     let center = world.get::<Transform>(body)?.translation;
     let feet = world.resource::<CharacterSize>().feet(center);
     world.resource::<DungeonEntrances>().near(feet).cloned()
-}
-
-/// `portal.leave`: a player request: back to the city through the entrance, only for a character
-/// that arrived less than the way-out time ago and stands in it.
-pub(crate) fn leave_command(world: &mut World, args: &CommandArgs) -> CommandResult {
-    args.expect_count(0)?;
-    if !route_request(world, "portal.leave".to_string()) {
-        return Ok(CommandOutcome::Continue);
-    }
-    let player = actor(world, args)?;
-    let Some((body, _)) = playing_body(world, player) else {
-        return refused(world, args, "you are not playing a character");
-    };
-    if world
-        .get::<Health>(body)
-        .is_some_and(|health| !health.is_alive())
-    {
-        return Ok(CommandOutcome::Continue);
-    }
-    if world.get::<WayOut>(body).is_none() {
-        notice(world, body, "The way out is closed");
-        return Ok(CommandOutcome::Continue);
-    }
-    if entrance_at(world, body).is_none() {
-        notice(world, body, "Stand in the entrance to leave");
-        return Ok(CommandOutcome::Continue);
-    }
-    let Some(place) = city_arrival(world, Some(body)) else {
-        return Err(args.failure("the map has no home area spawn point to return to"));
-    };
-    send_character_to(world, body, place);
-    crate::sounds::count_trip(world, body, place.feet);
-    world
-        .entity_mut(body)
-        .remove::<WayOut>()
-        .remove::<Protection>();
-    notice(world, body, "");
-    Ok(CommandOutcome::Continue)
 }
