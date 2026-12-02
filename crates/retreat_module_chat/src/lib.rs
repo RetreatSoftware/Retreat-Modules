@@ -173,7 +173,7 @@ impl Plugin for ChatModulePlugin {
             .register_panel(UiPanel {
                 id: PANEL,
                 title: None,
-                anchor: PanelAnchor::TopRight,
+                anchor: PanelAnchor::BottomLeft,
                 direction: PanelDirection::Column,
                 entries: &[],
                 visible: false,

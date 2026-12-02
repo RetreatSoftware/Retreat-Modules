@@ -24,11 +24,10 @@
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    AppCommandExt, AppHudExt, AppInputExt, AppUiExt, CommandArgs, CommandOutcome, CommandResult,
+    AppCommandExt, AppHudExt, AppInputExt, CommandArgs, CommandOutcome, CommandResult,
     CursorCapture, HudAnchor, HudKind, HudStyle, HudWidget, InputAction, InputKey, NetLocalClient,
-    PanelAnchor, PanelDirection, RemoveNetEntity, RetiredEntity, UiButtonEntry, UiGridItem,
-    UiGridShape, UiGridSlot, UiGridSystems, UiGridView, UiGrids, UiHud, UiPanel, UiPanels,
-    UiTooltipLine,
+    RemoveNetEntity, RetiredEntity, UiGridItem, UiGridShape, UiGridSlot, UiGridSystems, UiGridView,
+    UiGrids, UiHud, UiTooltipLine,
 };
 use retreat_gameplay_api::{
     CharacterStats, ContainerFooter, ContainerKind, ContainerLayout, EquipSlot, GridItemCatalog,
@@ -61,12 +60,6 @@ pub struct ContainerWindows {
     pub open: bool,
 }
 
-const PANEL: &str = "container_ui";
-const PANEL_ENTRIES: &[UiButtonEntry] = &[UiButtonEntry {
-    id: "toggle",
-    label: "Inventory (I)",
-    command_line: "container_ui.toggle",
-}];
 const NOTICE_WIDGET: &str = "item_notice";
 const REQUIREMENT_MET: Color = Color::srgb(0.6, 0.6, 0.65);
 const REQUIREMENT_MISSED: Color = Color::srgb(0.95, 0.3, 0.3);
@@ -107,14 +100,6 @@ impl Plugin for ContainerUiModulePlugin {
                 id: "container_ui_close",
                 command_line: "container_ui.close",
                 default_keys: &[InputKey::Escape],
-            })
-            .register_panel(UiPanel {
-                id: PANEL,
-                title: None,
-                anchor: PanelAnchor::TopRight,
-                direction: PanelDirection::Column,
-                entries: PANEL_ENTRIES,
-                visible: false,
             })
             .register_hud_widget(HudWidget {
                 id: NOTICE_WIDGET,
@@ -382,13 +367,6 @@ fn show_containers(world: &mut World, mut chest_was_open: Local<bool>) {
         *world.resource::<SoloPlayer>(),
     );
     let playing = player.and_then(|player| playing_body(world, player));
-    let panel_visible = playing.is_some();
-    if world.resource::<UiPanels>().is_visible(PANEL) != panel_visible {
-        world
-            .resource_mut::<UiPanels>()
-            .set_visible(PANEL, panel_visible)
-            .expect("registered");
-    }
     let mut wanted: Vec<(&'static str, UiGridView)> = Vec::new();
     if let Some((body, character)) = playing {
         let containers: Vec<ItemContainer> = world

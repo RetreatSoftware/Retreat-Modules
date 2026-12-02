@@ -484,3 +484,49 @@ fn log_in_and_create_with_an_empty_name_say_to_type_one() {
     assert_eq!(notice(&mut app), "", "a create replaces the hint");
     assert!(failure(&mut app, "account.show_notice").contains("give the text"));
 }
+
+#[test]
+fn escape_opens_the_pause_menu_with_log_out_only_while_playing() {
+    let mut app = app();
+    ok(&mut app, "account.login Alice");
+    ok(&mut app, "account.create Bob");
+    // Not playing: the command does nothing.
+    ok(&mut app, "account.toggle_pause_menu");
+    app.update();
+    assert!(
+        !app.world()
+            .resource::<UiPanels>()
+            .is_visible("account_playing")
+    );
+    ok(&mut app, "account.play_picked");
+    app.update();
+    assert!(
+        !app.world()
+            .resource::<UiPanels>()
+            .is_visible("account_playing"),
+        "playing shows no Log out button until Escape"
+    );
+    ok(&mut app, "account.toggle_pause_menu");
+    app.update();
+    assert!(
+        app.world()
+            .resource::<UiPanels>()
+            .is_visible("account_playing")
+    );
+    ok(&mut app, "account.toggle_pause_menu");
+    app.update();
+    assert!(
+        !app.world()
+            .resource::<UiPanels>()
+            .is_visible("account_playing")
+    );
+    // An open menu closes when the character logs out.
+    ok(&mut app, "account.toggle_pause_menu");
+    ok(&mut app, "account.logout");
+    app.update();
+    assert!(
+        !app.world()
+            .resource::<UiPanels>()
+            .is_visible("account_playing")
+    );
+}

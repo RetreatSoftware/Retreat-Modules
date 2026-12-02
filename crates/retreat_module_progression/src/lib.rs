@@ -104,6 +104,9 @@ pub struct ProgressionConfig {
     pub stat_rules: StatRules,
     /// The test experience from clients and its panel (off by default; a testbed turns it on).
     pub test_commands: bool,
+    /// Whether the stats line (`STR 5  AGI 5 ...`, widget `hud_4_stats`) is drawn (a game that
+    /// shows stats elsewhere, such as the equipment window, turns it off).
+    pub show_stats_line: bool,
     /// How much the test button gives.
     pub test_xp: u32,
     /// A level up, heard by its player (`None`: silent).
@@ -130,6 +133,7 @@ impl Default for ProgressionConfig {
                 power_percent_per_point: 3,
             },
             test_commands: false,
+            show_stats_line: true,
             test_xp: 250,
             level_up_sound: None,
         }

@@ -34,7 +34,7 @@
 //!
 //! **Screens** (this machine's player; pure [`account_screen`]): Login (name field), Joining,
 //! Characters (list, new-name field, Previous/Next/Play/Delete, Delete asks for a second press),
-//! Playing (Log out at the top right). Sign out (`account.sign_out`, the character list, without a
+//! Playing (nothing on screen from this module; Escape opens a pause menu with Resume and Log out). Sign out (`account.sign_out`, the character list, without a
 //! network only: crawler phase 5, so a script can switch accounts) returns to Login. Text and lines are engine `UiHud` widgets; the list has one
 //! line per allowed character ([`AccountConfig::max_characters`]).
 //!
@@ -50,7 +50,8 @@ mod session;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    AppCommandExt, AppNetExt, AppNetStateExt, NetClientIdentity, NetIdentity,
+    AppCommandExt, AppInputExt, AppNetExt, AppNetStateExt, InputAction, InputKey,
+    NetClientIdentity, NetIdentity,
 };
 use retreat_gameplay_api::{GameplaySystems, add_gameplay_contract};
 
@@ -154,6 +155,16 @@ impl Plugin for AccountModulePlugin {
                 "assert.account_played <character name> <yes|no>",
                 commands::assert_played_command,
             )
+            .register_command(
+                "account.toggle_pause_menu",
+                "account.toggle_pause_menu",
+                screen::toggle_pause_menu_command,
+            )
+            .register_action(InputAction {
+                id: "account_pause_menu",
+                command_line: "account.toggle_pause_menu",
+                default_keys: &[InputKey::Escape],
+            })
             .register_command(
                 "account.show_notice",
                 "account.show_notice <text...>",

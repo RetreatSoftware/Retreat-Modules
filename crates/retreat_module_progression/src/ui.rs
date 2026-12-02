@@ -73,8 +73,10 @@ pub(crate) fn show_readouts(world: &mut World) {
             Color::srgb(1.0, 0.85, 0.4),
         )
     });
+    let show_stats_line = world.resource::<ProgressionConfig>().show_stats_line;
     let stats_line = state
         .as_ref()
+        .filter(|_| show_stats_line)
         .and_then(|(_, stats)| *stats)
         .map(|stats| (stats.stats.describe(), Color::srgb(0.85, 0.85, 0.85)));
     // A HUD module that draws level and experience itself covers that line (contract

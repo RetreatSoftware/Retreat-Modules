@@ -310,7 +310,9 @@ fn windows_open_on_request_show_only_this_characters_containers_and_open_for_a_c
     assert!(
         app.world()
             .resource::<UiPanels>()
-            .is_visible("container_ui")
+            .panel("container_ui")
+            .is_none(),
+        "no Inventory button on the HUD: the I key opens the windows"
     );
     app.world_mut().resource_mut::<CursorCapture>().wanted = true;
     run_command_line(app.world_mut(), "container_ui.toggle").unwrap();

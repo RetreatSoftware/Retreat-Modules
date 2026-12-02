@@ -4,9 +4,9 @@
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    AppHudExt, AppUiExt, CommandArgs, CommandError, CommandOutcome, CommandResult, HudAnchor,
-    HudKind, HudWidget, NetInputQueue, NetLocalClient, PanelAnchor, PanelDirection, UiButtonEntry,
-    UiHud, UiPanel, UiPanels, UiTextField,
+    AppHudExt, AppUiExt, CommandArgs, CommandError, CommandOutcome, CommandResult, CursorCapture,
+    HudAnchor, HudKind, HudWidget, NetInputQueue, NetLocalClient, PanelAnchor, PanelDirection,
+    UiButtonEntry, UiGrids, UiHud, UiPanel, UiPanels, UiTextField,
 };
 use retreat_gameplay_api::{CharacterId, SoloPlayer, local_player_id};
 
@@ -80,11 +80,20 @@ const CHARACTER_ENTRIES: &[UiButtonEntry] = &[
         command_line: "account.sign_out",
     },
 ];
-const PLAYING_ENTRIES: &[UiButtonEntry] = &[UiButtonEntry {
-    id: "log_out",
-    label: "Log out",
-    command_line: "account.logout",
-}];
+/// The pause menu of a playing character: opened by Escape (`account.toggle_pause_menu`), it holds
+/// Log out, so the HUD carries no log out button.
+const PLAYING_ENTRIES: &[UiButtonEntry] = &[
+    UiButtonEntry {
+        id: "resume",
+        label: "Resume",
+        command_line: "account.toggle_pause_menu",
+    },
+    UiButtonEntry {
+        id: "log_out",
+        label: "Log out",
+        command_line: "account.logout",
+    },
+];
 
 /// Which screen this machine's player sees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +139,8 @@ pub(crate) struct AccountPicker {
     pub delete_armed: Option<CharacterId>,
     /// The login name a network client sent.
     pub login_sent: Option<String>,
+    /// Whether this machine shows the pause menu (only while playing).
+    pub pause_menu_open: bool,
     /// What this machine says before the server answers (a bad name, "press Delete again").
     pub local_notice: String,
 }
@@ -160,9 +171,9 @@ pub(crate) fn register_screens(app: &mut App, config: &AccountConfig) {
     .register_text_fields(CHARACTERS_PANEL, CHARACTER_FIELDS)
     .register_panel(UiPanel {
         id: PLAYING_PANEL,
-        title: None,
-        anchor: PanelAnchor::TopRight,
-        direction: PanelDirection::Row,
+        title: Some("Paused"),
+        anchor: PanelAnchor::Center,
+        direction: PanelDirection::Column,
         entries: PLAYING_ENTRIES,
         visible: false,
     });
@@ -247,7 +258,11 @@ pub(crate) fn show_screen(world: &mut World) {
     let (screen, session) = local_screen(world);
     show_panel(world, LOGIN_PANEL, screen == AccountScreen::Login);
     show_panel(world, CHARACTERS_PANEL, screen == AccountScreen::Characters);
-    show_panel(world, PLAYING_PANEL, screen == AccountScreen::Playing);
+    if screen != AccountScreen::Playing {
+        world.resource_mut::<AccountPicker>().pause_menu_open = false;
+    }
+    let pause_menu_open = world.resource::<AccountPicker>().pause_menu_open;
+    show_panel(world, PLAYING_PANEL, pause_menu_open);
     let lines = world.resource::<AccountLineIds>().0.clone();
     let config = world.resource::<AccountConfig>().clone();
     let picker = world.resource::<AccountPicker>();
@@ -275,17 +290,8 @@ pub(crate) fn show_screen(world: &mut World) {
                 local_notice
             },
         ),
-        (AccountScreen::Playing, Some((_, session))) => {
-            let name = session
-                .playing
-                .as_ref()
-                .and_then(|id| session.character(id))
-                .map_or("?", |character| character.name.as_str());
-            (
-                format!("{name} ({})", session.account.0),
-                session.notice.clone(),
-            )
-        }
+        // Nothing names the player while playing: the screen is the game's.
+        (AccountScreen::Playing, Some((_, session))) => (String::new(), session.notice.clone()),
         _ => (String::new(), String::new()),
     };
     set_line(world, TITLE_WIDGET, &title);
@@ -434,4 +440,28 @@ pub(crate) fn assert_screen_command(world: &mut World, args: &CommandArgs) -> Co
             screen.word()
         )))
     }
+}
+
+/// `account.toggle_pause_menu` (Escape): shows or hides the pause menu with Log out. Only while
+/// playing, and never while an item window is open (Escape closes that window instead; the
+/// windows are checked first, so the same press cannot also open the menu).
+pub(crate) fn toggle_pause_menu_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(0)?;
+    let (screen, _) = local_screen(world);
+    if screen != AccountScreen::Playing {
+        return Ok(CommandOutcome::Continue);
+    }
+    let windows_open = world
+        .get_resource::<UiGrids>()
+        .is_some_and(|grids| grids.views().next().is_some());
+    let open = world.resource::<AccountPicker>().pause_menu_open;
+    if windows_open && !open {
+        return Ok(CommandOutcome::Continue);
+    }
+    world.resource_mut::<AccountPicker>().pause_menu_open = !open;
+    if !open && let Some(mut cursor) = world.get_resource_mut::<CursorCapture>() {
+        // The pointer is needed to press the buttons.
+        cursor.wanted = false;
+    }
+    Ok(CommandOutcome::Continue)
 }
