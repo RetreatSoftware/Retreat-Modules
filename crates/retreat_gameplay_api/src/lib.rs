@@ -176,7 +176,7 @@ pub use player::{CharacterSize, MAX_PLAYERS, PlayerId, player_entity_name};
 pub use progression::{
     ABILITY_KEY_COUNT, AbilityCatalog, AbilityCooldowns, AbilityDef, AbilityEffect,
     CharacterProgress, ClassAbility, ClassCatalog, ClassDef, KnownAbilities, XpAwarded, XpSource,
-    unlocked_abilities,
+    ability_key_labels, unlocked_abilities,
 };
 pub use projectile::{Projectile, ProjectileLook, ProjectileSource};
 pub use readouts::{ReadoutFact, ReadoutsCovered, readout_covered};

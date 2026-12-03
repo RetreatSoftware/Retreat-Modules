@@ -1,0 +1,26 @@
+[package]
+name = "retreat_module_keybindings"
+description = "Retreat module: a settings window in the pause menu where the player rebinds keys, saved on this machine."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = true
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "keybindings"
+display_name = "Key bindings"
+summary = "A Controls window, reachable from the pause menu, to rebind keys and keep them on this machine."
+plugin = "retreat_module_keybindings::KeybindingsModulePlugin"
+commands = ["keybindings.open", "keybindings.close", "keybindings.rebind", "keybindings.reset", "assert.keybinding"]
+requires = ["input", "storage", "ui"]
+engine_api = "0.1"
+targets = ["native", "wasm"]

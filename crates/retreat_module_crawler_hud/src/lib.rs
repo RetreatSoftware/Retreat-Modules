@@ -28,13 +28,13 @@
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    AppHudExt, HudAnchor, HudKind, HudStyle, HudWidget, NetLocalClient, NetPose, RemoveNetEntity,
-    RetiredEntity, UiGrids, UiHud,
+    AppHudExt, HudAnchor, HudKind, HudStyle, HudWidget, InputActions, NetLocalClient, NetPose,
+    RemoveNetEntity, RetiredEntity, UiGrids, UiHud,
 };
 use retreat_gameplay_api::{
-    ABILITY_KEY_COUNT, AbilityCatalog, AbilityCooldowns, Announcement, Channel, ChannelNotice,
-    CharacterProgress, Health, InArea, KnownAbilities, MapAreas, Protection, ReadoutFact,
-    ReadoutsCovered, SoloPlayer, Vitals, add_gameplay_contract, local_player_id, playing_body,
+    AbilityCatalog, AbilityCooldowns, Announcement, Channel, ChannelNotice, CharacterProgress,
+    Health, InArea, KnownAbilities, MapAreas, Protection, ReadoutFact, ReadoutsCovered, SoloPlayer,
+    Vitals, ability_key_labels, add_gameplay_contract, local_player_id, playing_body,
 };
 
 pub const XP_WIDGET: &str = "chud_1_xp";
@@ -175,29 +175,28 @@ pub fn bar_fill(current: u32, max: u32) -> f32 {
     }
 }
 
-/// "1 Cleave ready   2 War cry 12 s": each known ability (at most `keys`) with its key and
+/// "1 Cleave ready   2 War cry 12 s": each known ability (at most one per key of `keys`) with its key and
 /// cooldown, seconds rounded up. Empty without abilities. Pure.
 pub fn ability_line(
     known: &[String],
     cooldowns: &AbilityCooldowns,
     catalog: &AbilityCatalog,
     tick_seconds: f32,
-    keys: usize,
+    keys: &[String],
 ) -> String {
     known
         .iter()
-        .take(keys)
-        .enumerate()
-        .map(|(index, id)| {
+        .zip(keys)
+        .map(|(id, key)| {
             let name = catalog
                 .ability(id)
                 .map_or(id.as_str(), |ability| ability.name.as_str());
             let ticks = cooldowns.cooldown(id);
             if ticks == 0 {
-                format!("{} {name} ready", index + 1)
+                format!("{key} {name} ready")
             } else {
                 let seconds = (ticks as f32 * tick_seconds).ceil() as u32;
-                format!("{} {name} {seconds} s", index + 1)
+                format!("{key} {name} {seconds} s")
             }
         })
         .collect::<Vec<_>>()
@@ -353,7 +352,7 @@ fn show_hud(world: &mut World) {
         &cooldowns,
         world.resource::<AbilityCatalog>(),
         tick_seconds,
-        ABILITY_KEY_COUNT,
+        &ability_key_labels(world.get_resource::<InputActions>()),
     );
     lines.push((
         ABILITIES_WIDGET,

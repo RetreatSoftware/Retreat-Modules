@@ -213,7 +213,7 @@ impl Plugin for DirectTradeModulePlugin {
             })
             .register_panel(UiPanel {
                 id: PANEL,
-                title: Some("Trade (T)"),
+                title: Some("Trade ({key:trade_toggle})"),
                 anchor: PanelAnchor::TopRight,
                 direction: PanelDirection::Column,
                 entries: PANEL_ENTRIES,

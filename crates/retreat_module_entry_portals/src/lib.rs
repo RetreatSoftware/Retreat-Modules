@@ -114,12 +114,12 @@ pub(crate) const NOTICE_WIDGET: &str = "entry_portal_notice";
 pub(crate) const EXIT_PANEL: &str = "entrance_exit";
 const EXIT_ENTRIES: &[UiButtonEntry] = &[UiButtonEntry {
     id: "leave",
-    label: "Leave the dungeon [F]",
+    label: "Leave the dungeon [{key:portal_interact}]",
     command_line: "portal.leave",
 }];
 const PANEL_ENTRIES: &[UiButtonEntry] = &[UiButtonEntry {
     id: "enter",
-    label: "Enter the portal [F]",
+    label: "Enter the portal [{key:portal_interact}]",
     command_line: "portal.enter",
 }];
 

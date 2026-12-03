@@ -180,7 +180,7 @@ impl Plugin for PartyModulePlugin {
             })
             .register_panel(UiPanel {
                 id: PANEL,
-                title: Some("Party (G)"),
+                title: Some("Party ({key:party_toggle})"),
                 anchor: PanelAnchor::TopRight,
                 direction: PanelDirection::Column,
                 entries: PANEL_ENTRIES,

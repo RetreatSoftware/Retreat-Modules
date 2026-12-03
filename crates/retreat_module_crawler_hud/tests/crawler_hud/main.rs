@@ -26,14 +26,15 @@ fn bars_and_lines_are_pure_rules() {
     assert_eq!(bar_fill(5, 0), 0.0);
     assert_eq!(bar_fill(9, 4), 1.0);
     let mut cooldowns = AbilityCooldowns::default();
+    let keys: Vec<String> = ["1", "2", "3", "4"].map(String::from).to_vec();
     cooldowns.start("war_cry", 700);
     let known = vec!["cleave".to_string(), "war_cry".to_string()];
     assert_eq!(
-        ability_line(&known, &cooldowns, &catalog(), 1.0 / 64.0, 4),
+        ability_line(&known, &cooldowns, &catalog(), 1.0 / 64.0, &keys),
         "1 Cleave ready   2 War cry 11 s"
     );
     assert_eq!(
-        ability_line(&known, &cooldowns, &catalog(), 1.0 / 64.0, 1),
+        ability_line(&known, &cooldowns, &catalog(), 1.0 / 64.0, &keys[..1]),
         "1 Cleave ready"
     );
     assert_eq!(protection_line(130, 1.0 / 64.0), "Protected 3 s");

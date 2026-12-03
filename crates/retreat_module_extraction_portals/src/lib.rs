@@ -119,7 +119,7 @@ impl NetState for ExtractionPortal {
 pub(crate) const PANEL: &str = "extraction_portal";
 const PANEL_ENTRIES: &[UiButtonEntry] = &[UiButtonEntry {
     id: "extract",
-    label: "Extract [F]",
+    label: "Extract [{key:extraction_use}]",
     command_line: "extraction.use",
 }];
 

@@ -14,6 +14,7 @@
 //! Level and class survive death (they are saved by progression with the character).
 
 use bevy::prelude::*;
+use retreat_engine_api::InputActions;
 use retreat_engine_api::NetState;
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +64,20 @@ impl NetState for KnownAbilities {
 /// How many ability keys a character has (1 to this): the abilities module's keys and the HUD's
 /// ability bar read this one number.
 pub const ABILITY_KEY_COUNT: usize = 4;
+
+/// What a HUD writes before each ability: the key bound to its input action (`ability_<slot>`) as
+/// the player set it, or the slot number when no such action is registered. One per slot.
+pub fn ability_key_labels(actions: Option<&InputActions>) -> Vec<String> {
+    (1..=ABILITY_KEY_COUNT)
+        .map(|slot| {
+            let id = format!("ability_{slot}");
+            match actions {
+                Some(actions) if actions.contains(&id) => actions.key_label(&id),
+                _ => slot.to_string(),
+            }
+        })
+        .collect()
+}
 
 /// The cooldowns running on a character (shared, on its body; moved here from `abilities` in
 /// phase 4 so a HUD can show them): (ability id, ticks left), sorted by id, and the casts so far.

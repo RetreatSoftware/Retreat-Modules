@@ -8,7 +8,8 @@ use retreat_engine_api::{
 use retreat_gameplay_api::{AbilityCatalog, KnownAbilities, Projectile, ProjectileSource};
 use retreat_gameplay_api::{ReadoutFact, readout_covered};
 
-use retreat_gameplay_api::AbilityCooldowns;
+use retreat_engine_api::InputActions;
+use retreat_gameplay_api::{AbilityCooldowns, ability_key_labels};
 
 /// The HUD widget of this machine's ability bar.
 pub const ABILITIES_WIDGET: &str = "hud_5_abilities";
@@ -59,25 +60,21 @@ pub(crate) fn show_readout(world: &mut World) {
             .unwrap_or_default();
         let catalog = world.resource::<AbilityCatalog>();
         let tick = world.resource::<Time<Fixed>>().timestep().as_secs_f32();
+        let keys = ability_key_labels(world.get_resource::<InputActions>());
         let text = if known.0.is_empty() {
             "No abilities yet".to_string()
         } else {
             known
                 .0
                 .iter()
-                .take(crate::ABILITY_SLOTS)
-                .enumerate()
-                .map(|(index, id)| {
+                .zip(&keys)
+                .map(|(id, key)| {
                     let name = catalog.ability(id).map_or(id.as_str(), |a| a.name.as_str());
                     let wait = state.cooldown(id);
                     if wait == 0 {
-                        format!("{} {name}", index + 1)
+                        format!("{key} {name}")
                     } else {
-                        format!(
-                            "{} {name} ({:.0} s)",
-                            index + 1,
-                            (wait as f32 * tick).ceil()
-                        )
+                        format!("{key} {name} ({:.0} s)", (wait as f32 * tick).ceil())
                     }
                 })
                 .collect::<Vec<_>>()

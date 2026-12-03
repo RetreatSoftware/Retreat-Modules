@@ -85,7 +85,7 @@ const PANEL: &str = "world_loot";
 const PANEL_ENTRIES: &[UiButtonEntry] = &[
     UiButtonEntry {
         id: "open",
-        label: "Open [F]",
+        label: "Open [{key:loot_use}]",
         command_line: "loot.open",
     },
     UiButtonEntry {
