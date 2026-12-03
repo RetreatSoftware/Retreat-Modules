@@ -8,6 +8,8 @@ use retreat_engine_api::{
 use retreat_gameplay_api::{Health, HitKind, HitRequested};
 
 use crate::Monster;
+use crate::animate::{MonsterAnimator, MonsterLayer};
+use crate::brain::Brain;
 use crate::life::SpotLives;
 
 /// The living monster of `spot`, if any.
@@ -110,9 +112,11 @@ pub(crate) fn assert_mode_command(world: &mut World, args: &CommandArgs) -> Comm
 pub(crate) fn assert_seen_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(1)?;
     let expected: usize = args.parse(0, "count")?;
+    // A dead monster's body stays for its death clip; it is not counted.
     let seen = world
-        .query_filtered::<&Monster, (Without<RetiredEntity>, Without<RemovePhysicsBody>)>()
+        .query_filtered::<(&Monster, Option<&Health>), (Without<RetiredEntity>, Without<RemovePhysicsBody>)>()
         .iter(world)
+        .filter(|(_, health)| health.is_none_or(|health| health.is_alive()))
         .count();
     if seen != expected {
         return Err(args.failure(format!(
@@ -120,4 +124,137 @@ pub(crate) fn assert_seen_command(world: &mut World, args: &CommandArgs) -> Comm
         )));
     }
     Ok(CommandOutcome::Continue)
+}
+
+/// The monsters this machine draws at `spot` (`all`: every one), living or dying, not retired.
+fn shown_at(world: &mut World, spot: &str) -> Vec<Entity> {
+    world
+        .query_filtered::<(Entity, &Monster), (Without<RetiredEntity>, Without<RemovePhysicsBody>)>(
+        )
+        .iter(world)
+        .filter(|(_, monster)| spot == "all" || monster.spot == spot)
+        .map(|(entity, _)| entity)
+        .collect()
+}
+
+fn shown_or_fail(world: &mut World, args: &CommandArgs) -> Result<Vec<Entity>, CommandError> {
+    let spot: String = args.parse(0, "spot")?;
+    let found = shown_at(world, &spot);
+    if found.is_empty() {
+        return Err(args.failure(format!(
+            "this machine draws no monster at spot `{spot}` (wait for it to appear or for its \
+             model's first frame)"
+        )));
+    }
+    Ok(found)
+}
+
+/// `monsters.freeze <spot|all> <on|off>`: the animation clock of those monsters on this machine
+/// stops (the pose holds for a picture) or runs again. Looks only.
+pub(crate) fn freeze_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let on = match args.parse::<String>(1, "on|off")?.as_str() {
+        "on" => true,
+        "off" => false,
+        other => return Err(args.failure(format!("expected on or off, got `{other}`"))),
+    };
+    for entity in shown_or_fail(world, args)? {
+        let mut animator = world.get::<MonsterAnimator>(entity).cloned().ok_or_else(|| {
+            args.failure("that monster has no animated model (a plain capsule or a tinted fox without clips)")
+        })?;
+        animator.frozen = on;
+        world.entity_mut(entity).insert(animator);
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// `monsters.pose <spot|all> <clip|off> [seconds]`: one clip alone on the whole body at a fixed
+/// time (a close-up of any clip), or back to the rules. Looks only.
+pub(crate) fn pose_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    let clip: String = args.parse(1, "clip")?;
+    let seconds: f32 = if !args.rest(2).is_empty() {
+        args.parse(2, "seconds")?
+    } else {
+        0.0
+    };
+    if !(seconds.is_finite() && seconds >= 0.0) {
+        return Err(args.failure(format!("seconds must be 0 or more, got {seconds}")));
+    }
+    for entity in shown_or_fail(world, args)? {
+        let Some(mut animator) = world.get::<MonsterAnimator>(entity).cloned() else {
+            return Err(args.failure("that monster has no animated model"));
+        };
+        animator.posed = (clip != "off").then(|| (clip.clone(), seconds));
+        world.entity_mut(entity).insert(animator);
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// `assert.monster_clip <spot> <base|head> <clip|nothing>`: on this machine, the strongest clip of
+/// that layer of the spot's monster (`nothing`: the layer plays nothing).
+pub(crate) fn assert_clip_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(3)?;
+    let layer_word: String = args.parse(1, "layer")?;
+    let layer = MonsterLayer::from_word(&layer_word)
+        .ok_or_else(|| args.failure(format!("layer is base or head, got `{layer_word}`")))?;
+    let expected: String = args.parse(2, "clip")?;
+    let entity = shown_or_fail(world, args)?[0];
+    let animator = world
+        .get::<MonsterAnimator>(entity)
+        .ok_or_else(|| args.failure("that monster has no animated model"))?;
+    let playing = animator
+        .playing(layer)
+        .into_iter()
+        .max_by(|a, b| a.weight.total_cmp(&b.weight))
+        .map(|entry| format!("{} at {:.3} s", entry.clip, entry.time));
+    let actual = playing.clone().unwrap_or_else(|| "nothing".to_string());
+    let matches = match &playing {
+        None => expected == "nothing",
+        Some(text) => text.split(' ').next() == Some(expected.as_str()),
+    };
+    if !matches {
+        return Err(args.failure(format!(
+            "its {} layer plays {actual}, expected {expected}",
+            layer.word()
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// `assert.monster_bite <spot> <ticks>` (where the game is decided): the spot's living monster's
+/// last wind-up hurt someone exactly `<ticks>` ticks after it began, and nothing it did hurt
+/// anyone earlier in that wind-up (the hit lands at its clip's hit time, not one tick before).
+pub(crate) fn assert_bite_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: u32 = args.parse(1, "ticks")?;
+    let monster = spot_monster(world, args)?.ok_or_else(|| args.failure("its monster is dead"))?;
+    let brain = world
+        .get::<Brain>(monster)
+        .ok_or_else(|| args.failure("only the machine that decides the game knows its bites"))?;
+    match brain.bite_hits.first() {
+        None => Err(args.failure(format!(
+            "its last wind-up (began {} ticks ago) has hurt nobody yet",
+            brain.windup_age
+        ))),
+        Some(first) if *first != expected => Err(args.failure(format!(
+            "its bite hurt at tick {first} of the wind-up, expected {expected} (all hits: {:?})",
+            brain.bite_hits
+        ))),
+        Some(_) => Ok(CommandOutcome::Continue),
+    }
+}
+
+/// `assert.monster_body <spot> <shown|gone>`: whether this machine still draws a body of the spot
+/// (living, or dead while its death clip plays).
+pub(crate) fn assert_body_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let spot: String = args.parse(0, "spot")?;
+    let expected: String = args.parse(1, "shown|gone")?;
+    let shown = !shown_at(world, &spot).is_empty();
+    match (expected.as_str(), shown) {
+        ("shown", true) | ("gone", false) => Ok(CommandOutcome::Continue),
+        ("shown", false) => Err(args.failure("this machine draws no body of that spot")),
+        ("gone", true) => Err(args.failure("this machine still draws a body of that spot")),
+        (other, _) => Err(args.failure(format!("expected shown or gone, got `{other}`"))),
+    }
 }

@@ -38,18 +38,32 @@
 //!
 //! Commands (scripts and tests): `monsters.kill_all`, `monsters.respawn_now` (every waiting spot
 //! now), `assert.monsters <alive>`, `assert.monsters_seen <count>` (on any machine, clients too), `assert.monster_alive <spot>`, `assert.monster_dead <spot>`,
-//! `assert.monster_mode <spot> <idle|chase|windup|recover|return>`.
+//! `assert.monster_mode <spot> <idle|notice|chase|windup|recover|return>`; looks:
+//! `monsters.pose`, `monsters.freeze`, `assert.monster_clip`, `assert.monster_body` and the bite's
+//! timing `assert.monster_bite` (`docs/modules/monsters.md`).
+//!
+//! **Looks** (`animate.rs`, `looks.rs`, 2026-12-03): a kind may have its own model and body size
+//! ([`MonsterKind::model`], [`MonsterKind::size`]); its clips play by the pure animator from shared
+//! state (idle, walk/run by speed, the attack timed so its hit time lands at the wind-up's end,
+//! notice, a flinch, death). A kind may stand noticing before a chase
+//! ([`MonsterKind::notice_seconds`]), walk home ([`MonsterKind::return_speed`]) and keep its body
+//! while its death clip plays ([`MonsterKind::death_seconds`]).
 
+mod animate;
 mod brain;
 mod commands;
 mod life;
 mod looks;
 
 use bevy::prelude::*;
-use retreat_engine_api::{AppCommandExt, AppNetStateExt, NetState, VisualEffects};
-use retreat_gameplay_api::{GameplaySystems, add_gameplay_contract};
+use retreat_engine_api::{AppCommandExt, AppNetStateExt, BoneMask, NetState, VisualEffects};
+use retreat_gameplay_api::{CharacterSize, GameplaySystems, add_gameplay_contract};
 use serde::{Deserialize, Serialize};
 
+pub use animate::{
+    MonsterAction, MonsterAnimInput, MonsterAnimator, MonsterGaitChoice, MonsterLayer,
+    MonsterLayerClip, MonsterTarget, attack_rate, gait_for,
+};
 pub use brain::{Decision, Mode, Senses, decide};
 pub use life::split_xp;
 
@@ -72,35 +86,183 @@ pub struct MonsterKind {
     pub id: String,
     pub name: String,
     pub health: u32,
-    /// Metres per second.
+    /// Metres per second (chasing).
     pub speed: f32,
+    /// Metres per second walking home after a chase (`None`: [`MonsterKind::speed`]).
+    pub return_speed: Option<f32>,
     /// It notices a player this near.
     pub notice_radius: f32,
     /// It gives up a chase this far from home.
     pub leash_radius: f32,
     pub attack: MonsterAttack,
+    /// On first noticing a player (from `Idle`) it stands this long (its notice clip) before the
+    /// chase; 0: it chases at once.
+    pub notice_seconds: f32,
+    /// After its death the body stays this long (its death clip plays), then goes; 0: at once.
+    pub death_seconds: f32,
     pub respawn_seconds: f32,
     pub xp: u32,
     /// A table of the game's `LootTables` (`None`: drops nothing).
     pub loot_table: Option<String>,
     pub item_level: u32,
-    /// Color (sRGB) and size (1: a character's size) of its looks.
+    /// Color (sRGB) of a tinted model ([`MonsterModel::tinted`]) and scale of its model (1: the
+    /// model's own size).
     pub color: [f32; 3],
     pub scale: f32,
+    /// Its body: capsule, hit shape and where its model stands (`None`: the contract's
+    /// `CharacterSize`, a player's size). The one size source of the kind.
+    pub size: Option<CharacterSize>,
+    /// Its own model (`None`: [`MonstersConfig::model`]).
+    pub model: Option<MonsterModel>,
     /// A dungeon's boss (GDD section 3): its death clears the dungeon (the contract's
     /// `BossDefeated`) and it does not come back until the dungeon is reset (`DungeonReset`).
     pub boss: bool,
 }
 
-/// The model monsters are drawn with (`None` in [`MonstersConfig::model`]: a plain capsule).
+impl MonsterKind {
+    /// Its body size (its own, or the players' `fallback`).
+    pub fn body(&self, fallback: CharacterSize) -> CharacterSize {
+        self.size.unwrap_or(fallback)
+    }
+
+    /// Metres per second while walking home.
+    pub fn speed_home(&self) -> f32 {
+        self.return_speed.unwrap_or(self.speed)
+    }
+}
+
+/// One clip of a monster's model: its name in the file and its length.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonsterClip {
+    pub name: String,
+    pub seconds: f32,
+}
+
+/// A locomotion clip and the ground speed it was made for (`None`: it plays at rate 1 whatever
+/// the speed).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonsterGait {
+    pub clip: MonsterClip,
+    pub speed: Option<f32>,
+}
+
+/// The attack clip and when in it the attack lands (its documented hit time).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonsterAttackClip {
+    pub clip: MonsterClip,
+    pub hit_seconds: f32,
+}
+
+/// The hit flinch and the bone mask it plays on over movement (`None`: only standing).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonsterHitClip {
+    pub clip: MonsterClip,
+    pub moving_mask: Option<String>,
+}
+
+/// Which clip of a model shows what (rules: `src/animate.rs`). Missing clips are simply not
+/// played.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonsterClips {
+    pub idle: MonsterClip,
+    pub walk: MonsterGait,
+    /// Faster than `run_from` it runs (`None`: it walks at every speed).
+    pub run: Option<MonsterGait>,
+    /// Ground speeds (m/s): below `walk_from` it stands, from `run_from` it runs.
+    pub walk_from: f32,
+    pub run_from: f32,
+    /// Played from the start of the wind-up so its hit time lands at the wind-up's end.
+    pub attack: Option<MonsterAttackClip>,
+    pub hit: Option<MonsterHitClip>,
+    /// Played while noticing ([`MonsterKind::notice_seconds`]).
+    pub notice: Option<MonsterClip>,
+    /// Played on death and held.
+    pub death: Option<MonsterClip>,
+    /// Crossfade time of every change (0.1 to 0.2 s look smooth).
+    pub crossfade_seconds: f32,
+}
+
+/// A model monsters are drawn with (`None` in [`MonstersConfig::model`] and no
+/// [`MonsterKind::model`]: a plain capsule).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MonsterModel {
+    /// A glTF path in the app's assets, origin at the feet.
     pub path: String,
     pub scale: f32,
     /// Turn that points the model's front to -Z, radians.
     pub yaw: f32,
-    pub idle_clip: String,
-    pub walk_clip: String,
+    /// A glTF file with the clips, bound by joint name (`None`: the model's own clips).
+    pub clips_file: Option<String>,
+    /// Bone masks the clips may play on (the engine's `AnimationSetup::masks`).
+    pub masks: Vec<BoneMask>,
+    pub clips: MonsterClips,
+    /// Colored by its kind's [`MonsterKind::color`] (flat, replacing the texture) and red while
+    /// winding up. Off keeps the model's own colors (a skinned monster: the tint colored its
+    /// skin, and its attack clip is the telegraph).
+    pub tinted: bool,
+}
+
+impl MonsterModel {
+    /// Every problem of the model's data (empty when valid), naming `owner`.
+    pub fn problems(&self, owner: &str) -> Vec<String> {
+        let mut problems = Vec::new();
+        let clips = &self.clips;
+        let mut named: Vec<&MonsterClip> = vec![&clips.idle, &clips.walk.clip];
+        named.extend(clips.run.as_ref().map(|gait| &gait.clip));
+        named.extend(clips.attack.as_ref().map(|attack| &attack.clip));
+        named.extend(clips.hit.as_ref().map(|hit| &hit.clip));
+        named.extend(clips.notice.as_ref());
+        named.extend(clips.death.as_ref());
+        for clip in named {
+            if !(clip.seconds.is_finite() && clip.seconds > 0.0) {
+                problems.push(format!(
+                    "{owner}: clip `{}` must last more than 0 s, got {}",
+                    clip.name, clip.seconds
+                ));
+            }
+        }
+        for gait in std::iter::once(&clips.walk).chain(clips.run.as_ref()) {
+            if gait
+                .speed
+                .is_some_and(|speed| !(speed.is_finite() && speed > 0.0))
+            {
+                problems.push(format!(
+                    "{owner}: gait `{}` speed must be more than 0",
+                    gait.clip.name
+                ));
+            }
+        }
+        if let Some(attack) = &clips.attack
+            && !(attack.hit_seconds > 0.0 && attack.hit_seconds <= attack.clip.seconds)
+        {
+            problems.push(format!(
+                "{owner}: attack clip `{}` hit time {} must be within its {} s",
+                attack.clip.name, attack.hit_seconds, attack.clip.seconds
+            ));
+        }
+        if let Some(mask) = clips.hit.as_ref().and_then(|hit| hit.moving_mask.as_ref())
+            && !self.masks.iter().any(|listed| &listed.name == mask)
+        {
+            problems.push(format!(
+                "{owner}: hit mask `{mask}` is not in the model's masks"
+            ));
+        }
+        if !(clips.walk_from > 0.0 && clips.walk_from < clips.run_from) {
+            problems.push(format!(
+                "{owner}: walk_from {} must be more than 0 and below run_from {}",
+                clips.walk_from, clips.run_from
+            ));
+        }
+        if !(clips.crossfade_seconds.is_finite() && clips.crossfade_seconds > 0.0) {
+            problems.push(format!("{owner}: crossfade_seconds must be more than 0"));
+        }
+        if !(self.scale.is_finite() && self.scale > 0.0 && self.yaw.is_finite()) {
+            problems.push(format!(
+                "{owner}: model scale must be more than 0, yaw finite"
+            ));
+        }
+        problems
+    }
 }
 
 /// Monster data and placeholder numbers (insert before adding the plugin to change).
@@ -125,6 +287,11 @@ impl MonstersConfig {
         self.kinds.iter().find(|kind| kind.id == id)
     }
 
+    /// The model a kind is drawn with: its own, else the shared one (`None`: a capsule).
+    pub fn model_of<'a>(&'a self, kind: &'a MonsterKind) -> Option<&'a MonsterModel> {
+        kind.model.as_ref().or(self.model.as_ref())
+    }
+
     /// Every problem of the data (empty when valid).
     pub fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
@@ -139,6 +306,7 @@ impl MonstersConfig {
                 ("respawn_seconds", kind.respawn_seconds),
                 ("attack.reach", kind.attack.reach),
                 ("scale", kind.scale),
+                ("return_speed", kind.speed_home()),
             ] {
                 if !(value.is_finite() && value > 0.0) {
                     problems.push(format!(
@@ -150,6 +318,30 @@ impl MonstersConfig {
             if kind.health == 0 {
                 problems.push(format!("monster kind `{}` has no health", kind.id));
             }
+            for (field, value) in [
+                ("notice_seconds", kind.notice_seconds),
+                ("death_seconds", kind.death_seconds),
+                ("attack.windup_seconds", kind.attack.windup_seconds),
+                ("attack.recover_seconds", kind.attack.recover_seconds),
+            ] {
+                if !(value.is_finite() && value >= 0.0) {
+                    problems.push(format!(
+                        "monster kind `{}`: {field} must be 0 or more, got {value}",
+                        kind.id
+                    ));
+                }
+            }
+            if let Some(size) = &kind.size
+                && let Err(problem) = size.validate()
+            {
+                problems.push(format!("monster kind `{}`: size: {problem}", kind.id));
+            }
+            if let Some(model) = &kind.model {
+                problems.extend(model.problems(&format!("monster kind `{}`", kind.id)));
+            }
+        }
+        if let Some(model) = &self.model {
+            problems.extend(model.problems("the shared monster model"));
         }
         if !(self.strength_per_tier.is_finite() && self.strength_per_tier > 0.0) {
             problems.push(format!(
@@ -256,8 +448,33 @@ impl Plugin for MonstersModulePlugin {
             )
             .register_command(
                 "assert.monster_mode",
-                "assert.monster_mode <spot> <idle|chase|windup|recover|return>",
+                "assert.monster_mode <spot> <idle|notice|chase|windup|recover|return>",
                 commands::assert_mode_command,
+            )
+            .register_command(
+                "monsters.freeze",
+                "monsters.freeze <spot|all> <on|off>",
+                commands::freeze_command,
+            )
+            .register_command(
+                "monsters.pose",
+                "monsters.pose <spot|all> <clip|off> [seconds]",
+                commands::pose_command,
+            )
+            .register_command(
+                "assert.monster_clip",
+                "assert.monster_clip <spot> <base|head> <clip|nothing>",
+                commands::assert_clip_command,
+            )
+            .register_command(
+                "assert.monster_body",
+                "assert.monster_body <spot> <shown|gone>",
+                commands::assert_body_command,
+            )
+            .register_command(
+                "assert.monster_bite",
+                "assert.monster_bite <spot> <ticks>",
+                commands::assert_bite_command,
             )
             .add_systems(
                 FixedUpdate,
@@ -265,13 +482,16 @@ impl Plugin for MonstersModulePlugin {
                     (life::spawn_due, brain::think)
                         .chain()
                         .in_set(GameplaySystems::Act),
-                    life::reward_deaths.in_set(GameplaySystems::Rewards),
-                    (life::age_drops, life::reset_dungeons)
+                    (brain::log_bites, life::reward_deaths).in_set(GameplaySystems::Rewards),
+                    (life::age_drops, life::remove_dead, life::reset_dungeons)
                         .chain()
                         .in_set(GameplaySystems::Drops),
                     looks::show_swings.after(GameplaySystems::Respawned),
                 ),
             )
-            .add_systems(Update, looks::dress_monsters);
+            .add_systems(
+                Update,
+                (animate::animate_monsters, looks::dress_monsters).chain(),
+            );
     }
 }

@@ -22,6 +22,9 @@ use crate::{Monster, MonstersConfig};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
     Idle,
+    /// It just noticed a player (from `Idle`): it stands facing it for its kind's
+    /// `notice_seconds`, then chases.
+    Notice,
     Chase,
     Windup,
     Recover,
@@ -32,6 +35,7 @@ impl Mode {
     pub fn word(self) -> &'static str {
         match self {
             Mode::Idle => "idle",
+            Mode::Notice => "notice",
             Mode::Chase => "chase",
             Mode::Windup => "windup",
             Mode::Recover => "recover",
@@ -54,6 +58,8 @@ pub struct Senses {
     pub leash: f32,
     pub windup_ticks: u32,
     pub recover_ticks: u32,
+    /// Ticks it stands noticing a player before a chase (0: it chases at once).
+    pub notice_ticks: u32,
 }
 
 /// What it does.
@@ -107,6 +113,11 @@ pub fn decide(senses: Senses) -> Decision {
                 stand(Mode::Chase, 0)
             }
         }
+        Mode::Notice => match senses.target {
+            None => stand(Mode::Idle, 0),
+            Some(_) if senses.timer > 1 => stand(Mode::Notice, senses.timer - 1),
+            Some(_) => stand(Mode::Chase, 0),
+        },
         Mode::Return => {
             if flat_distance(senses.position, senses.home) <= HOME_TOLERANCE {
                 Decision {
@@ -128,6 +139,10 @@ pub fn decide(senses: Senses) -> Decision {
                 face: Some(senses.home),
                 ..stand(Mode::Return, 0)
             },
+            // First sight from rest: it notices before anything else.
+            Some(_) if senses.mode == Mode::Idle && senses.notice_ticks > 0 => {
+                stand(Mode::Notice, senses.notice_ticks)
+            }
             Some(target) if flat_distance(senses.position, target) <= senses.reach => {
                 stand(Mode::Windup, senses.windup_ticks.max(1))
             }
@@ -153,6 +168,10 @@ pub(crate) struct Brain {
     pub path: Vec<Vec3>,
     pub path_goal: Option<Vec3>,
     pub repath_ticks: u32,
+    /// Ticks since its current (or last) wind-up began.
+    pub windup_age: u32,
+    /// The wind-up ages at which its hits landed since that wind-up began (`assert.monster_bite`).
+    pub bite_hits: Vec<u32>,
 }
 
 /// One navigation grid per area that has monster spots, built once from the map's boxes.
@@ -278,11 +297,24 @@ pub(crate) fn think(world: &mut World) {
             leash: kind.leash_radius,
             windup_ticks: ticks_from_seconds(kind.attack.windup_seconds, timestep),
             recover_ticks: ticks_from_seconds(kind.attack.recover_seconds, timestep),
+            notice_ticks: ticks_from_seconds(kind.notice_seconds, timestep),
         });
         brain.timer = decision.timer;
+        if decision.mode == Mode::Windup && monster.mode != Mode::Windup {
+            brain.windup_age = 0;
+            brain.bite_hits.clear();
+        } else if matches!(monster.mode, Mode::Windup | Mode::Recover) {
+            brain.windup_age += 1;
+        }
+        // Chasing runs; walking home goes at its own pace.
+        let speed = if decision.mode == Mode::Return {
+            kind.speed_home()
+        } else {
+            kind.speed
+        };
         let velocity = match decision.walk_to {
             Some(goal) => step_towards(world, &mut brain, area.as_deref(), position, goal)
-                .map_or(Vec3::ZERO, |direction| direction * kind.speed),
+                .map_or(Vec3::ZERO, |direction| direction * speed),
             None => {
                 brain.path.clear();
                 brain.path_goal = None;
@@ -345,6 +377,22 @@ pub(crate) fn think(world: &mut World) {
     }
 }
 
+/// Notes when each monster's hits land, by the age of its wind-up (authoritative machine), so a
+/// script can prove the bite lands at its hit time and not one tick before (`assert.monster_bite`).
+pub(crate) fn log_bites(
+    mut hits: MessageReader<retreat_gameplay_api::HitApplied>,
+    mut brains: Query<&mut Brain>,
+) {
+    for hit in hits.read() {
+        if let Some(attacker) = hit.attacker
+            && let Ok(mut brain) = brains.get_mut(attacker)
+        {
+            let age = brain.windup_age;
+            brain.bite_hits.push(age);
+        }
+    }
+}
+
 /// The unit direction to walk this tick towards `goal` along the area's grid (a straight line
 /// without a grid or a path); `None` when there.
 fn step_towards(
@@ -392,6 +440,7 @@ mod tests {
             leash: 10.0,
             windup_ticks: 20,
             recover_ticks: 30,
+            notice_ticks: 0,
         }
     }
 
@@ -415,6 +464,49 @@ mod tests {
         let mut done = senses(Mode::Recover, near);
         done.timer = 1;
         assert_eq!(decide(done).mode, Mode::Chase);
+    }
+
+    #[test]
+    fn from_rest_it_notices_first_then_chases() {
+        let far = Some(Vec3::new(5.0, 0.0, 0.0));
+        let mut first = senses(Mode::Idle, far);
+        first.notice_ticks = 38;
+        let notice = decide(first);
+        assert_eq!(
+            (notice.mode, notice.timer, notice.walk_to, notice.face),
+            (Mode::Notice, 38, None, far)
+        );
+        let mut noticing = senses(Mode::Notice, far);
+        noticing.timer = 2;
+        assert_eq!(decide(noticing).mode, Mode::Notice);
+        noticing.timer = 1;
+        assert_eq!(decide(noticing).mode, Mode::Chase);
+        // The player left while it noticed: back to rest.
+        assert_eq!(decide(senses(Mode::Notice, None)).mode, Mode::Idle);
+        // A chase already going does not notice again.
+        let mut chasing = senses(Mode::Chase, far);
+        chasing.notice_ticks = 38;
+        assert_eq!(decide(chasing).mode, Mode::Chase);
+    }
+
+    #[test]
+    fn the_swing_lands_exactly_windup_ticks_after_the_windup_began() {
+        let near = Some(Vec3::new(1.0, 0.0, 0.0));
+        let mut state = senses(Mode::Chase, near);
+        state.windup_ticks = 32;
+        let mut ticks_in_windup = 0;
+        loop {
+            let decision = decide(state);
+            if state.mode == Mode::Windup || decision.mode == Mode::Windup {
+                ticks_in_windup += u32::from(state.mode == Mode::Windup);
+            }
+            if decision.swing {
+                break;
+            }
+            state.mode = decision.mode;
+            state.timer = decision.timer;
+        }
+        assert_eq!(ticks_in_windup, 32);
     }
 
     #[test]

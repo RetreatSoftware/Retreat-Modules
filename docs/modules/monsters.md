@@ -1,0 +1,67 @@
+# monsters: how a monster is drawn and animated (built)
+
+Rules: `crates/retreat_module_monsters/src/animate.rs` (pure, tested) and `src/looks.rs`. The
+behaviour (notice, chase, wind-up, swing, recover, return) is the module docs in `src/lib.rs`.
+
+## A model per kind (2026-12-03, the giant rat)
+
+`MonsterKind::model` gives a kind its own `MonsterModel`; without one it uses the shared
+`MonstersConfig::model` (Dungeon-Crawler: a tinted fox), and without both a plain capsule.
+`MonsterKind::size` gives a kind its own body (capsule, hit shape, where the model stands, where its
+drop falls); without one the contract's `CharacterSize` (a player's). One size source per kind.
+
+A `MonsterModel` names its file, scale, the turn that points its front to -Z, an optional separate
+clip file bound by joint name (the engine's `AnimationSetup::clips_from`), its bone masks and
+`MonsterClips`: idle; walk and run with their authored speeds; the attack with its hit time; the hit
+flinch with the mask it plays on while moving; notice; death. A missing clip is simply not played.
+`tinted` colors the model by its kind and red during the wind-up (the fox); a skinned model with
+an attack clip keeps its own colors (decided 2026-12-03: the red tint colored the rat's skin; the
+bite's crouch and open jaw are the telegraph).
+
+## Which clip plays (every machine, from shared state)
+
+| Layer | What plays | From |
+|---|---|---|
+| base (whole body) | idle; walk or run by ground speed, rate = ground speed / the clip's authored speed, both gaits in one phase; the attack from the wind-up's first tick through the recovery; notice while noticing; a flinch standing; death, held | `Monster::mode`, velocity, `Health` |
+| head (the hit clip's mask) | the flinch over walk or run | a drop of `Health` |
+
+- **The attack's hit time lands at the end of the wind-up**, where the server applies the damage
+  (the project rule: every hit at its clip's hit time). The clip starts in the frame its wind-up
+  starts and plays at rate = hit time / wind-up seconds (1 for the rat: wind-up 0.5 s = the bite's
+  hit time). A game sets the wind-up from the clip's hit time (Dungeon-Crawler reads it from the
+  clip file's json). `assert.monster_bite <spot> <ticks>` proves on the server that the hit came
+  exactly that many ticks after the wind-up began, not one tick before.
+- A flinch never cuts the attack short; moving ends a whole-body notice or flinch (no sliding).
+- Crossfade of every change: the model's `crossfade_seconds` (the rat: 0.15 s).
+- Clip times are the module's own clock (the virtual frame time), so a script's pictures are the
+  same every run.
+
+## Behaviour the clips needed (2026-12-03)
+
+- `Mode::Notice`: from rest, a monster that sees a player stands facing it for its kind's
+  `notice_seconds` (the rat: its 0.6 s notice clip) before the chase; 0 chases at once (the old
+  behaviour).
+- `MonsterKind::return_speed`: walking home after a chase (the rat: its walk clip's 1.5 m/s); `None`
+  keeps the chase speed.
+- `MonsterKind::death_seconds`: the dead body stays that long (still, `Intangible`, not counted by
+  `assert.monsters_seen`) while its death clip plays on every machine, then goes as before; 0 goes
+  at once.
+
+Remote clients need nothing new on the wire: the mode (with `Notice`), health and velocity were
+already shared.
+
+## Commands
+
+`monsters.pose <spot|all> <clip|off> [seconds]` (one clip alone at a time, a close-up),
+`monsters.freeze <spot|all> <on|off>` (the pose holds for a picture), `assert.monster_clip <spot>
+<base|head> <clip|nothing>` (on this machine; the strongest clip of the layer, so a change shows only
+once its crossfade is past half, about 5 ticks), `assert.monster_bite <spot> <ticks>` (where the game
+is decided), `assert.monster_body <spot> <shown|gone>` (a dying body is still drawn on this machine,
+then gone), `assert.monster_mode <spot> <idle|notice|chase|windup|recover|return>`.
+
+Animation runs in `Update` (per frame, render only). A test harness that runs ticks without frames
+(Dungeon-Crawler's `NetHarness`) steps a `MonsterAnimator` itself from the client's replicated state.
+
+Not built: turning smoothly (the body turns with its look at once), a body that lies along the
+ground (the engine's character capsule stands upright), hit reactions by direction, sounds for the
+bite.

@@ -16,6 +16,7 @@ fn kind() -> MonsterKind {
         name: "Rat".to_string(),
         health: 20,
         speed: 3.0,
+        return_speed: None,
         notice_radius: 8.0,
         leash_radius: 15.0,
         attack: MonsterAttack {
@@ -25,12 +26,16 @@ fn kind() -> MonsterKind {
             windup_seconds: 0.25,
             recover_seconds: 0.5,
         },
+        notice_seconds: 0.0,
+        death_seconds: 0.0,
         respawn_seconds: 2.0,
         xp: 25,
         loot_table: Some("rat".to_string()),
         item_level: 2,
         color: [0.5, 0.4, 0.3],
         scale: 0.7,
+        size: None,
+        model: None,
         boss: false,
     }
 }
@@ -452,4 +457,259 @@ fn a_closed_dungeon_holds_no_monster_until_it_opens() {
     app.world_mut().resource_mut::<ClosedDungeons>().0.clear();
     tick(&mut app);
     ok(&mut app, "assert.monster_alive den");
+}
+
+/// A stand-in for the health module: every requested hit is applied (and noted for bites).
+fn apply_hits(mut requested: MessageReader<HitRequested>, mut applied: MessageWriter<HitApplied>) {
+    for hit in requested.read() {
+        applied.write(HitApplied {
+            target: hit.target,
+            attacker: hit.attacker,
+            amount: hit.amount,
+            kind: hit.kind,
+            blocked: false,
+            remaining: 0,
+        });
+    }
+}
+
+fn clip(name: &str, seconds: f32) -> MonsterClip {
+    MonsterClip {
+        name: name.to_string(),
+        seconds,
+    }
+}
+
+/// A rat with the giant rat's clips, size, half-second bite and notice.
+fn giant_rat() -> MonsterKind {
+    MonsterKind {
+        return_speed: Some(1.5),
+        notice_seconds: 0.6,
+        death_seconds: 1.2,
+        attack: MonsterAttack {
+            windup_seconds: 0.5,
+            recover_seconds: 0.6,
+            ..kind().attack
+        },
+        size: Some(CharacterSize {
+            radius: 0.32,
+            height: 0.651,
+            eye_height: 0.45,
+        }),
+        model: Some(MonsterModel {
+            path: "models/monsters/giant_rat/giant_rat_skinned.glb".to_string(),
+            scale: 1.0,
+            yaw: std::f32::consts::PI,
+            clips_file: Some("models/monsters/giant_rat/giant_rat_animations.glb".to_string()),
+            masks: vec![retreat_engine_api::BoneMask {
+                name: "head".to_string(),
+                joints: vec!["head".to_string()],
+            }],
+            clips: MonsterClips {
+                idle: clip("idle", 3.0),
+                walk: MonsterGait {
+                    clip: clip("walk", 0.3667),
+                    speed: Some(1.5),
+                },
+                run: Some(MonsterGait {
+                    clip: clip("run", 0.3333),
+                    speed: Some(4.5),
+                }),
+                walk_from: 0.3,
+                run_from: 3.0,
+                attack: Some(MonsterAttackClip {
+                    clip: clip("bite", 1.1),
+                    hit_seconds: 0.5,
+                }),
+                hit: Some(MonsterHitClip {
+                    clip: clip("hit", 0.3333),
+                    moving_mask: Some("head".to_string()),
+                }),
+                notice: Some(clip("notice", 0.6)),
+                death: Some(clip("death", 1.2)),
+                crossfade_seconds: 0.15,
+            },
+            tinted: false,
+        }),
+        ..kind()
+    }
+}
+
+fn rat_app() -> App {
+    let mut app = app();
+    app.insert_resource(MonstersConfig {
+        kinds: vec![giant_rat()],
+        ..Default::default()
+    })
+    .add_systems(FixedUpdate, apply_hits.in_set(GameplaySystems::Damage));
+    app
+}
+
+#[test]
+fn a_kind_with_its_own_size_gets_a_body_of_that_size_standing_on_its_spot() {
+    let mut app = rat_app();
+    tick(&mut app);
+    let rat = find(app.world_mut(), "monster_den_1").unwrap();
+    let y = app.world().get::<Transform>(rat).unwrap().translation.y;
+    assert!((y - 0.3255).abs() < 1e-4, "middle of a 0.651 m body: {y}");
+    let body = app
+        .world()
+        .get::<retreat_engine_api::PhysicsBody>(rat)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        body,
+        retreat_engine_api::PhysicsBody::character(
+            CharacterSize {
+                radius: 0.32,
+                height: 0.651,
+                eye_height: 0.45
+            }
+            .capsule_half_height(),
+            0.32
+        )
+    );
+}
+
+#[test]
+fn from_rest_it_notices_for_its_notice_time_then_chases_and_walks_home() {
+    let mut app = rat_app();
+    tick(&mut app);
+    let ada = player(&mut app, 505.0);
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den notice");
+    let rat = find(app.world_mut(), "monster_den_1").unwrap();
+    assert_eq!(
+        app.world().get::<PhysicsVelocitySet>(rat).unwrap().0,
+        Vec3::ZERO,
+        "stands while noticing"
+    );
+    // 0.6 s = 39 ticks of noticing (38.4 rounded up).
+    ticks(&mut app, 38);
+    ok(&mut app, "assert.monster_mode den notice");
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den chase");
+    // Beyond its leash (the body does not move here: put it there) it walks home.
+    app.world_mut()
+        .entity_mut(rat)
+        .insert(Transform::from_xyz(516.0, 0.33, 0.0));
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_xyz(520.0, 0.9, 0.0));
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den return");
+    let velocity = app.world().get::<PhysicsVelocitySet>(rat).unwrap().0;
+    assert!(
+        (velocity.length() - 1.5).abs() < 1e-4,
+        "walks home at its return speed: {velocity}"
+    );
+}
+
+#[test]
+fn the_bite_lands_at_the_end_of_the_windup_not_one_tick_before() {
+    let mut app = rat_app();
+    tick(&mut app);
+    let ada = player(&mut app, 501.0);
+    ticks(&mut app, 40);
+    ok(&mut app, "assert.monster_mode den chase");
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den windup");
+    // 0.5 s = 32 ticks: nothing after 31, the bite at 32.
+    ticks(&mut app, 31);
+    assert!(app.world().resource::<Seen>().hits.is_empty());
+    assert!(run_command_line(app.world_mut(), "assert.monster_bite den 32").is_err());
+    tick(&mut app);
+    assert_eq!(app.world().resource::<Seen>().hits, [(ada, 6)]);
+    ok(&mut app, "assert.monster_bite den 32");
+    assert!(run_command_line(app.world_mut(), "assert.monster_bite den 31").is_err());
+    ok(&mut app, "assert.monster_mode den recover");
+}
+
+#[test]
+fn a_dead_monster_stays_for_its_death_clip_then_goes() {
+    let mut app = rat_app();
+    tick(&mut app);
+    let rat = find(app.world_mut(), "monster_den_1").unwrap();
+    app.world_mut().entity_mut(rat).insert(Health::full(20));
+    let mut health = *app.world().get::<Health>(rat).unwrap();
+    health.apply_damage(20);
+    app.world_mut().entity_mut(rat).insert(health);
+    app.world_mut().write_message(CombatantDied {
+        victim: rat,
+        faction: CombatFaction::Monster,
+        killer: None,
+        position: Vec3::new(500.0, 0.33, 0.0),
+    });
+    tick(&mut app);
+    ok(&mut app, "assert.monster_dead den");
+    ok(&mut app, "assert.monsters_seen 0");
+    let world = app.world();
+    assert!(world.get::<retreat_engine_api::Intangible>(rat).is_some());
+    assert!(
+        world.get::<RemovePhysicsBody>(rat).is_none(),
+        "stays for 1.2 s"
+    );
+    // 1.2 s = 77 ticks.
+    ticks(&mut app, 76);
+    assert!(app.world().get::<RemovePhysicsBody>(rat).is_none());
+    tick(&mut app);
+    assert!(app.world().get::<RemovePhysicsBody>(rat).is_some());
+}
+
+#[test]
+fn the_animation_commands_pose_freeze_and_assert_clips() {
+    let mut app = rat_app();
+    tick(&mut app);
+    app.world_mut().run_schedule(Update);
+    app.world_mut().run_schedule(Update);
+    ok(&mut app, "assert.monster_clip den base idle");
+    ok(&mut app, "assert.monster_clip den head nothing");
+    ok(&mut app, "monsters.pose den bite 0.5");
+    let rat = find(app.world_mut(), "monster_den_1").unwrap();
+    app.world_mut().run_schedule(Update);
+    let visual = app
+        .world()
+        .get::<retreat_engine_api::CharacterVisual>(rat)
+        .unwrap()
+        .clone();
+    assert_eq!(visual.clips.len(), 1);
+    assert_eq!(
+        (visual.clips[0].clip.as_str(), visual.clips[0].time),
+        ("bite", Some(0.5))
+    );
+    assert_eq!(
+        visual.animation.clips_from.as_deref(),
+        Some("models/monsters/giant_rat/giant_rat_animations.glb")
+    );
+    // An untinted model keeps its own colors.
+    assert!(
+        app.world()
+            .get::<retreat_engine_api::EntityColor>(rat)
+            .is_none()
+    );
+    ok(&mut app, "monsters.pose all off");
+    ok(&mut app, "monsters.freeze den on");
+    ok(&mut app, "monsters.freeze den off");
+    assert!(run_command_line(app.world_mut(), "monsters.pose nowhere bite").is_err());
+    assert!(run_command_line(app.world_mut(), "assert.monster_clip den base run").is_err());
+}
+
+#[test]
+fn invalid_model_data_is_reported() {
+    let mut bad = giant_rat();
+    if let Some(model) = &mut bad.model {
+        if let Some(attack) = &mut model.clips.attack {
+            attack.hit_seconds = 2.0;
+        }
+        if let Some(hit) = &mut model.clips.hit {
+            hit.moving_mask = Some("tail".to_string());
+        }
+    }
+    let config = MonstersConfig {
+        kinds: vec![bad],
+        ..Default::default()
+    };
+    let problems = config.problems().join("\n");
+    assert!(problems.contains("hit time 2"), "{problems}");
+    assert!(problems.contains("hit mask `tail`"), "{problems}");
 }

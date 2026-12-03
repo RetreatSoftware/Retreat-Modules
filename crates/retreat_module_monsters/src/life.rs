@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 use retreat_engine_api::{
-    CharacterStepping, NetServerDriven, PhysicsBody, RemoveNetEntity, RemovePhysicsBody,
-    RetiredEntity, SimulationRng,
+    CharacterStepping, Intangible, NetServerDriven, PhysicsBody, PhysicsVelocitySet,
+    RemoveNetEntity, RemovePhysicsBody, RetiredEntity, SimulationRng,
 };
 use retreat_gameplay_api::{
     BossDefeated, CharacterSize, ClosedDungeons, CombatFaction, CombatantDied, DungeonReset,
@@ -49,6 +49,11 @@ fn strength_at(world: &World, feet: Vec3) -> f32 {
         .map_or(1, |area| area.rules.tier);
     crate::tier_strength(world.resource::<MonstersConfig>().strength_per_tier, tier)
 }
+
+/// On a dead monster (authoritative machine only): ticks its body stays (its death clip plays on
+/// every machine) before it goes.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Dying(pub u32);
 
 /// On a drop (server only): ticks until it goes.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -108,7 +113,7 @@ fn spawn_monster(world: &mut World, spot: &MonsterSpot, life: u32) -> Option<Str
         );
         return None;
     };
-    let size = *world.resource::<CharacterSize>();
+    let size = kind.body(*world.resource::<CharacterSize>());
     let strength = strength_at(world, spot.feet);
     let name = monster_entity_name(&spot.name, life);
     let center = size.center(spot.feet);
@@ -259,12 +264,19 @@ pub(crate) fn reward_deaths(
                 death.position,
             );
         }
+        // The body stays for its death clip: still, and nothing bumps into it.
         world
             .entity_mut(death.victim)
-            .insert(RemovePhysicsBody)
+            .insert((
+                Dying(ticks_from_seconds(kind.death_seconds, timestep)),
+                Intangible,
+                PhysicsVelocitySet(Vec3::ZERO),
+            ))
             .remove::<Brain>();
         if kind.boss {
-            let feet = world.resource::<CharacterSize>().feet(death.position);
+            let feet = kind
+                .body(*world.resource::<CharacterSize>())
+                .feet(death.position);
             let area = world
                 .resource::<MapAreas>()
                 .at(feet)
@@ -317,7 +329,7 @@ fn drop_loot(
     if items.is_empty() {
         return;
     }
-    let feet = world.resource::<CharacterSize>().feet(center);
+    let feet = kind.body(*world.resource::<CharacterSize>()).feet(center);
     let pile = spawn_loot_pile(
         world,
         &format!("drop_{spot}_{life}"),
@@ -331,6 +343,20 @@ fn drop_loot(
     world
         .entity_mut(pile)
         .insert(DropAge(ticks_from_seconds(config.drop_seconds, timestep)));
+}
+
+/// A dead monster's body goes once its death clip has played (authoritative machine).
+pub(crate) fn remove_dead(
+    mut bodies: Query<(Entity, &mut Dying), Without<RemovePhysicsBody>>,
+    mut commands: Commands,
+) {
+    for (entity, mut dying) in &mut bodies {
+        if dying.0 == 0 {
+            commands.entity(entity).insert(RemovePhysicsBody);
+        } else {
+            dying.0 -= 1;
+        }
+    }
 }
 
 type LiveDrops = (Without<RetiredEntity>, Without<RemoveNetEntity>);

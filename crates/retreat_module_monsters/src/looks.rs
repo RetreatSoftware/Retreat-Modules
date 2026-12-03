@@ -1,23 +1,24 @@
-//! How monsters look: the model (or a capsule) in their kind's color, red while winding up, a
-//! flash of their swing, drawn from the server's past on clients. Render only.
+//! How monsters look: their kind's model (or a capsule) animated by `animate.rs`; a tinted model in
+//! its kind's color, red while winding up (an untinted skinned model keeps its own colors: its
+//! attack clip is the telegraph); a flash of their swing; drawn from the server's past on clients.
+//! Render only.
 
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    CharacterVisual, ClipPlayback, EffectTime, EntityColor, EntityColorFlat, NetLocalClient,
-    NetReplaying, PhysicsVelocity, RemoteInterpolation, RenderSmoothing, RetiredEntity,
+    AnimationSetup, CharacterVisual, ClipPlayback, EffectTime, EntityColor, EntityColorFlat,
+    NetLocalClient, NetReplaying, RemoteInterpolation, RenderSmoothing, RetiredEntity,
     VisualEffect, VisualEffects, arc_directions,
 };
 use retreat_gameplay_api::{CharacterSize, LookAngles};
 
+use crate::animate::MonsterAnimator;
 use crate::brain::Mode;
-use crate::{Monster, MonsterKind, MonstersConfig};
+use crate::{Monster, MonsterKind, MonsterModel, MonstersConfig};
 
 const WINDUP_COLOR: Color = Color::srgb(1.0, 0.15, 0.1);
 const SWING_COLOR: Color = Color::srgb(1.0, 0.4, 0.3);
-/// Moving faster than this plays the walk clip.
-const WALKING_SPEED: f32 = 0.3;
 
 fn kind_color(kind: Option<&MonsterKind>) -> Color {
     kind.map_or(Color::srgb(0.6, 0.6, 0.6), |kind| {
@@ -93,7 +94,7 @@ type Monsters<'w, 's> = Query<
         Entity,
         &'static Monster,
         Option<&'static LookAngles>,
-        Option<&'static PhysicsVelocity>,
+        Option<&'static MonsterAnimator>,
         Option<&'static CharacterVisual>,
         Option<&'static EntityColor>,
         (
@@ -112,40 +113,32 @@ pub(crate) fn dress_monsters(
     size: Res<CharacterSize>,
     mut commands: Commands,
 ) {
-    for (entity, monster, look, velocity, visual, color, (remote, smoothed, flat)) in &monsters {
+    for (entity, monster, look, animator, visual, color, (remote, smoothed, flat)) in &monsters {
         let kind = config.kind(&monster.kind);
+        let model = kind.and_then(|kind| config.model_of(kind));
         let yaw = look.map_or(0.0, |look| look.yaw);
-        let scale = kind.map_or(1.0, |kind| kind.scale);
-        let moving = velocity.is_some_and(|velocity| velocity.linear.xz().length() > WALKING_SPEED);
-        let wanted = match &config.model {
+        let body = kind.map_or(*size, |kind| kind.body(*size));
+        let wanted = match model {
             None => CharacterVisual { yaw, ..default() },
-            Some(model) => CharacterVisual {
-                model: Some(model.path.clone()),
-                scale: model.scale * scale,
-                offset: Vec3::NEG_Y * (size.height / 2.0),
-                yaw: yaw + model.yaw,
-                clips: vec![ClipPlayback::looping(if moving {
-                    model.walk_clip.clone()
-                } else {
-                    model.idle_clip.clone()
-                })],
-                ..default()
-            },
+            Some(model) => model_visual(model, kind, body, yaw, animator),
         };
-        let wanted_color = EntityColor(if monster.mode == Mode::Windup {
-            WINDUP_COLOR
-        } else {
-            kind_color(kind)
-        });
+        let tinted = model.is_none_or(|model| model.tinted);
         let mut entity = commands.entity(entity);
         if visual != Some(&wanted) {
             entity.insert(wanted);
         }
-        if color != Some(&wanted_color) {
-            entity.insert(wanted_color);
-        }
-        if !flat {
-            entity.insert(EntityColorFlat);
+        if tinted {
+            let wanted_color = EntityColor(if monster.mode == Mode::Windup {
+                WINDUP_COLOR
+            } else {
+                kind_color(kind)
+            });
+            if color != Some(&wanted_color) {
+                entity.insert(wanted_color);
+            }
+            if !flat {
+                entity.insert(EntityColorFlat);
+            }
         }
         if client.0.is_some() {
             if !remote {
@@ -154,5 +147,31 @@ pub(crate) fn dress_monsters(
         } else if !smoothed {
             entity.insert(RenderSmoothing::default());
         }
+    }
+}
+
+/// A modelled monster's visual: standing on its feet (the body's middle is the entity), facing its
+/// look, its animator's clips (none in its first frame: the animator starts next frame).
+fn model_visual(
+    model: &MonsterModel,
+    kind: Option<&MonsterKind>,
+    body: CharacterSize,
+    yaw: f32,
+    animator: Option<&MonsterAnimator>,
+) -> CharacterVisual {
+    let clips: Vec<ClipPlayback> = animator.map_or_else(
+        || vec![ClipPlayback::looping(model.clips.idle.name.clone())],
+        |animator| animator.playback(&model.clips),
+    );
+    CharacterVisual {
+        model: Some(model.path.clone()),
+        scale: model.scale * kind.map_or(1.0, |kind| kind.scale),
+        offset: Vec3::NEG_Y * (body.height / 2.0),
+        yaw: yaw + model.yaw,
+        clips,
+        animation: AnimationSetup {
+            clips_from: model.clips_file.clone(),
+            masks: model.masks.clone(),
+        },
     }
 }
