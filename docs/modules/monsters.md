@@ -56,6 +56,31 @@ bite's crouch and open jaw are the telegraph).
 Remote clients need nothing new on the wire: the mode (with `Notice`), health and velocity were
 already shared.
 
+## Sounds (2026-12-03, the giant rat; `src/sounds.rs`)
+
+A kind's `MonsterKind::sounds` (`MonsterSounds`, all silent by default: the foxes are unchanged).
+Every machine plays them from the shared `Monster` it receives, once per id
+(`monster_<what>/<entity name>/<count>`), the first sight silent, a rewound count never heard again
+(pure `monster_sounds`):
+
+- `bite_windup`: the attack's telegraph, on the first tick seen in `Mode::Windup`, under the number
+  of the swing it leads to (`swings + 1`). Keep the file within the wind-up.
+- `bite`: when `swings` rises, the tick the server applies the damage (the wind-up's end). Two cues
+  rather than one file timed to the clip, so the snap stays on the damage tick whatever a kind's
+  wind-up is, and a late first sight never hears a telegraph half over.
+- `hurt`: when `hurts` rises: a hit that took points without killing (blocked, empty and killing
+  hits do not count; `life::reward_deaths`, where the game is decided). The impact stays the health
+  module's hit sound and the death its death sound: this is the creature's cry on top.
+- `idle` (variants): when `chitters` rises. Where the game is decided `count_chitters` counts the
+  ticks a living monster stays `Idle` or `Return` (`chitters_while`; noticing, chasing and attacking
+  start the count again) and raises it after `chitter_gap_ticks` (75% to 125% of
+  `idle_every_seconds`, from an FNV hash of its name and count, so neighbours are not in step); the
+  variant is `chitter_variant` of the same name and count, alike on every machine. Heard within
+  `idle_reach` metres (the others reach the engine's default 50 m).
+
+Sounds play in `FixedUpdate` after `GameplaySystems::Respawned`, skipped during replays (monsters are
+never predicted); on a client at the remote view's time, like their looks.
+
 ## Commands
 
 `monsters.pose <spot|all> <clip|off> [seconds]` (one clip alone at a time, a close-up),
@@ -69,5 +94,4 @@ Animation runs in `Update` (per frame, render only). A test harness that runs ti
 (Dungeon-Crawler's `NetHarness`) steps a `MonsterAnimator` itself from the client's replicated state.
 
 Not built: turning smoothly (the body turns with its look at once), a body that lies along the
-ground (the engine's character capsule stands upright), hit reactions by direction, sounds for the
-bite.
+ground (the engine's character capsule stands upright), hit reactions by direction.

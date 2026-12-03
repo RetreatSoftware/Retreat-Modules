@@ -138,6 +138,8 @@ fn spawn_monster(world: &mut World, spot: &MonsterSpot, life: u32) -> Option<Str
             spot: spot.name.clone(),
             mode: Mode::Idle,
             swings: 0,
+            hurts: 0,
+            chitters: 0,
         },
         Brain {
             home: center,
@@ -200,6 +202,16 @@ pub(crate) fn reward_deaths(
     };
     if !is_authority(world) {
         return;
+    }
+    // A hit that took points and did not kill raises the monster's hurt count (its cry).
+    for hit in &hits {
+        let dies = died.iter().any(|death| death.victim == hit.target);
+        if hit.amount == 0 || hit.blocked || hit.remaining == 0 || dies {
+            continue;
+        }
+        if let Some(mut monster) = world.get_mut::<Monster>(hit.target) {
+            monster.hurts += 1;
+        }
     }
     for hit in hits {
         let (Some(attacker), true) = (hit.attacker, hit.amount > 0) else {

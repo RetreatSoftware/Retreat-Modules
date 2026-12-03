@@ -10,6 +10,8 @@ use retreat_engine_api::{
 use retreat_gameplay_api::*;
 use retreat_module_monsters::*;
 
+mod sounds;
+
 fn kind() -> MonsterKind {
     MonsterKind {
         id: "rat".to_string(),
@@ -37,6 +39,7 @@ fn kind() -> MonsterKind {
         size: None,
         model: None,
         boss: false,
+        sounds: MonsterSounds::default(),
     }
 }
 

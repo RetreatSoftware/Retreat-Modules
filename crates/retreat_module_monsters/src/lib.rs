@@ -48,16 +48,26 @@
 //! notice, a flinch, death). A kind may stand noticing before a chase
 //! ([`MonsterKind::notice_seconds`]), walk home ([`MonsterKind::return_speed`]) and keep its body
 //! while its death clip plays ([`MonsterKind::death_seconds`]).
+//!
+//! **Sounds** (`sounds.rs`, 2026-12-03): a kind may have its own [`MonsterKind::sounds`] (all
+//! silent by default): the bite's telegraph at the wind-up's start and its snap at the hit, a hurt
+//! cry on a hit that does not kill, idle chitters now and then while idle or walking home, heard
+//! only nearby. Every machine hears them from the shared [`Monster`] counts (`swings`, `hurts`,
+//! `chitters`).
 
 mod animate;
 mod brain;
 mod commands;
 mod life;
 mod looks;
+mod sounds;
 
 use bevy::prelude::*;
 use retreat_engine_api::{AppCommandExt, AppNetStateExt, BoneMask, NetState, VisualEffects};
-use retreat_gameplay_api::{CharacterSize, GameplaySystems, add_gameplay_contract};
+use retreat_engine_api::{SOUND_FULL_VOLUME_DISTANCE, SoundEvents};
+use retreat_gameplay_api::{
+    CharacterSize, GameplaySystems, SoundCue, add_gameplay_contract, validate_cues,
+};
 use serde::{Deserialize, Serialize};
 
 pub use animate::{
@@ -66,6 +76,78 @@ pub use animate::{
 };
 pub use brain::{Decision, Mode, Senses, decide};
 pub use life::split_xp;
+pub use sounds::{
+    MonsterSound, MonsterSoundMemory, chitter_gap_ticks, chitter_variant, chitters_while,
+    monster_sounds,
+};
+
+/// A kind's own sounds (game data; rules in `src/sounds.rs`). The default is silent: a kind
+/// without sounds behaves as before.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonsterSounds {
+    /// The attack's telegraph, from the wind-up's first tick (keep it within the wind-up).
+    pub bite_windup: Option<SoundCue>,
+    /// The attack landing: the tick the server applies its damage (the end of the wind-up).
+    pub bite: Option<SoundCue>,
+    /// A hit that took points without killing.
+    pub hurt: Option<SoundCue>,
+    /// Idle chitters (one variant per chitter; empty: none), now and then while idle or walking
+    /// home.
+    pub idle: Vec<SoundCue>,
+    /// Seconds between chitters on average (75% to 125%).
+    pub idle_every_seconds: f32,
+    /// Metres within which a chitter is heard (above the engine's full-volume distance).
+    pub idle_reach: f32,
+}
+
+impl Default for MonsterSounds {
+    fn default() -> Self {
+        Self {
+            bite_windup: None,
+            bite: None,
+            hurt: None,
+            idle: Vec::new(),
+            idle_every_seconds: 8.0,
+            idle_reach: 15.0,
+        }
+    }
+}
+
+impl MonsterSounds {
+    /// Every problem of the sounds (empty when valid), naming `owner` and the field.
+    pub fn problems(&self, owner: &str) -> Vec<String> {
+        let mut problems = Vec::new();
+        for (field, cue) in [
+            ("bite_windup", &self.bite_windup),
+            ("bite", &self.bite),
+            ("hurt", &self.hurt),
+        ] {
+            if let Err(problem) = validate_cues([cue]) {
+                problems.push(format!("{owner}: sounds.{field}: {problem}"));
+            }
+        }
+        for (index, cue) in self.idle.iter().enumerate() {
+            if let Err(problem) = cue.validate() {
+                problems.push(format!("{owner}: sounds.idle[{index}]: {problem}"));
+            }
+        }
+        if !self.idle.is_empty() {
+            if !(self.idle_every_seconds.is_finite() && self.idle_every_seconds > 0.0) {
+                problems.push(format!(
+                    "{owner}: sounds.idle_every_seconds must be more than 0, got {}",
+                    self.idle_every_seconds
+                ));
+            }
+            if !(self.idle_reach.is_finite() && self.idle_reach > SOUND_FULL_VOLUME_DISTANCE) {
+                problems.push(format!(
+                    "{owner}: sounds.idle_reach must be more than {SOUND_FULL_VOLUME_DISTANCE} m, got {}",
+                    self.idle_reach
+                ));
+            }
+        }
+        problems
+    }
+}
 
 /// A monster's attack (game data).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -117,6 +199,8 @@ pub struct MonsterKind {
     /// A dungeon's boss (GDD section 3): its death clears the dungeon (the contract's
     /// `BossDefeated`) and it does not come back until the dungeon is reset (`DungeonReset`).
     pub boss: bool,
+    /// Its own sounds (`MonsterSounds::default()`: silent).
+    pub sounds: MonsterSounds,
 }
 
 impl MonsterKind {
@@ -339,6 +423,7 @@ impl MonstersConfig {
             if let Some(model) = &kind.model {
                 problems.extend(model.problems(&format!("monster kind `{}`", kind.id)));
             }
+            problems.extend(kind.sounds.problems(&format!("monster kind `{}`", kind.id)));
         }
         if let Some(model) = &self.model {
             problems.extend(model.problems("the shared monster model"));
@@ -393,8 +478,12 @@ pub struct Monster {
     pub kind: String,
     pub spot: String,
     pub mode: Mode,
-    /// Swings so far: a rise shows a swing.
+    /// Swings so far: a rise shows a swing (and plays its bite).
     pub swings: u32,
+    /// Hits that took points without killing: a rise plays its hurt cry.
+    pub hurts: u32,
+    /// Idle chitters so far: a rise plays one (`sounds.rs`).
+    pub chitters: u32,
 }
 
 impl NetState for Monster {
@@ -413,6 +502,7 @@ impl Plugin for MonstersModulePlugin {
             panic!("invalid MonstersConfig:\n{}", problems.join("\n"));
         }
         app.init_resource::<VisualEffects>()
+            .init_resource::<SoundEvents>()
             .init_resource::<life::SpotLives>()
             .init_resource::<brain::AreaGrids>()
             .register_net_state::<Monster>()
@@ -479,7 +569,7 @@ impl Plugin for MonstersModulePlugin {
             .add_systems(
                 FixedUpdate,
                 (
-                    (life::spawn_due, brain::think)
+                    (life::spawn_due, brain::think, sounds::count_chitters)
                         .chain()
                         .in_set(GameplaySystems::Act),
                     (brain::log_bites, life::reward_deaths).in_set(GameplaySystems::Rewards),
@@ -487,6 +577,7 @@ impl Plugin for MonstersModulePlugin {
                         .chain()
                         .in_set(GameplaySystems::Drops),
                     looks::show_swings.after(GameplaySystems::Respawned),
+                    sounds::play_monster_sounds.after(GameplaySystems::Respawned),
                 ),
             )
             .add_systems(

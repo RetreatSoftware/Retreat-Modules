@@ -1,0 +1,366 @@
+//! A monster kind's own sounds (Dungeon-Crawler's giant rat, 2026-12-03): the bite's telegraph
+//! and snap, a hurt cry and idle chitters, each opt-in on [`crate::MonsterSounds`] (all silent by
+//! default, so kinds without sounds are unchanged).
+//!
+//! Every machine hears them from shared state only (the Retreat-Modules `CLAUDE.md` "Sounds"
+//! rule): the [`crate::Monster`] it receives, once per id, ids from synced counters, so a replay or
+//! a correction never repeats one:
+//! - **Bite telegraph** (`bite_windup`): while the monster is in `Mode::Windup`, under the number of
+//!   the swing that wind-up leads to (`swings + 1`), so it starts on the wind-up's first tick seen.
+//! - **Bite** (`bite`): when `Monster::swings` rises, which is the tick the server applies the
+//!   damage (the end of the wind-up), so the snap lands on the hit whatever the wind-up's length.
+//!   Two cues rather than one file timed to the clip (decided 2026-12-03): a timed file would drift
+//!   from the damage tick if a kind's wind-up changed, and a client first seeing a monster mid
+//!   wind-up would hear it from the start.
+//! - **Hurt** (`hurt`): when `Monster::hurts` rises: a hit that took points without killing
+//!   (counted where the game is decided, `life::reward_deaths`). The death stays the health
+//!   module's death sound; the impact stays its hit sound (this is the creature's cry on top).
+//! - **Idle chitters** (`idle`, variants): when `Monster::chitters` rises. Where the game is
+//!   decided, [`count_chitters`] counts the ticks a monster stays idle or walks home
+//!   ([`chitters_while`]; never while noticing, chasing or attacking) and raises the count after
+//!   [`chitter_gap_ticks`] (its kind's `idle_every_seconds`, 75% to 125%, from a hash of its name
+//!   and count, so rats near each other do not chitter in step); the variant is
+//!   [`chitter_variant`] of the same name and count, the same on every machine. Heard only within
+//!   `idle_reach` metres.
+//!
+//! The first sight of a monster is silent (its counts may be old). Ids:
+//! `monster_<what>/<entity name>/<count>`.
+
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use retreat_engine_api::{
+    EffectTime, NetLocalClient, NetReplaying, RetiredEntity, SoundEvents, SoundPosition,
+};
+use retreat_gameplay_api::{Health, is_authority, ticks_from_seconds};
+
+use crate::brain::{Brain, Mode};
+use crate::{Monster, MonstersConfig};
+
+/// What this machine last heard of one monster.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MonsterSoundMemory {
+    pub swings: u32,
+    pub hurts: u32,
+    pub chitters: u32,
+    /// The swing number whose wind-up telegraph was heard (or would have been: the first sight).
+    pub windup_of: u32,
+}
+
+/// One sound of a monster, with the count its id carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MonsterSound {
+    BiteWindup(u32),
+    Bite(u32),
+    Hurt(u32),
+    Chitter(u32),
+}
+
+impl MonsterSound {
+    /// The id's first part (`monster_<what>`).
+    pub fn what(self) -> &'static str {
+        match self {
+            MonsterSound::BiteWindup(_) => "monster_bite_windup",
+            MonsterSound::Bite(_) => "monster_bite",
+            MonsterSound::Hurt(_) => "monster_hurt",
+            MonsterSound::Chitter(_) => "monster_idle",
+        }
+    }
+
+    pub fn count(self) -> u32 {
+        match self {
+            MonsterSound::BiteWindup(count)
+            | MonsterSound::Bite(count)
+            | MonsterSound::Hurt(count)
+            | MonsterSound::Chitter(count) => count,
+        }
+    }
+}
+
+/// The sounds due for `monster` given what was heard before (`None`: the first sight, silent),
+/// and the new memory. A dead monster's telegraph is not heard. Pure.
+pub fn monster_sounds(
+    heard: Option<MonsterSoundMemory>,
+    monster: &Monster,
+    alive: bool,
+) -> (Vec<MonsterSound>, MonsterSoundMemory) {
+    let winding_up = alive && monster.mode == Mode::Windup;
+    let now = MonsterSoundMemory {
+        swings: monster.swings,
+        hurts: monster.hurts,
+        chitters: monster.chitters,
+        windup_of: if winding_up {
+            monster.swings + 1
+        } else {
+            monster.swings
+        },
+    };
+    let Some(before) = heard else {
+        return (Vec::new(), now);
+    };
+    let mut sounds = Vec::new();
+    if winding_up && now.windup_of > before.windup_of {
+        sounds.push(MonsterSound::BiteWindup(now.windup_of));
+    }
+    if now.swings > before.swings {
+        sounds.push(MonsterSound::Bite(now.swings));
+    }
+    if now.hurts > before.hurts {
+        sounds.push(MonsterSound::Hurt(now.hurts));
+    }
+    if now.chitters > before.chitters {
+        sounds.push(MonsterSound::Chitter(now.chitters));
+    }
+    // A rewound count is not heard again: keep the highest seen.
+    let memory = MonsterSoundMemory {
+        swings: now.swings.max(before.swings),
+        hurts: now.hurts.max(before.hurts),
+        chitters: now.chitters.max(before.chitters),
+        windup_of: now.windup_of.max(before.windup_of),
+    };
+    (sounds, memory)
+}
+
+/// Whether a monster in `mode` counts towards its next idle chitter (idle at home or walking
+/// home). Pure.
+pub fn chitters_while(mode: Mode) -> bool {
+    matches!(mode, Mode::Idle | Mode::Return)
+}
+
+/// A number from `name` and `count`, the same on every machine and platform (FNV-1a). Pure.
+fn mix(name: &str, count: u32) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in name.bytes().chain(count.to_le_bytes()) {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
+/// Ticks between the `chitters`-th chitter of the monster `name` and the next: 75% to 125% of
+/// `every_ticks` (at least 1). Pure.
+pub fn chitter_gap_ticks(every_ticks: u32, name: &str, chitters: u32) -> u32 {
+    let spread = every_ticks / 2;
+    let low = every_ticks - spread / 2;
+    (low + mix(name, chitters) % (spread + 1)).max(1)
+}
+
+/// Which of `variants` idle cues the `chitters`-th chitter of `name` plays. Pure.
+pub fn chitter_variant(variants: usize, name: &str, chitters: u32) -> usize {
+    if variants == 0 {
+        return 0;
+    }
+    (mix(name, chitters.wrapping_add(0x9e37)) as usize) % variants
+}
+
+/// On a monster whose kind chitters (authoritative machine only): ticks idle since its last chitter.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct ChitterClock(pub u32);
+
+/// Counts idle ticks and raises `Monster::chitters` when one is due (authoritative machine;
+/// after `think`). A monster that notices, chases or attacks starts its count again.
+pub(crate) fn count_chitters(world: &mut World) {
+    if !is_authority(world) {
+        return;
+    }
+    let config = world.resource::<MonstersConfig>().clone();
+    let timestep = world.resource::<Time<Fixed>>().timestep();
+    let mut query = world.query_filtered::<(
+        Entity,
+        &Name,
+        &Monster,
+        &Health,
+        Option<&ChitterClock>,
+    ), (With<Brain>, Without<RetiredEntity>)>();
+    let mut changes: Vec<(Entity, ChitterClock, Option<u32>)> = Vec::new();
+    for (entity, name, monster, health, clock) in query.iter(world) {
+        let Some(kind) = config.kind(&monster.kind) else {
+            continue;
+        };
+        if kind.sounds.idle.is_empty() || !health.is_alive() {
+            continue;
+        }
+        let mut clock = clock.copied().unwrap_or_default();
+        if !chitters_while(monster.mode) {
+            clock.0 = 0;
+            changes.push((entity, clock, None));
+            continue;
+        }
+        clock.0 += 1;
+        let every = ticks_from_seconds(kind.sounds.idle_every_seconds, timestep);
+        if clock.0 >= chitter_gap_ticks(every, name.as_str(), monster.chitters) {
+            clock.0 = 0;
+            changes.push((entity, clock, Some(monster.chitters + 1)));
+        } else {
+            changes.push((entity, clock, None));
+        }
+    }
+    for (entity, clock, chitters) in changes {
+        let mut entity_mut = world.entity_mut(entity);
+        entity_mut.insert(clock);
+        if let Some(chitters) = chitters
+            && let Some(mut monster) = entity_mut.get_mut::<Monster>()
+        {
+            monster.chitters = chitters;
+        }
+    }
+}
+
+/// Every monster this machine has, with where it stands and its health.
+type HeardMonsters<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Name,
+        &'static Monster,
+        &'static Transform,
+        Option<&'static Health>,
+    ),
+    Without<RetiredEntity>,
+>;
+
+/// Plays every monster's due sounds from where it stands (every machine; replays skipped: monsters
+/// are never predicted).
+pub(crate) fn play_monster_sounds(
+    monsters: HeardMonsters,
+    config: Res<MonstersConfig>,
+    client: Res<NetLocalClient>,
+    replaying: Res<NetReplaying>,
+    mut heard: Local<HashMap<Entity, MonsterSoundMemory>>,
+    mut sounds: ResMut<SoundEvents>,
+) {
+    if replaying.0 {
+        return;
+    }
+    // Monsters are drawn in the server's past on a client.
+    let time = if client.0.is_some() {
+        EffectTime::RemoteView
+    } else {
+        EffectTime::Present
+    };
+    for (entity, name, monster, transform, health) in &monsters {
+        let alive = health.is_none_or(Health::is_alive);
+        let (due, memory) = monster_sounds(heard.get(&entity).copied(), monster, alive);
+        heard.insert(entity, memory);
+        let Some(kind) = config.kind(&monster.kind) else {
+            continue;
+        };
+        let cues = &kind.sounds;
+        for sound in due {
+            let cue = match sound {
+                MonsterSound::BiteWindup(_) => cues.bite_windup.as_ref(),
+                MonsterSound::Bite(_) => cues.bite.as_ref(),
+                MonsterSound::Hurt(_) => cues.hurt.as_ref(),
+                MonsterSound::Chitter(count) => {
+                    cues.idle
+                        .get(chitter_variant(cues.idle.len(), name.as_str(), count))
+                }
+            };
+            let Some(cue) = cue else {
+                continue;
+            };
+            let id = format!("{}/{name}/{}", sound.what(), sound.count());
+            let mut event = cue.event(id, Some(transform.translation), time);
+            if matches!(sound, MonsterSound::Chitter(_)) {
+                event.at = Some(SoundPosition {
+                    position: transform.translation,
+                    reach: cues.idle_reach,
+                });
+            }
+            sounds.play(event);
+        }
+    }
+    heard.retain(|entity, _| monsters.contains(*entity));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rat(mode: Mode, swings: u32, hurts: u32, chitters: u32) -> Monster {
+        Monster {
+            kind: "rat".to_string(),
+            spot: "a".to_string(),
+            mode,
+            swings,
+            hurts,
+            chitters,
+        }
+    }
+
+    #[test]
+    fn the_first_sight_is_silent_even_mid_windup() {
+        let (sounds, memory) = monster_sounds(None, &rat(Mode::Windup, 3, 2, 5), true);
+        assert!(sounds.is_empty());
+        assert_eq!(memory.windup_of, 4);
+        let (again, _) = monster_sounds(Some(memory), &rat(Mode::Windup, 3, 2, 5), true);
+        assert!(again.is_empty(), "the same wind-up is not heard late");
+    }
+
+    #[test]
+    fn the_bite_is_a_telegraph_at_the_windup_and_a_snap_at_the_hit() {
+        let (_, chasing) = monster_sounds(None, &rat(Mode::Chase, 0, 0, 0), true);
+        let (start, winding) = monster_sounds(Some(chasing), &rat(Mode::Windup, 0, 0, 0), true);
+        assert_eq!(start, vec![MonsterSound::BiteWindup(1)]);
+        let (during, winding) = monster_sounds(Some(winding), &rat(Mode::Windup, 0, 0, 0), true);
+        assert!(during.is_empty(), "once per wind-up");
+        let (hit, recovering) = monster_sounds(Some(winding), &rat(Mode::Recover, 1, 0, 0), true);
+        assert_eq!(hit, vec![MonsterSound::Bite(1)]);
+        let (next, _) = monster_sounds(Some(recovering), &rat(Mode::Windup, 1, 0, 0), true);
+        assert_eq!(next, vec![MonsterSound::BiteWindup(2)]);
+    }
+
+    #[test]
+    fn hurts_and_chitters_are_heard_on_each_rise_never_on_a_rewind() {
+        let (_, seen) = monster_sounds(None, &rat(Mode::Idle, 0, 0, 0), true);
+        let (sounds, seen) = monster_sounds(Some(seen), &rat(Mode::Idle, 0, 1, 1), true);
+        assert_eq!(
+            sounds,
+            vec![MonsterSound::Hurt(1), MonsterSound::Chitter(1)]
+        );
+        let (rewound, seen) = monster_sounds(Some(seen), &rat(Mode::Idle, 0, 0, 0), true);
+        assert!(rewound.is_empty());
+        let (again, _) = monster_sounds(Some(seen), &rat(Mode::Idle, 0, 1, 1), true);
+        assert!(again.is_empty(), "a count already heard is not heard again");
+    }
+
+    #[test]
+    fn a_dead_monster_does_not_telegraph() {
+        let (_, seen) = monster_sounds(None, &rat(Mode::Chase, 0, 0, 0), true);
+        let (sounds, _) = monster_sounds(Some(seen), &rat(Mode::Windup, 0, 0, 0), false);
+        assert!(sounds.is_empty());
+    }
+
+    #[test]
+    fn chitters_only_while_idle_or_walking_home() {
+        assert!(chitters_while(Mode::Idle));
+        assert!(chitters_while(Mode::Return));
+        for mode in [Mode::Notice, Mode::Chase, Mode::Windup, Mode::Recover] {
+            assert!(!chitters_while(mode), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn chitter_gaps_spread_around_the_kinds_spacing_and_differ_between_rats() {
+        let every = 400;
+        let gaps: Vec<u32> = (0..50)
+            .map(|count| chitter_gap_ticks(every, "monster_r1_1", count))
+            .collect();
+        assert!(gaps.iter().all(|gap| (300..=500).contains(gap)), "{gaps:?}");
+        assert!(gaps.iter().any(|gap| *gap != gaps[0]), "they vary");
+        assert_ne!(
+            chitter_gap_ticks(every, "monster_r1_1", 0),
+            chitter_gap_ticks(every, "monster_r2_1", 0),
+            "two rats are not in step"
+        );
+        assert_eq!(chitter_gap_ticks(0, "x", 0), 1, "never every tick at 0");
+        let variants: Vec<usize> = (0..20)
+            .map(|count| chitter_variant(2, "monster_r1_1", count))
+            .collect();
+        assert!(
+            variants.contains(&0) && variants.contains(&1),
+            "{variants:?}"
+        );
+        assert_eq!(chitter_variant(0, "x", 3), 0);
+    }
+}
