@@ -23,7 +23,7 @@ bite's crouch and open jaw are the telegraph).
 | Layer | What plays | From |
 |---|---|---|
 | base (whole body) | idle; walk or run by ground speed, rate = ground speed / the clip's authored speed, both gaits in one phase; the attack from the wind-up's first tick through the recovery; notice while noticing; a flinch standing; death, held | `Monster::mode`, velocity, `Health` |
-| head (the hit clip's mask) | the flinch over walk or run | a drop of `Health` |
+| head (the hit clip's mask) | the flinch over walk or run, and over the attack's recovery | a drop of `Health` |
 
 - **The attack's hit time lands at the end of the wind-up**, where the server applies the damage
   (the project rule: every hit at its clip's hit time). The clip starts in the frame its wind-up
@@ -31,7 +31,13 @@ bite's crouch and open jaw are the telegraph).
   hit time). A game sets the wind-up from the clip's hit time (Dungeon-Crawler reads it from the
   clip file's json). `assert.monster_bite <spot> <ticks>` proves on the server that the hit came
   exactly that many ticks after the wind-up began, not one tick before.
-- A flinch never cuts the attack short; moving ends a whole-body notice or flinch (no sliding).
+- A flinch never cuts the attack short (decided 2026-12-03 after hand play: the rat chains bites, so a
+  flinch dropped during the whole attack hid almost every hit). Hurt in the attack's **recovery** (at
+  or after its hit time, `attack_phase`), the flinch plays on the head over the attack, which plays on.
+  Hurt in the **wind-up**, nothing shows then (the telegraph stays clean); the flinch waits
+  (`MonsterAnimator::flinch_waiting`) and plays on the head the tick the attack passes its hit time.
+  A new wind-up ends a head flinch still playing.
+- Moving ends a whole-body notice or flinch (no sliding).
 - Crossfade of every change: the model's `crossfade_seconds` (the rat: 0.15 s).
 - Clip times are the module's own clock (the virtual frame time), so a script's pictures are the
   same every run.

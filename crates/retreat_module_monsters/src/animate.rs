@@ -9,8 +9,11 @@
 //!   a one-shot action replaces them: the attack from the start of the wind-up (rate = the clip's
 //!   hit time / the wind-up's seconds, so the hit lands exactly at the end of the wind-up, when
 //!   the server applies the damage), notice while noticing, a hit flinch standing, death (held).
-//! - **Head layer** (the hit clip's mask): the flinch over walk or run.
-//! - A flinch never cuts an attack short; moving ends a notice or flinch (no sliding).
+//! - **Head layer** (the hit clip's mask): the flinch over walk or run, and over the attack's
+//!   recovery (after its hit time; the attack keeps playing underneath, never cut).
+//! - A hit during the wind-up shows no flinch then (the telegraph stays clean): it waits and plays
+//!   on the head the moment the attack passes its hit time ([`MonsterAnimator::flinch_waiting`]).
+//! - Moving ends a whole-body notice or flinch (no sliding).
 //! - Every change crossfades over the model's `crossfade_seconds`.
 
 use bevy::prelude::*;
@@ -132,6 +135,26 @@ pub fn attack_rate(hit_seconds: f32, windup_seconds: f32) -> f32 {
     }
 }
 
+/// Where a playing attack clip is: before its hit time (the wind-up) or after (the recovery).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttackPhase {
+    Windup,
+    Recovery,
+}
+
+/// Which phase the attack in `action` is in, or `None` when the action is not the attack. The hit
+/// tick itself counts as recovery (the damage lands then). Pure.
+pub fn attack_phase(clips: &MonsterClips, action: Option<&MonsterAction>) -> Option<AttackPhase> {
+    let attack = clips.attack.as_ref()?;
+    let action = action.filter(|action| action.clip == attack.clip.name)?;
+    // Times are summed tick by tick: allow float error at the hit tick.
+    if action.time + 1e-4 < attack.hit_seconds {
+        Some(AttackPhase::Windup)
+    } else {
+        Some(AttackPhase::Recovery)
+    }
+}
+
 /// A monster's animation state on this machine (render only, never shared).
 #[derive(Component, Debug, Clone, PartialEq, Default)]
 pub struct MonsterAnimator {
@@ -141,8 +164,10 @@ pub struct MonsterAnimator {
     pub layers: [Vec<MonsterLayerClip>; 2],
     /// A whole-body one-shot (attack, notice, hit standing, death).
     pub action: Option<MonsterAction>,
-    /// A head-masked one-shot (hit while moving).
+    /// A head-masked one-shot (hit while moving, or during the attack's recovery).
     pub head_action: Option<MonsterAction>,
+    /// Hit during the wind-up: the flinch plays on the head once the attack passes its hit time.
+    pub flinch_waiting: bool,
     /// What was seen last frame, to notice a change.
     pub seen: Option<(Mode, Option<u32>)>,
     /// The clock stopped (`monsters.freeze`): the pose holds.
@@ -189,6 +214,11 @@ impl MonsterAnimator {
             .attack
             .as_ref()
             .map(|attack| attack.clip.name.as_str());
+        let head_flinch = clips
+            .hit
+            .as_ref()
+            .filter(|hit| hit.moving_mask.is_some())
+            .map(|hit| &hit.clip);
 
         // Running actions move on; finished ones end.
         for action in [&mut self.action, &mut self.head_action] {
@@ -210,6 +240,7 @@ impl MonsterAnimator {
                 self.action = Some(one_shot(death, 1.0, true));
             }
             self.head_action = None;
+            self.flinch_waiting = false;
         } else {
             if self.action.as_ref().is_some_and(|action| action.hold) {
                 self.action = None;
@@ -224,6 +255,8 @@ impl MonsterAnimator {
                 let rate = attack_rate(attack.hit_seconds, input.windup_seconds);
                 self.action = Some(one_shot(&attack.clip, rate, false));
                 self.head_action = None;
+                // Hit in the very tick the wind-up starts: the flinch waits like any other.
+                self.flinch_waiting = hurt && head_flinch.is_some();
             } else if mode_changed
                 && input.mode == Mode::Notice
                 && let Some(notice) = &clips.notice
@@ -234,15 +267,33 @@ impl MonsterAnimator {
                     1.0
                 };
                 self.action = Some(one_shot(notice, rate, false));
-            } else if hurt
-                && let Some(hit) = &clips.hit
-                && self.action.as_ref().map(|a| a.clip.as_str()) != attack_clip
+            } else if hurt && let Some(hit) = &clips.hit {
+                match attack_phase(clips, self.action.as_ref()) {
+                    // The attack is never cut: during the wind-up the flinch waits for the hit
+                    // time; during the recovery it plays on the head over the attack.
+                    Some(AttackPhase::Windup) => self.flinch_waiting = head_flinch.is_some(),
+                    Some(AttackPhase::Recovery) => {
+                        if let Some(flinch) = head_flinch {
+                            self.head_action = Some(one_shot(flinch, 1.0, false));
+                        }
+                    }
+                    None => match (&hit.moving_mask, moving) {
+                        (_, false) => self.action = Some(one_shot(&hit.clip, 1.0, false)),
+                        (Some(_), true) => {
+                            self.head_action = Some(one_shot(&hit.clip, 1.0, false));
+                        }
+                        (None, true) => {}
+                    },
+                }
+            }
+            // A flinch that waited through the wind-up plays once the attack passes its hit time
+            // (or at once if the attack ended some other way).
+            if self.flinch_waiting
+                && attack_phase(clips, self.action.as_ref()) != Some(AttackPhase::Windup)
             {
-                // A flinch never cuts the attack short.
-                match (&hit.moving_mask, moving) {
-                    (_, false) => self.action = Some(one_shot(&hit.clip, 1.0, false)),
-                    (Some(_), true) => self.head_action = Some(one_shot(&hit.clip, 1.0, false)),
-                    (None, true) => {}
+                self.flinch_waiting = false;
+                if let Some(flinch) = head_flinch {
+                    self.head_action = Some(one_shot(flinch, 1.0, false));
                 }
             }
             // Moving ends a whole-body notice or flinch: the gait takes over, no sliding.
@@ -495,7 +546,7 @@ mod tests {
                 hit_seconds: 0.5,
             }),
             hit: Some(MonsterHitClip {
-                clip: clip("hit", 0.3333),
+                clip: clip("hit", 0.4667),
                 moving_mask: Some("head".to_string()),
             }),
             notice: Some(clip("notice", 0.6)),
@@ -580,7 +631,6 @@ mod tests {
         // Recovery plays the rest; a hit meanwhile does not cut it.
         run(&mut animator, &clips, input(0.0, Mode::Recover, 20), 10);
         assert_eq!(top(&animator, MonsterLayer::Base).unwrap().0, "bite");
-        assert!(animator.head_action.is_none());
         run(&mut animator, &clips, input(0.0, Mode::Recover, 20), 28);
         run(&mut animator, &clips, input(0.0, Mode::Chase, 20), 20);
         assert_eq!(top(&animator, MonsterLayer::Base).unwrap().0, "idle");
@@ -606,6 +656,77 @@ mod tests {
         // The flinch ends with its clip.
         run(&mut running, &clips, input(4.5, Mode::Chase, 20), 40);
         assert!(running.playing(MonsterLayer::Head).is_empty());
+    }
+
+    /// A rat that has bitten once (base: the bite, `ticks` after its wind-up began, health 25).
+    fn biting(ticks: u32) -> MonsterAnimator {
+        let clips = rat();
+        let mut animator = MonsterAnimator::default();
+        run(&mut animator, &clips, input(0.0, Mode::Chase, 25), 20);
+        run(
+            &mut animator,
+            &clips,
+            input(0.0, Mode::Windup, 25),
+            1 + ticks,
+        );
+        animator
+    }
+
+    #[test]
+    fn a_hit_in_the_bites_recovery_flinches_the_head_over_the_bite_without_cutting_it() {
+        let clips = rat();
+        let mut animator = biting(32);
+        assert_eq!(
+            attack_phase(&clips, animator.action.as_ref()),
+            Some(AttackPhase::Recovery)
+        );
+        let bite_before = top(&animator, MonsterLayer::Base).unwrap().1;
+        run(&mut animator, &clips, input(0.0, Mode::Recover, 20), 6);
+        let (base, time) = top(&animator, MonsterLayer::Base).unwrap();
+        assert_eq!(base, "bite", "the bite keeps playing");
+        assert!(
+            time > bite_before,
+            "the bite moves on: {bite_before} -> {time}"
+        );
+        assert_eq!(top(&animator, MonsterLayer::Head).unwrap().0, "hit");
+        assert!(
+            animator
+                .playback(&clips)
+                .iter()
+                .any(|clip| clip.clip == "hit" && clip.mask.as_deref() == Some("head"))
+        );
+    }
+
+    #[test]
+    fn a_hit_in_the_windup_waits_and_flinches_the_head_at_the_bites_hit_time() {
+        let clips = rat();
+        let mut animator = biting(10);
+        assert_eq!(
+            attack_phase(&clips, animator.action.as_ref()),
+            Some(AttackPhase::Windup)
+        );
+        // Hit 11 ticks into the wind-up: nothing shows until the hit time (tick 32).
+        run(&mut animator, &clips, input(0.0, Mode::Windup, 20), 21);
+        assert!(animator.flinch_waiting);
+        assert!(
+            animator.playing(MonsterLayer::Head).is_empty(),
+            "the telegraph stays clean"
+        );
+        assert_eq!(top(&animator, MonsterLayer::Base).unwrap().0, "bite");
+        // The hit tick: the flinch starts on the head, the bite plays on underneath.
+        run(&mut animator, &clips, input(0.0, Mode::Recover, 20), 1);
+        assert!(!animator.flinch_waiting);
+        assert_eq!(
+            animator.head_action.as_ref().map(|a| a.clip.as_str()),
+            Some("hit")
+        );
+        run(&mut animator, &clips, input(0.0, Mode::Recover, 20), 6);
+        assert_eq!(top(&animator, MonsterLayer::Head).unwrap().0, "hit");
+        assert_eq!(top(&animator, MonsterLayer::Base).unwrap().0, "bite");
+        // A new wind-up ends a flinch still playing (its telegraph stays clean too).
+        run(&mut animator, &clips, input(0.0, Mode::Chase, 20), 1);
+        run(&mut animator, &clips, input(0.0, Mode::Windup, 20), 12);
+        assert!(animator.playing(MonsterLayer::Head).is_empty());
     }
 
     #[test]
