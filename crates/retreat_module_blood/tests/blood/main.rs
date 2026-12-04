@@ -56,6 +56,11 @@ fn players_and_monsters_bleed_on_every_lost_hit_point_and_the_drops_go() {
     hurt(&mut app, player, 10);
     assert_eq!(sprays(&app), 1);
     assert!(drops(&mut app) > 0);
+    let mut named = app.world_mut().query_filtered::<&Name, With<BloodDrop>>();
+    assert!(
+        named.iter(app.world()).count() > 0,
+        "only named entities are drawn"
+    );
     hurt(&mut app, monster, 100);
     assert_eq!(sprays(&app), 2, "the lethal hit bleeds too");
     for _ in 0..60 {

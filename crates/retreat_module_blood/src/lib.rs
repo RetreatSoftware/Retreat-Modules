@@ -17,12 +17,12 @@ use retreat_engine_api::{
 };
 use retreat_gameplay_api::{GameplaySystems, Health, add_gameplay_contract};
 
-const DROPS_PER_SPRAY: u32 = 14;
+const DROPS_PER_SPRAY: u32 = 24;
 const DROP_LIFE_TICKS: u32 = 28;
 const GRAVITY: f32 = 9.0;
-const BLOOD_COLOR: Color = Color::srgb(0.55, 0.0, 0.0);
+const BLOOD_COLOR: Color = Color::srgb(0.6, 0.0, 0.0);
 /// A little light of its own, so it reads in the dark mines.
-const BLOOD_GLOW: f32 = 0.25;
+const BLOOD_GLOW: f32 = 0.5;
 
 /// Sprays shown on this machine so far.
 #[derive(Resource, Default, Debug)]
@@ -70,9 +70,12 @@ fn drop_launch(index: u32) -> (Vec3, Vec3) {
         0.0,
         bevy::math::ops::sin(angle),
     );
-    let speed = 1.0 + (index % 3) as f32 * 0.5;
-    let up = 0.8 + (index % 4) as f32 * 0.5;
-    (out * 0.3 + Vec3::Y * 0.2, out * speed + Vec3::Y * up)
+    let speed = 0.4 + (index % 3) as f32 * 0.35;
+    let up = 0.4 + (index % 4) as f32 * 0.4;
+    (
+        out * 0.32 + Vec3::Y * (0.05 + (index % 5) as f32 * 0.06),
+        out * speed + Vec3::Y * up,
+    )
 }
 
 fn spray_on_lost_health(
@@ -98,9 +101,11 @@ fn spray_on_lost_health(
         for index in 0..DROPS_PER_SPRAY {
             let (offset, velocity) = drop_launch(index);
             commands.spawn((
+                // The engine draws only named entities; the spray count keeps names unique.
+                Name::new(format!("blood/{}/{index}", log.sprays)),
                 Transform::from_translation(transform.translation + offset),
                 SphereVisual {
-                    radius: 0.03 + (index % 3) as f32 * 0.012,
+                    radius: 0.016 + (index % 3) as f32 * 0.009,
                     color: BLOOD_COLOR,
                     glow: BLOOD_GLOW,
                 },
