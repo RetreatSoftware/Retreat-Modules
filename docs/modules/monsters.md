@@ -38,6 +38,8 @@ bite's crouch and open jaw are the telegraph).
   (`MonsterAnimator::flinch_waiting`) and plays on the head the tick the attack passes its hit time.
   A new wind-up ends a head flinch still playing.
 - Moving ends a whole-body notice or flinch (no sliding).
+- **Hit flash** (2026-12-04, the user's request): any monster whose `Health` drops (with or without a
+  model) is given the engine's `HitFlash` (flat red 0.1 s, white 0.1 s, then its own look), on every machine.
 - Crossfade of every change: the model's `crossfade_seconds` (the rat: 0.15 s).
 - Clip times are the module's own clock (the virtual frame time), so a script's pictures are the
   same every run.

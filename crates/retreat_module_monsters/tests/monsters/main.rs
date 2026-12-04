@@ -716,3 +716,19 @@ fn invalid_model_data_is_reported() {
     assert!(problems.contains("hit time 2"), "{problems}");
     assert!(problems.contains("hit mask `tail`"), "{problems}");
 }
+
+#[test]
+fn a_monster_that_loses_health_flashes_and_its_first_sight_does_not() {
+    use retreat_engine_api::HitFlash;
+    let mut app = app();
+    tick(&mut app);
+    app.world_mut().run_schedule(Update);
+    let rat = find(app.world_mut(), "monster_den_1").expect("spawned");
+    assert!(app.world().get::<HitFlash>(rat).is_none());
+    app.world_mut()
+        .get_mut::<Health>(rat)
+        .expect("health")
+        .apply_damage(5);
+    app.world_mut().run_schedule(Update);
+    assert!(app.world().get::<HitFlash>(rat).is_some());
+}

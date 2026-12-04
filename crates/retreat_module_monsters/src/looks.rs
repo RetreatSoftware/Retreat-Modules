@@ -8,10 +8,10 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 use retreat_engine_api::{
     AnimationSetup, CharacterVisual, ClipPlayback, EffectTime, EntityColor, EntityColorFlat,
-    NetLocalClient, NetReplaying, RemoteInterpolation, RenderSmoothing, RetiredEntity,
+    HitFlash, NetLocalClient, NetReplaying, RemoteInterpolation, RenderSmoothing, RetiredEntity,
     VisualEffect, VisualEffects, arc_directions,
 };
-use retreat_gameplay_api::{CharacterSize, LookAngles};
+use retreat_gameplay_api::{CharacterSize, Health, LookAngles};
 
 use crate::animate::MonsterAnimator;
 use crate::brain::Mode;
@@ -24,6 +24,28 @@ fn kind_color(kind: Option<&MonsterKind>) -> Color {
     kind.map_or(Color::srgb(0.6, 0.6, 0.6), |kind| {
         Color::srgb(kind.color[0], kind.color[1], kind.color[2])
     })
+}
+
+/// A monster whose health dropped flashes red then white (the engine's [`HitFlash`]), on every
+/// machine, from the shared health. The first sight of a monster is no hit.
+// A system: its query is its input.
+#[allow(clippy::type_complexity)]
+pub(crate) fn flash_hit_monsters(
+    monsters: Query<(Entity, &Health), (With<Monster>, Without<RetiredEntity>)>,
+    mut seen: Local<BTreeMap<Entity, u32>>,
+    mut commands: Commands,
+) {
+    let mut now = BTreeMap::new();
+    for (entity, health) in &monsters {
+        if seen
+            .get(&entity)
+            .is_some_and(|before| health.current() < *before)
+        {
+            commands.entity(entity).insert(HitFlash);
+        }
+        now.insert(entity, health.current());
+    }
+    *seen = now;
 }
 
 /// Shows a monster's swing (every machine that sees it: the server shows it at once).

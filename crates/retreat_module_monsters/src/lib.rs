@@ -45,7 +45,7 @@
 //! **Looks** (`animate.rs`, `looks.rs`, 2026-12-03): a kind may have its own model and body size
 //! ([`MonsterKind::model`], [`MonsterKind::size`]); its clips play by the pure animator from shared
 //! state (idle, walk/run by speed, the attack timed so its hit time lands at the wind-up's end,
-//! notice, a flinch, death). A kind may stand noticing before a chase
+//! notice, a flinch, death); any monster that loses health flashes red then white (`HitFlash`). A kind may stand noticing before a chase
 //! ([`MonsterKind::notice_seconds`]), walk home ([`MonsterKind::return_speed`]) and keep its body
 //! while its death clip plays ([`MonsterKind::death_seconds`]).
 //!
@@ -582,7 +582,12 @@ impl Plugin for MonstersModulePlugin {
             )
             .add_systems(
                 Update,
-                (animate::animate_monsters, looks::dress_monsters).chain(),
+                (
+                    animate::animate_monsters,
+                    looks::dress_monsters,
+                    looks::flash_hit_monsters,
+                )
+                    .chain(),
             );
     }
 }
