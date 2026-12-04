@@ -272,6 +272,24 @@ fn bare_hands_raise_their_fists_only_after_a_punch_or_a_hit() {
 }
 
 #[test]
+fn a_hit_cuts_an_attack_short_and_flinches() {
+    let mut animator = Animator::default();
+    let mut input = moving(0.0, 0.0);
+    input.shown.main_hand = Some(WeaponStyle::OneHanded);
+    run_frames(&mut animator, &input, 8);
+    input.shown.count_attack(Some(WeaponStyle::OneHanded), 0.55);
+    run_frames(&mut animator, &input, 4);
+    input.health = Some(90);
+    run_frames(&mut animator, &input, 1);
+    assert_eq!(animator.upper_action.as_ref().unwrap().clip, "hit_flinch");
+    // An attack and a hit seen in the same frame: the flinch.
+    input.shown.count_attack(Some(WeaponStyle::OneHanded), 0.55);
+    input.health = Some(80);
+    run_frames(&mut animator, &input, 1);
+    assert_eq!(animator.upper_action.as_ref().unwrap().clip, "hit_flinch");
+}
+
+#[test]
 fn dodges_jumps_and_death_take_the_whole_body() {
     let mut animator = Animator::default();
     let mut input = moving(0.0, -6.0);

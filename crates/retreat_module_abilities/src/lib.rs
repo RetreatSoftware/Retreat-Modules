@@ -10,8 +10,8 @@
 //! mana and stamina; then it pays, starts the cooldown (in the contract's `AbilityCooldowns`, so a
 //! HUD can show them), counts it in the contract's `ShownActions` (the cast or buff animation
 //! starts) and keeps it in `PendingCast` until its **effect time** (the contract's
-//! `AttackTiming::cast_seconds` or `buff_seconds`; default 0: at once; a caster that dies first
-//! loses it). Then, from where the caster stands along the aim it sent, it does the effect:
+//! `AttackTiming::cast_seconds` or `buff_seconds`; default 0: at once; a caster that dies or takes
+//! damage first loses it). Then, from where the caster stands along the aim it sent, it does the effect:
 //! - `Strike`: a swing in front (the combat kit's lag-compensated arc), damage by melee power;
 //! - `Burst`: everything the caster may hurt within the radius, damage by spell power;
 //! - `Bolt`: a flying contract `Projectile` (source `Ability`), damage by spell power;
@@ -95,6 +95,10 @@ impl Plugin for AbilitiesModulePlugin {
                 kind: HudKind::Text { font_size: 18.0 },
                 visible: false,
             })
+            .add_systems(
+                FixedUpdate,
+                cast::cancel_casts_of_the_hurt.in_set(GameplaySystems::Rewards),
+            )
             .add_systems(
                 FixedUpdate,
                 (

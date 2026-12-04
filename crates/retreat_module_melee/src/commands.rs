@@ -6,6 +6,7 @@ use retreat_engine_api::{
     CommandArgs, CommandError, CommandOutcome, CommandResult, EffectTime, NetLocalClient,
     RetiredEntity,
 };
+use retreat_gameplay_api::HitApplied;
 use retreat_gameplay_api::{
     AttackSlow, AttackStarted, AttackTiming, GridItemCatalog, Guard, HitKind, LookAngles, MILLI,
     PendingHit, StopSprint, Vitals, WeaponProfile, actor, change_shown_actions, character_of,
@@ -278,4 +279,19 @@ pub(crate) fn assert_guard_command(world: &mut World, args: &CommandArgs) -> Com
         return Err(args.failure(format!("the guard is {}", if up { "up" } else { "down" })));
     }
     Ok(CommandOutcome::Continue)
+}
+
+/// A swing still waiting for its time is lost when its owner takes damage (the contract's attack
+/// timing rules). Runs after the damage of the tick.
+pub(crate) fn cancel_swings_of_the_hurt(
+    mut hits: MessageReader<HitApplied>,
+    mut states: Query<&mut MeleeState, Without<RetiredEntity>>,
+) {
+    for hit in hits.read().filter(|hit| hit.amount > 0) {
+        if let Ok(mut state) = states.get_mut(hit.target)
+            && state.pending.is_some()
+        {
+            state.pending = None;
+        }
+    }
 }

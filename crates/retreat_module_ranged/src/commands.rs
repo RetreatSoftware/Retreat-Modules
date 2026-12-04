@@ -6,6 +6,7 @@ use retreat_engine_api::{
     CommandArgs, CommandOutcome, CommandResult, CursorCapture, InputActions, NetInputQueue,
     NetPose, NetReplaying, RetiredEntity, spawn_predicted,
 };
+use retreat_gameplay_api::HitApplied;
 use retreat_gameplay_api::{
     AttackSlow, AttackTiming, GridItemCatalog, HitKind, LookAngles, MILLI, PendingHit, PlayerId,
     Projectile, ProjectileLook, ProjectileSource, StopSprint, Vitals, WeaponProfile, WeaponStyle,
@@ -269,4 +270,19 @@ pub(crate) fn assert_projectiles_command(world: &mut World, args: &CommandArgs) 
         return Err(args.failure(format!("{flying} are flying, expected {expected}")));
     }
     Ok(CommandOutcome::Continue)
+}
+
+/// A shot still waiting for its time is lost when its owner takes damage (the contract's attack
+/// timing rules). Runs after the damage of the tick.
+pub(crate) fn cancel_shots_of_the_hurt(
+    mut hits: MessageReader<HitApplied>,
+    mut states: Query<&mut RangedState, Without<RetiredEntity>>,
+) {
+    for hit in hits.read().filter(|hit| hit.amount > 0) {
+        if let Ok(mut state) = states.get_mut(hit.target)
+            && state.pending.is_some()
+        {
+            state.pending = None;
+        }
+    }
 }

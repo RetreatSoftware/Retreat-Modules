@@ -9,6 +9,7 @@ use retreat_engine_api::{
     CommandArgs, CommandError, CommandOutcome, CommandResult, EffectTime, NetInputQueue,
     NetLocalClient, NetPose, RetiredEntity, VisualEffect, VisualEffects, spawn_predicted,
 };
+use retreat_gameplay_api::HitApplied;
 use retreat_gameplay_api::{
     AbilityCatalog, AbilityDef, AbilityEffect, ActiveBuffs, Buff, CombatFaction, ForcedMotion,
     Health, HitKind, HitRequested, KnownAbilities, LookAngles, MILLI, Projectile, ProjectileLook,
@@ -466,4 +467,19 @@ pub(crate) fn assert_buff_command(world: &mut World, args: &CommandArgs) -> Comm
         )));
     }
     Ok(CommandOutcome::Continue)
+}
+
+/// A ability still waiting for its time is lost when its owner takes damage (the contract's attack
+/// timing rules). Runs after the damage of the tick.
+pub(crate) fn cancel_casts_of_the_hurt(
+    mut hits: MessageReader<HitApplied>,
+    mut states: Query<&mut PendingCast, Without<RetiredEntity>>,
+) {
+    for hit in hits.read().filter(|hit| hit.amount > 0) {
+        if let Ok(mut state) = states.get_mut(hit.target)
+            && state.pending.is_some()
+        {
+            state.pending = None;
+        }
+    }
 }

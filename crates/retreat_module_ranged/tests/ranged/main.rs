@@ -339,3 +339,27 @@ fn a_shooter_that_dies_before_the_release_shoots_nothing() {
     ok(&mut app, "assert.projectiles 0");
     ok(&mut app, "assert.ranged_shots ada 0");
 }
+
+#[test]
+fn a_shooter_hit_before_the_release_shoots_nothing() {
+    let (mut app, ada) = app("bow");
+    app.world_mut().insert_resource(AttackTiming {
+        bow: 0.6,
+        ..default()
+    });
+    send(&mut app, "ranged.shoot 0 0").unwrap();
+    tick(&mut app);
+    app.world_mut().write_message(HitApplied {
+        target: ada,
+        attacker: None,
+        amount: 1,
+        kind: HitKind::Melee,
+        blocked: false,
+        remaining: 99,
+    });
+    for _ in 0..64 {
+        tick(&mut app);
+    }
+    ok(&mut app, "assert.projectiles 0");
+    ok(&mut app, "assert.ranged_shots ada 0");
+}

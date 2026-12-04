@@ -421,7 +421,21 @@ impl Animator {
                     hold: false,
                 });
             }
-            if input.shown.attacks != seen.attacks {
+            // Damage wins over an attack or a cast seen in the same frame: it cancels them (the
+            // contract's attack timing rules), so the flinch replaces their clip.
+            let hurt =
+                matches!((seen.health, input.health), (Some(before), Some(now)) if now < before);
+            if hurt {
+                if input.shown.main_hand.is_none() {
+                    self.fists_up = animations.bare_hands_guard_seconds;
+                }
+                self.upper_action = Some(Action {
+                    clip: animations.hit.clone(),
+                    time: 0.0,
+                    rate: 1.0,
+                    hold: false,
+                });
+            } else if input.shown.attacks != seen.attacks {
                 let weapon = animations.weapon(input.shown.attack_style);
                 let seconds = input.shown.attack_millis as f32 / 1000.0;
                 let duration = animations.duration(&weapon.attack);
@@ -450,26 +464,6 @@ impl Animator {
                     rate: 1.0,
                     hold: false,
                 });
-            } else if let (Some(before), Some(now)) = (seen.health, input.health)
-                && now < before
-            {
-                if input.shown.main_hand.is_none() {
-                    self.fists_up = animations.bare_hands_guard_seconds;
-                }
-                // A flinch does not cut an attack or a cast short.
-                if self.upper_action.is_none()
-                    || self
-                        .upper_action
-                        .as_ref()
-                        .is_some_and(|a| a.clip == animations.hit)
-                {
-                    self.upper_action = Some(Action {
-                        clip: animations.hit.clone(),
-                        time: 0.0,
-                        rate: 1.0,
-                        hold: false,
-                    });
-                }
             }
         }
         // Guard: raise, then hold.

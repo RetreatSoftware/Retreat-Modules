@@ -13,8 +13,12 @@
 //!   when the hit happens; targets are judged where they are then (lag compensation from the
 //!   attacker's view tick moved on by the same delay), so a dodge out of reach or a guard raised
 //!   before the hit time counts.
-//! - A pending hit is cancelled (it never lands) when its attacker dies, is removed, or raises a
-//!   guard before the hit time.
+//! - A pending hit is cancelled (it never lands) when its attacker dies, is removed, raises a
+//!   guard, or takes damage before the hit time (decided with the user 2026-12-04: any hit that
+//!   takes hit points interrupts weapon attacks and abilities alike; cost and cooldown stay spent;
+//!   a blocked hit takes none). Each attacking module reads `HitApplied` in
+//!   `GameplaySystems::Rewards`, so a hit due in the very tick of the damage still lands. The
+//!   character's hit reaction replaces the attack's animation.
 
 use bevy::prelude::*;
 use retreat_engine_api::{NetCommandSender, NetInputTick};

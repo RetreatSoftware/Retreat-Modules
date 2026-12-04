@@ -12,7 +12,7 @@
 //!    (`WeaponProfile::cost`, when the body has `Vitals`), starts the cooldown, counts the swing in
 //!    [`MeleeState`] and the contract's `ShownActions` (the animation starts) and keeps it pending
 //!    until its **hit time** (the contract's `AttackTiming` share of the weapon's attack time; the
-//!    default 0 lands at once). A swinger that dies or raises the guard first loses the swing.
+//!    default 0 lands at once). A swinger that dies, raises the guard or takes damage first loses the swing.
 //! 3. At the hit time every machine shows a short arc of light from where the swinger stands
 //!    along the aim it sent; where the game is decided it casts the arc against everything **as
 //!    the attacker saw it** (its view tick moved on by the delay)
@@ -184,6 +184,10 @@ impl Plugin for MeleeModulePlugin {
                 kind: HudKind::Crosshair { size: 18.0 },
                 visible: false,
             })
+            .add_systems(
+                FixedUpdate,
+                commands::cancel_swings_of_the_hurt.in_set(GameplaySystems::Rewards),
+            )
             .add_systems(
                 FixedUpdate,
                 (

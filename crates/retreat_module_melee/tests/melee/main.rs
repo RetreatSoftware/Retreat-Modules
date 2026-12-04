@@ -410,3 +410,24 @@ fn a_swing_lands_from_where_the_swinger_stands_at_the_hit_time() {
     );
     ok(&mut app, "assert.melee_landed ada 1");
 }
+
+#[test]
+fn a_swinger_hit_before_the_hit_time_loses_the_swing() {
+    let (mut app, ada) = app();
+    with_hit_time(&mut app);
+    send(&mut app, AT_RAT).unwrap();
+    tick(&mut app);
+    app.world_mut().write_message(HitApplied {
+        target: ada,
+        attacker: None,
+        amount: 1,
+        kind: HitKind::Melee,
+        blocked: false,
+        remaining: 99,
+    });
+    for _ in 0..64 {
+        tick(&mut app);
+    }
+    assert!(hits(&app).is_empty(), "the interrupted swing never lands");
+    ok(&mut app, "assert.melee_landed ada 0");
+}

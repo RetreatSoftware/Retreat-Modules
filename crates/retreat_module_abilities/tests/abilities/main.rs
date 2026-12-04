@@ -235,3 +235,26 @@ fn a_caster_that_dies_before_the_effect_time_casts_nothing() {
     }
     assert!(app.world().resource::<Hits>().0.is_empty());
 }
+
+#[test]
+fn a_caster_hit_before_the_effect_time_casts_nothing() {
+    let (mut app, ada, _) = app();
+    app.world_mut().insert_resource(AttackTiming {
+        cast_seconds: 0.35,
+        ..default()
+    });
+    cast(&mut app, "nova").unwrap();
+    tick(&mut app);
+    app.world_mut().write_message(HitApplied {
+        target: ada,
+        attacker: None,
+        amount: 1,
+        kind: HitKind::Melee,
+        blocked: false,
+        remaining: 99,
+    });
+    for _ in 0..64 {
+        tick(&mut app);
+    }
+    assert!(app.world().resource::<Hits>().0.is_empty());
+}

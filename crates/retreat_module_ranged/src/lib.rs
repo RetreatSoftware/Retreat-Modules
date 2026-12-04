@@ -9,7 +9,7 @@
 //! 2. The command checks again, spends the weapon's cost (`WeaponProfile::cost`), starts the
 //!    cooldown, counts the attack in the contract's `ShownActions` (the draw animation starts) and
 //!    keeps the shot pending until its **release time** (the contract's `AttackTiming` share of the
-//!    attack time; the default 0 releases at once; a shooter that dies first loses the shot).
+//!    attack time; the default 0 releases at once; a shooter that dies or takes damage first loses the shot).
 //!    Then, from where the shooter stands along the aim it sent, it makes a contract `Projectile`
 //!    (source `Ranged`) with the engine's `spawn_predicted` (under the command's input tick plus
 //!    the delay), so the shooter sees it at that moment: an arrow ([`RangedConfig::arrow_speed`]) or
@@ -176,6 +176,10 @@ impl Plugin for RangedModulePlugin {
                 kind: HudKind::Crosshair { size: 18.0 },
                 visible: false,
             })
+            .add_systems(
+                FixedUpdate,
+                commands::cancel_shots_of_the_hurt.in_set(GameplaySystems::Rewards),
+            )
             .add_systems(
                 FixedUpdate,
                 (
