@@ -1,0 +1,26 @@
+[package]
+name = "retreat_module_blood"
+description = "Retreat module: a spray of blood drops where anything with health loses hit points."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "blood"
+display_name = "Blood"
+summary = "A short spray of falling blood drops wherever a player or monster loses hit points, on every machine."
+plugin = "retreat_module_blood::BloodModulePlugin"
+commands = ["assert.blood_sprays"]
+requires = []
+engine_api = "0.1"
+targets = ["native", "wasm"]

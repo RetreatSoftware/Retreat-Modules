@@ -4824,6 +4824,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "retreat_module_blood"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "retreat_engine_api",
+ "retreat_gameplay_api",
+]
+
+[[package]]
 name = "retreat_module_character_movement"
 version = "0.1.0"
 dependencies = [
