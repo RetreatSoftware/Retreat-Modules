@@ -38,9 +38,17 @@
 //!
 //! Commands (scripts and tests): `monsters.kill_all`, `monsters.respawn_now` (every waiting spot
 //! now), `assert.monsters <alive>`, `assert.monsters_seen <count>` (on any machine, clients too), `assert.monster_alive <spot>`, `assert.monster_dead <spot>`,
-//! `assert.monster_mode <spot> <idle|notice|chase|windup|recover|return>`; looks:
+//! `assert.monster_mode <spot> <idle|notice|chase|back|windup|recover|return>`; looks:
 //! `monsters.pose`, `monsters.freeze`, `assert.monster_clip`, `assert.monster_body` and the bite's
 //! timing `assert.monster_bite` (`docs/modules/monsters.md`).
+//!
+//! **Ranged kinds** (`shots.rs`, 2026-12-04, the cave spider): a kind with [`MonsterKind::ranged`]
+//! keeps its distance (nearer than its `keep_distance` it backs away without turning,
+//! [`Mode::Back`], at its own speed and with its own clip), commits its aim when the wind-up
+//! begins (it does not turn through it) and, in the tick the wind-up ends, throws a
+//! [`MonsterProjectile`] from the muzzle its attack clip's release frame puts its socket at,
+//! instead of swinging. The glob is the contract's `Projectile` flown by the combat kit, so walls
+//! stop it and the first body it touches takes the damage (a raised guard blocks it).
 //!
 //! **Looks** (`animate.rs`, `looks.rs`, 2026-12-03): a kind may have its own model and body size
 //! ([`MonsterKind::model`], [`MonsterKind::size`]); its clips play by the pure animator from shared
@@ -60,6 +68,7 @@ mod brain;
 mod commands;
 mod life;
 mod looks;
+mod shots;
 mod sounds;
 
 use bevy::prelude::*;
@@ -76,6 +85,7 @@ pub use animate::{
 };
 pub use brain::{Decision, Mode, Senses, decide};
 pub use life::split_xp;
+pub use shots::{muzzle, projectile_name};
 pub use sounds::{
     MonsterSound, MonsterSoundMemory, chitter_gap_ticks, chitter_variant, chitters_while,
     monster_sounds,
@@ -161,6 +171,106 @@ pub struct MonsterAttack {
     pub recover_seconds: f32,
 }
 
+/// What leaves a ranged monster's socket at its attack's hit time (game data; the cave spider's
+/// venom glob, 2026-12-04). One source: every number is measured from the rig and the attack clip
+/// and carried in the clips' contract (`hit_socket_release` in `<monster>_animations.json`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterProjectile {
+    /// Where it leaves, in the monster's own frame at the release frame: metres in front of its
+    /// body's middle, to its left, and above its feet.
+    pub muzzle_forward: f32,
+    pub muzzle_side: f32,
+    pub muzzle_height: f32,
+    /// Degrees the launch direction points above the horizontal at the release.
+    pub launch_pitch_degrees: f32,
+    /// Degrees the launch direction points off the monster's front, to its left.
+    pub launch_yaw_degrees: f32,
+    /// Metres per second (slow enough to be seen and dodged).
+    pub speed: f32,
+    pub radius: f32,
+    /// Metres it flies before it falls short (at least the attack's reach).
+    pub flight: f32,
+    /// Colour (sRGB) and glow of the glob and of the splash where it ends.
+    pub color: [f32; 3],
+    pub glow: f32,
+}
+
+impl MonsterProjectile {
+    /// Every problem of the projectile's data (empty when valid), naming `owner`.
+    pub fn problems(&self, owner: &str, reach: f32) -> Vec<String> {
+        let mut problems = Vec::new();
+        for (field, value) in [
+            ("speed", self.speed),
+            ("radius", self.radius),
+            ("flight", self.flight),
+            ("glow", self.glow),
+        ] {
+            if !(value.is_finite() && value > 0.0) {
+                problems.push(format!(
+                    "{owner}: projectile.{field} must be more than 0, got {value}"
+                ));
+            }
+        }
+        for (field, value) in [
+            ("muzzle_forward", self.muzzle_forward),
+            ("muzzle_side", self.muzzle_side),
+            ("muzzle_height", self.muzzle_height),
+            ("launch_pitch_degrees", self.launch_pitch_degrees),
+            ("launch_yaw_degrees", self.launch_yaw_degrees),
+        ] {
+            if !value.is_finite() {
+                problems.push(format!("{owner}: projectile.{field} must be a number"));
+            }
+        }
+        if self.flight.is_finite() && self.flight < reach {
+            problems.push(format!(
+                "{owner}: projectile.flight {} is shorter than the attack's reach {reach}",
+                self.flight
+            ));
+        }
+        problems
+    }
+}
+
+/// A ranged kind's own rules (game data, `None`: it fights in melee as before). Its attack reaches
+/// as far as [`MonsterAttack::reach`]; at the end of the wind-up a [`MonsterProjectile`] leaves its
+/// socket instead of a swing, along the aim it took when the wind-up began (the aim is committed:
+/// the monster does not turn through the wind-up, so a player can read it and step aside).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterRanged {
+    /// Metres: a player nearer than this makes it back away without turning (its `walk_back` clip)
+    /// instead of attacking.
+    pub keep_distance: f32,
+    /// Metres per second while backing away (its `walk_back` clip's authored speed).
+    pub back_speed: f32,
+    pub projectile: MonsterProjectile,
+}
+
+impl MonsterRanged {
+    /// Every problem of the ranged data (empty when valid), naming `owner`.
+    pub fn problems(&self, owner: &str, reach: f32) -> Vec<String> {
+        let mut problems = Vec::new();
+        for (field, value) in [
+            ("keep_distance", self.keep_distance),
+            ("back_speed", self.back_speed),
+        ] {
+            if !(value.is_finite() && value > 0.0) {
+                problems.push(format!(
+                    "{owner}: ranged.{field} must be more than 0, got {value}"
+                ));
+            }
+        }
+        if self.keep_distance.is_finite() && reach.is_finite() && self.keep_distance >= reach {
+            problems.push(format!(
+                "{owner}: ranged.keep_distance {} must be below the attack's reach {reach}, or it never attacks",
+                self.keep_distance
+            ));
+        }
+        problems.extend(self.projectile.problems(owner, reach));
+        problems
+    }
+}
+
 /// A kind of monster (game data; the testbed's are placeholders).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MonsterKind {
@@ -196,6 +306,8 @@ pub struct MonsterKind {
     pub size: Option<CharacterSize>,
     /// Its own model (`None`: [`MonstersConfig::model`]).
     pub model: Option<MonsterModel>,
+    /// A ranged kind's rules (`None`: it closes in and swings, as the melee kinds do).
+    pub ranged: Option<MonsterRanged>,
     /// A dungeon's boss (GDD section 3): its death clears the dungeon (the contract's
     /// `BossDefeated`) and it does not come back until the dungeon is reset (`DungeonReset`).
     pub boss: bool,
@@ -252,6 +364,9 @@ pub struct MonsterClips {
     pub walk: MonsterGait,
     /// Faster than `run_from` it runs (`None`: it walks at every speed).
     pub run: Option<MonsterGait>,
+    /// Backing away without turning (a ranged kind's `Mode::Back`; `None`: the walk is used).
+    /// Its authored speed is how fast the clip was made for, a positive number.
+    pub walk_back: Option<MonsterGait>,
     /// Ground speeds (m/s): below `walk_from` it stands, from `run_from` it runs.
     pub walk_from: f32,
     pub run_from: f32,
@@ -293,6 +408,7 @@ impl MonsterModel {
         let clips = &self.clips;
         let mut named: Vec<&MonsterClip> = vec![&clips.idle, &clips.walk.clip];
         named.extend(clips.run.as_ref().map(|gait| &gait.clip));
+        named.extend(clips.walk_back.as_ref().map(|gait| &gait.clip));
         named.extend(clips.attack.as_ref().map(|attack| &attack.clip));
         named.extend(clips.hit.as_ref().map(|hit| &hit.clip));
         named.extend(clips.notice.as_ref());
@@ -305,7 +421,10 @@ impl MonsterModel {
                 ));
             }
         }
-        for gait in std::iter::once(&clips.walk).chain(clips.run.as_ref()) {
+        for gait in std::iter::once(&clips.walk)
+            .chain(clips.run.as_ref())
+            .chain(clips.walk_back.as_ref())
+        {
             if gait
                 .speed
                 .is_some_and(|speed| !(speed.is_finite() && speed > 0.0))
@@ -423,6 +542,11 @@ impl MonstersConfig {
             if let Some(model) = &kind.model {
                 problems.extend(model.problems(&format!("monster kind `{}`", kind.id)));
             }
+            if let Some(ranged) = &kind.ranged {
+                problems.extend(
+                    ranged.problems(&format!("monster kind `{}`", kind.id), kind.attack.reach),
+                );
+            }
             problems.extend(kind.sounds.problems(&format!("monster kind `{}`", kind.id)));
         }
         if let Some(model) = &self.model {
@@ -538,7 +662,7 @@ impl Plugin for MonstersModulePlugin {
             )
             .register_command(
                 "assert.monster_mode",
-                "assert.monster_mode <spot> <idle|notice|chase|windup|recover|return>",
+                "assert.monster_mode <spot> <idle|notice|chase|back|windup|recover|return>",
                 commands::assert_mode_command,
             )
             .register_command(
@@ -566,10 +690,27 @@ impl Plugin for MonstersModulePlugin {
                 "assert.monster_bite <spot> <ticks>",
                 commands::assert_bite_command,
             )
+            .register_command(
+                "assert.monster_release",
+                "assert.monster_release <spot> <ticks>",
+                commands::assert_release_command,
+            )
+            .register_command(
+                "assert.monster_projectiles",
+                "assert.monster_projectiles <spot> <count>",
+                commands::assert_projectiles_command,
+            )
             .add_systems(
                 FixedUpdate,
                 (
-                    (life::spawn_due, brain::think, sounds::count_chitters)
+                    (
+                        life::spawn_due,
+                        brain::think,
+                        // After `think`, so a glob thrown this tick starts flying from where it
+                        // left; its hits are written in `Act`, before health applies them.
+                        shots::fly_monster_projectiles,
+                        sounds::count_chitters,
+                    )
                         .chain()
                         .in_set(GameplaySystems::Act),
                     (brain::log_bites, life::reward_deaths).in_set(GameplaySystems::Rewards),
@@ -586,6 +727,7 @@ impl Plugin for MonstersModulePlugin {
                     animate::animate_monsters,
                     looks::dress_monsters,
                     looks::flash_hit_monsters,
+                    shots::dress_monster_projectiles,
                 )
                     .chain(),
             );

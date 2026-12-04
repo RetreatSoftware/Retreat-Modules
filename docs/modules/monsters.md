@@ -22,8 +22,8 @@ bite's crouch and open jaw are the telegraph).
 
 | Layer | What plays | From |
 |---|---|---|
-| base (whole body) | idle; walk or run by ground speed, rate = ground speed / the clip's authored speed, both gaits in one phase; the attack from the wind-up's first tick through the recovery; notice while noticing; a flinch standing; death, held | `Monster::mode`, velocity, `Health` |
-| head (the hit clip's mask) | the flinch over walk or run, and over the attack's recovery | a drop of `Health` |
+| base (whole body) | idle; walk, run or `walk_back` (backing away) by ground speed, rate = ground speed / the clip's authored speed, both gaits in one phase; the attack from the wind-up's first tick through the recovery; notice while noticing; a flinch standing; death, held | `Monster::mode`, velocity, `Health` |
+| head (the hit clip's mask) | the flinch over a gait, and over the attack's recovery | a drop of `Health` |
 
 - **The attack's hit time lands at the end of the wind-up**, where the server applies the damage
   (the project rule: every hit at its clip's hit time). The clip starts in the frame its wind-up
@@ -58,6 +58,38 @@ bite's crouch and open jaw are the telegraph).
 Remote clients need nothing new on the wire: the mode (with `Notice`), health and velocity were
 already shared.
 
+## Ranged kinds (2026-12-04, the cave spider; `src/shots.rs`)
+
+A kind with `MonsterKind::ranged` (`MonsterRanged { keep_distance, back_speed, projectile }`)
+attacks from a distance. Everything is data on the kind, because the design has 48 attacks:
+
+- **The reach is still `MonsterAttack::reach`** (how far its attack lands, melee or ranged), so the
+  behaviour rule needed no second range: inside it the monster winds up where it stands.
+- **It keeps its distance.** A target nearer than `keep_distance` makes it back straight away
+  (`Mode::Back`, the pure `backing_away_to`: a short goal past `keep_distance` with a metre to
+  spare, found again every tick) at `back_speed`, facing the target, on the `walk_back` clip
+  (`MonsterClips::walk_back`; without one the gait falls back to walk or run). A wind-up already
+  begun is never cut.
+- **The aim is committed.** Through the wind-up and the release a ranged monster does not turn
+  (`decide` gives `face: None`), so the projectile goes where the player saw it aim: the wind-up is
+  the telegraph and stepping aside is the counter-play.
+- **The projectile leaves at the clip's release time** (the wind-up's end, the project's hit rule),
+  spawned where the game is decided by `shots::release_projectile` as a contract `Projectile`
+  (`ProjectileSource::Monster`, the kind's `ProjectileLook`) with a `NetPose`, named
+  `spit_<monster>_<swing number>`, so remote clients receive it as an entity of its own and
+  `shots::dress_monster_projectiles` gives it the kind's colour and glow. It flies in
+  `GameplaySystems::Act` through the shared `retreat_combat_kit::fly_projectiles`: it stops at the
+  first body, hurts it only where the game is decided and only if the monster may, and **a wall
+  stops it**.
+- **The muzzle is data** (`MonsterProjectile`: `muzzle_forward` / `muzzle_side` / `muzzle_height`,
+  `launch_pitch_degrees` / `launch_yaw_degrees`, speed, radius, flight, colour, glow), because a
+  headless server runs no animation and cannot read the socket off the model: the game measures the
+  socket at the release frame when it exports the clips and passes it here (`shots::muzzle` turns it
+  into a world place and direction with the monster's yaw; the monster's left is `-right`).
+- `assert.monster_release <spot> <ticks>` proves on the server that the glob left exactly that many
+  ticks after the wind-up began; `assert.monster_projectiles <spot> <count>` counts the globs this
+  machine has (so a client can prove it received one).
+
 ## Sounds (2026-12-03, the giant rat; `src/sounds.rs`)
 
 A kind's `MonsterKind::sounds` (`MonsterSounds`, all silent by default: the foxes are unchanged).
@@ -90,7 +122,9 @@ never predicted); on a client at the remote view's time, like their looks.
 <base|head> <clip|nothing>` (on this machine; the strongest clip of the layer, so a change shows only
 once its crossfade is past half, about 5 ticks), `assert.monster_bite <spot> <ticks>` (where the game
 is decided), `assert.monster_body <spot> <shown|gone>` (a dying body is still drawn on this machine,
-then gone), `assert.monster_mode <spot> <idle|notice|chase|windup|recover|return>`.
+then gone), `assert.monster_mode <spot> <idle|notice|chase|back|windup|recover|return>`,
+`assert.monster_release <spot> <ticks>` and `assert.monster_projectiles <spot> <count>` (ranged
+kinds, above).
 
 Animation runs in `Update` (per frame, render only). A test harness that runs ticks without frames
 (Dungeon-Crawler's `NetHarness`) steps a `MonsterAnimator` itself from the client's replicated state.

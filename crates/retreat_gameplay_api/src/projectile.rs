@@ -1,6 +1,6 @@
-//! Crawler projectiles (phase 3): arrows, staff bolts and spell bolts. Two modules shoot them
-//! (`ranged`, `abilities`); each flies only its own ([`ProjectileSource`]) with the combat kit's
-//! shared flight, so the rules are the same.
+//! Crawler projectiles (phase 3): arrows, staff bolts, spell bolts and a monster's spit. Three
+//! modules shoot them (`ranged`, `abilities`, `monsters`); each flies only its own
+//! ([`ProjectileSource`]) with the combat kit's shared flight, so the rules are the same.
 //!
 //! A projectile is a bodyless entity made with the engine's `spawn_predicted` (the shooter's
 //! client shows it at once) with a [`Projectile`] and a `NetPose`. It flies straight, meets bodies
@@ -18,6 +18,8 @@ use crate::{HitKind, PlayerId};
 pub enum ProjectileSource {
     Ranged,
     Ability,
+    /// A ranged monster's attack (`monsters`, 2026-12-04: the cave spider's Venom Spit).
+    Monster,
 }
 
 /// How a projectile is drawn.
@@ -25,6 +27,8 @@ pub enum ProjectileSource {
 pub enum ProjectileLook {
     Arrow,
     Bolt,
+    /// A monster's thrown glob (its own colour and size come from the monster's data).
+    Spit,
 }
 
 /// A projectile in flight (shared).

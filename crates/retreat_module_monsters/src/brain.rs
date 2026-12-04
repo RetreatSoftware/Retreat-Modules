@@ -26,6 +26,9 @@ pub enum Mode {
     /// `notice_seconds`, then chases.
     Notice,
     Chase,
+    /// A ranged kind only: a player came nearer than its `keep_distance`, so it backs away
+    /// without turning (its `walk_back` clip) until it has room to attack again.
+    Back,
     Windup,
     Recover,
     Return,
@@ -37,6 +40,7 @@ impl Mode {
             Mode::Idle => "idle",
             Mode::Notice => "notice",
             Mode::Chase => "chase",
+            Mode::Back => "back",
             Mode::Windup => "windup",
             Mode::Recover => "recover",
             Mode::Return => "return",
@@ -60,6 +64,9 @@ pub struct Senses {
     pub recover_ticks: u32,
     /// Ticks it stands noticing a player before a chase (0: it chases at once).
     pub notice_ticks: u32,
+    /// A ranged kind's `keep_distance` (`None`: it fights in melee). A target nearer than this
+    /// makes it back away, and its aim stays where it was through the wind-up (committed).
+    pub keep_distance: Option<f32>,
 }
 
 /// What it does.
@@ -80,6 +87,18 @@ pub struct Decision {
 /// How near home counts as home.
 const HOME_TOLERANCE: f32 = 0.6;
 
+/// Where a ranged monster backs away to: straight away from `target`, far enough to be its
+/// `keep_distance` away with a metre to spare (a short goal, found again every tick). Pure.
+fn backing_away_to(senses: Senses, target: Vec3) -> Vec3 {
+    let keep = senses.keep_distance.unwrap_or_default();
+    let away = (senses.position - target)
+        .with_y(0.0)
+        .try_normalize()
+        .unwrap_or(Vec3::Z);
+    let distance = flat_distance(senses.position, target);
+    senses.position + away * ((keep - distance).max(0.0) + 1.0)
+}
+
 fn flat_distance(a: Vec3, b: Vec3) -> f32 {
     a.xz().distance(b.xz())
 }
@@ -96,14 +115,21 @@ pub fn decide(senses: Senses) -> Decision {
     };
     let leashed = flat_distance(senses.position, senses.home) > senses.leash;
     match senses.mode {
+        // A ranged monster's aim is committed: it does not turn through the wind-up or the
+        // release, so what the player saw it aim at is where the projectile goes.
         Mode::Windup => {
+            let keep_aim = senses.keep_distance.is_some();
+            let turn = |decision: Decision| Decision {
+                face: if keep_aim { None } else { decision.face },
+                ..decision
+            };
             if senses.timer > 1 {
-                stand(Mode::Windup, senses.timer - 1)
+                turn(stand(Mode::Windup, senses.timer - 1))
             } else {
-                Decision {
+                turn(Decision {
                     swing: true,
                     ..stand(Mode::Recover, senses.recover_ticks.max(1))
-                }
+                })
             }
         }
         Mode::Recover => {
@@ -133,7 +159,7 @@ pub fn decide(senses: Senses) -> Decision {
                 }
             }
         }
-        Mode::Idle | Mode::Chase => match senses.target {
+        Mode::Idle | Mode::Chase | Mode::Back => match senses.target {
             Some(_) if leashed => Decision {
                 walk_to: Some(senses.home),
                 face: Some(senses.home),
@@ -142,6 +168,18 @@ pub fn decide(senses: Senses) -> Decision {
             // First sight from rest: it notices before anything else.
             Some(_) if senses.mode == Mode::Idle && senses.notice_ticks > 0 => {
                 stand(Mode::Notice, senses.notice_ticks)
+            }
+            // A ranged monster keeps its distance: too near, it backs straight away from the
+            // player (facing it) until it has room to spit again.
+            Some(target)
+                if senses
+                    .keep_distance
+                    .is_some_and(|keep| flat_distance(senses.position, target) < keep) =>
+            {
+                Decision {
+                    walk_to: Some(backing_away_to(senses, target)),
+                    ..stand(Mode::Back, 0)
+                }
             }
             Some(target) if flat_distance(senses.position, target) <= senses.reach => {
                 stand(Mode::Windup, senses.windup_ticks.max(1))
@@ -172,6 +210,9 @@ pub(crate) struct Brain {
     pub windup_age: u32,
     /// The wind-up ages at which its hits landed since that wind-up began (`assert.monster_bite`).
     pub bite_hits: Vec<u32>,
+    /// The wind-up ages at which its projectiles left since that wind-up began
+    /// (`assert.monster_release`; a ranged kind only).
+    pub releases: Vec<u32>,
 }
 
 /// One navigation grid per area that has monster spots, built once from the map's boxes.
@@ -298,19 +339,21 @@ pub(crate) fn think(world: &mut World) {
             windup_ticks: ticks_from_seconds(kind.attack.windup_seconds, timestep),
             recover_ticks: ticks_from_seconds(kind.attack.recover_seconds, timestep),
             notice_ticks: ticks_from_seconds(kind.notice_seconds, timestep),
+            keep_distance: kind.ranged.as_ref().map(|ranged| ranged.keep_distance),
         });
         brain.timer = decision.timer;
         if decision.mode == Mode::Windup && monster.mode != Mode::Windup {
             brain.windup_age = 0;
             brain.bite_hits.clear();
+            brain.releases.clear();
         } else if matches!(monster.mode, Mode::Windup | Mode::Recover) {
             brain.windup_age += 1;
         }
-        // Chasing runs; walking home goes at its own pace.
-        let speed = if decision.mode == Mode::Return {
-            kind.speed_home()
-        } else {
-            kind.speed
+        // Chasing runs; walking home and backing away each go at their own pace.
+        let speed = match decision.mode {
+            Mode::Return => kind.speed_home(),
+            Mode::Back => kind.ranged.as_ref().map_or(kind.speed, |r| r.back_speed),
+            _ => kind.speed,
         };
         let velocity = match decision.walk_to {
             Some(goal) => step_towards(world, &mut brain, area.as_deref(), position, goal)
@@ -321,7 +364,9 @@ pub(crate) fn think(world: &mut World) {
                 Vec3::ZERO
             }
         };
-        let face = if velocity != Vec3::ZERO {
+        // It looks where it walks, except while backing away: a ranged monster keeps the player
+        // in front of it and steps backwards (what its `walk_back` clip shows).
+        let face = if velocity != Vec3::ZERO && decision.mode != Mode::Back {
             Some(position + velocity)
         } else {
             decision.face
@@ -353,7 +398,21 @@ pub(crate) fn think(world: &mut World) {
                 .insert(health)
                 .remove::<crate::life::DamageTally>();
         }
-        if decision.swing {
+        if decision.swing && kind.ranged.is_some() {
+            let age = brain_age_of(world, entity);
+            if let Some(mut brain) = world.get_mut::<Brain>(entity) {
+                brain.releases.push(age);
+            }
+            crate::shots::release_projectile(
+                world,
+                &name,
+                entity,
+                position,
+                yaw,
+                &kind,
+                next.swings,
+            );
+        } else if decision.swing {
             let (forward, _) = retreat_gameplay_api::horizontal_axes(yaw);
             let swing = Swing {
                 attacker: entity,
@@ -375,6 +434,13 @@ pub(crate) fn think(world: &mut World) {
             play_swing(world, &name, position, forward, &kind, next.swings);
         }
     }
+}
+
+/// The wind-up age stored on `entity` this tick (the brain was written just above).
+fn brain_age_of(world: &World, entity: Entity) -> u32 {
+    world
+        .get::<Brain>(entity)
+        .map_or(0, |brain| brain.windup_age)
 }
 
 /// Notes when each monster's hits land, by the age of its wind-up (authoritative machine), so a
@@ -441,6 +507,7 @@ mod tests {
             windup_ticks: 20,
             recover_ticks: 30,
             notice_ticks: 0,
+            keep_distance: None,
         }
     }
 
@@ -507,6 +574,68 @@ mod tests {
             state.timer = decision.timer;
         }
         assert_eq!(ticks_in_windup, 32);
+    }
+
+    /// A ranged kind's senses: it spits from `reach` and backs away below `keep`.
+    fn ranged_senses(mode: Mode, target: Option<Vec3>, keep: f32) -> Senses {
+        Senses {
+            reach: 11.0,
+            keep_distance: Some(keep),
+            ..senses(mode, target)
+        }
+    }
+
+    #[test]
+    fn a_ranged_monster_spits_from_its_reach_and_backs_away_when_the_player_closes_in() {
+        let far = Some(Vec3::new(20.0, 0.0, 0.0));
+        let in_range = Some(Vec3::new(8.0, 0.0, 0.0));
+        let near_place = Vec3::new(2.0, 0.0, 0.0);
+        let too_near = Some(near_place);
+        // Beyond its reach it closes in, like any monster.
+        assert_eq!(
+            decide(ranged_senses(Mode::Idle, far, 4.0)).mode,
+            Mode::Chase
+        );
+        // In its band it winds up where it stands.
+        let aim = decide(ranged_senses(Mode::Chase, in_range, 4.0));
+        assert_eq!((aim.mode, aim.walk_to), (Mode::Windup, None));
+        // Too near: it backs straight away from the player, still facing it.
+        let back = decide(ranged_senses(Mode::Chase, too_near, 4.0));
+        assert_eq!((back.mode, back.face), (Mode::Back, too_near));
+        let to = back.walk_to.expect("it backs away");
+        assert!(to.x < 0.0, "away from the player at +x: {to}");
+        assert!(
+            flat_distance(to, near_place) > 4.0,
+            "it backs past its keep_distance: {to}"
+        );
+        // Backing away with room again, it attacks.
+        assert_eq!(
+            decide(ranged_senses(Mode::Back, in_range, 4.0)).mode,
+            Mode::Windup
+        );
+        // The player gone, it goes home like any monster.
+        assert_eq!(
+            decide(ranged_senses(Mode::Back, None, 4.0)).mode,
+            Mode::Idle
+        );
+    }
+
+    #[test]
+    fn a_ranged_windup_commits_its_aim_while_a_melee_one_keeps_tracking() {
+        let target = Some(Vec3::new(8.0, 0.0, 0.0));
+        let mut ranged = ranged_senses(Mode::Windup, target, 4.0);
+        ranged.timer = 5;
+        assert_eq!(
+            decide(ranged).face,
+            None,
+            "a ranged monster does not turn through its wind-up"
+        );
+        ranged.timer = 1;
+        let release = decide(ranged);
+        assert!(release.swing && release.face.is_none(), "{release:?}");
+        let mut melee = senses(Mode::Windup, target);
+        melee.timer = 5;
+        assert_eq!(decide(melee).face, target, "the rat still faces its bite");
     }
 
     #[test]

@@ -4,8 +4,8 @@
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    CastHit, CommandRegistry, LagCaster, NetServerDriven, PhysicsVelocitySet, RayCast,
-    RemovePhysicsBody, RetiredEntity, ShapeCast, SimulationRng, run_command_line,
+    CastHit, CommandRegistry, LagCaster, NetServerDriven, PhysicsCaster, PhysicsVelocitySet,
+    RayCast, RemovePhysicsBody, RetiredEntity, ShapeCast, SimulationRng, run_command_line,
 };
 use retreat_gameplay_api::*;
 use retreat_module_monsters::*;
@@ -38,8 +38,44 @@ fn kind() -> MonsterKind {
         scale: 0.7,
         size: None,
         model: None,
+        ranged: None,
         boss: false,
         sounds: MonsterSounds::default(),
+    }
+}
+
+/// A ranged kind (the testbed's cave spider in little): it spits from 11 m, backs away below 4 m
+/// and throws a glob at the end of its half-second wind-up.
+fn spitter() -> MonsterKind {
+    MonsterKind {
+        id: "spitter".to_string(),
+        name: "Spitter".to_string(),
+        notice_radius: 14.0,
+        speed: 1.6,
+        attack: MonsterAttack {
+            damage: 7,
+            reach: 11.0,
+            arc_degrees: 0.0,
+            windup_seconds: 0.5,
+            recover_seconds: 0.5,
+        },
+        ranged: Some(MonsterRanged {
+            keep_distance: 4.0,
+            back_speed: 0.5,
+            projectile: MonsterProjectile {
+                muzzle_forward: 0.375,
+                muzzle_side: 0.0,
+                muzzle_height: 0.14,
+                launch_pitch_degrees: 2.0,
+                launch_yaw_degrees: 0.0,
+                speed: 9.0,
+                radius: 0.09,
+                flight: 14.0,
+                color: [0.65, 0.95, 0.25],
+                glow: 2.5,
+            },
+        }),
+        ..kind()
     }
 }
 
@@ -64,6 +100,25 @@ fn meets_ada(world: &mut World, _: &ShapeCast, _: f64) -> Option<CastHit> {
 }
 
 fn no_ray(_: &mut World, _: &RayCast, _: f64) -> Option<CastHit> {
+    None
+}
+
+/// The physics casts a flying glob makes: a `rock` body stops it (a wall), else the player `ada`.
+fn glob_meets(world: &mut World, _: &ShapeCast) -> Option<CastHit> {
+    let (entity, name) = match find(world, "rock") {
+        Some(rock) => (rock, "rock"),
+        None => (find(world, "ada")?, "ada"),
+    };
+    Some(CastHit {
+        entity,
+        name: name.to_string(),
+        distance: 0.5,
+        point: Vec3::ZERO,
+        normal: Vec3::Y,
+    })
+}
+
+fn no_physics_ray(_: &mut World, _: &RayCast) -> Option<CastHit> {
     None
 }
 
@@ -93,6 +148,10 @@ fn app() -> App {
             ray: no_ray,
             shape: meets_ada,
         })
+        .insert_resource(PhysicsCaster {
+            ray: no_physics_ray,
+            shape: glob_meets,
+        })
         .insert_resource(GridItemCatalog {
             bases: vec![ItemBase {
                 id: "gold".to_string(),
@@ -120,7 +179,7 @@ fn app() -> App {
             gold_base: "gold".to_string(),
         })
         .insert_resource(MonstersConfig {
-            kinds: vec![kind()],
+            kinds: vec![kind(), spitter()],
             ..Default::default()
         })
         .init_resource::<Seen>()
@@ -212,6 +271,104 @@ fn it_chases_a_noticed_player_and_winds_up_and_swings_in_reach() {
     ticks(&mut app, 16);
     ok(&mut app, "assert.monster_mode den recover");
     assert_eq!(app.world().resource::<Seen>().hits, [(ada, 6)]);
+}
+
+/// The same world with a second spot holding the ranged kind.
+fn app_with_a_spitter() -> App {
+    let mut app = app();
+    let mut spots = app.world().resource::<MonsterSpots>().0.clone();
+    spots.push(MonsterSpot {
+        name: "nest".to_string(),
+        kind: "spitter".to_string(),
+        feet: Vec3::new(400.0, 0.0, 0.0),
+        yaw: 0.0,
+    });
+    app.world_mut().insert_resource(MonsterSpots(spots));
+    let mut areas = app.world().resource::<MapAreas>().0.clone();
+    areas[0].min = Vec2::new(350.0, -50.0);
+    app.world_mut().insert_resource(MapAreas(areas));
+    app
+}
+
+#[test]
+fn a_ranged_monster_throws_its_glob_at_the_end_of_the_windup_and_it_hurts_what_it_meets() {
+    let mut app = app_with_a_spitter();
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode nest idle");
+    // A player 8 m away, inside its 11 m reach: it winds up where it stands, without turning.
+    let ada = player(&mut app, 408.0);
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode nest windup");
+    ok(&mut app, "assert.monster_projectiles nest 0");
+    let spitter = find(app.world_mut(), "monster_nest_1").unwrap();
+    assert_eq!(
+        app.world().get::<PhysicsVelocitySet>(spitter).unwrap().0,
+        Vec3::ZERO,
+        "it stands still through the wind-up"
+    );
+    // 32 ticks (0.5 s) later the glob leaves, not one tick before.
+    ticks(&mut app, 31);
+    ok(&mut app, "assert.monster_projectiles nest 0");
+    assert!(app.world().resource::<Seen>().hits.is_empty());
+    tick(&mut app);
+    ok(&mut app, "assert.monster_release nest 32");
+    ok(&mut app, "assert.monster_mode nest recover");
+    // It left the socket, in front of the monster and at its height, and hurt what it met.
+    let glob = find(app.world_mut(), "spit_monster_nest_1_1").expect("a glob");
+    let world = app.world();
+    let shot = world.get::<Projectile>(glob).expect("the projectile");
+    assert_eq!(shot.source, ProjectileSource::Monster);
+    assert_eq!(shot.damage, 7);
+    assert_eq!(shot.shooter, "monster_nest_1");
+    assert!(world.get::<retreat_engine_api::NetPose>(glob).is_some());
+    assert_eq!(
+        app.world().resource::<Seen>().hits,
+        [(ada, 7)],
+        "the glob's hit, in the tick it met the player"
+    );
+}
+
+#[test]
+fn a_wall_stops_the_glob_and_nothing_is_hurt() {
+    let mut app = app_with_a_spitter();
+    tick(&mut app);
+    player(&mut app, 408.0);
+    // A rock between them: every cast of the glob meets it first.
+    app.world_mut()
+        .spawn((Name::new("rock"), Transform::from_xyz(405.0, 0.9, 0.0)));
+    ticks(&mut app, 1 + 32);
+    ok(&mut app, "assert.monster_release nest 32");
+    let glob = find(app.world_mut(), "spit_monster_nest_1_1").expect("a glob");
+    assert!(
+        app.world().get::<Projectile>(glob).unwrap().ended > 0,
+        "the glob stopped at the rock"
+    );
+    assert!(
+        app.world().resource::<Seen>().hits.is_empty(),
+        "a rock is nothing the spider may hurt"
+    );
+}
+
+#[test]
+fn a_ranged_monster_backs_away_from_a_player_that_comes_too_near() {
+    let mut app = app_with_a_spitter();
+    tick(&mut app);
+    let ada = player(&mut app, 408.0);
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode nest windup");
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_xyz(402.0, 0.9, 0.0));
+    // The wind-up is never cut: it finishes, then it backs away.
+    ticks(&mut app, 32 + 32 + 1);
+    ok(&mut app, "assert.monster_mode nest back");
+    let spitter = find(app.world_mut(), "monster_nest_1").unwrap();
+    let velocity = app.world().get::<PhysicsVelocitySet>(spitter).unwrap().0;
+    assert!(velocity.x < -0.4, "away from the player: {velocity}");
+    assert!(
+        (velocity.length() - 0.5).abs() < 1e-3,
+        "at its backing speed: {velocity}"
+    );
 }
 
 #[test]
@@ -518,6 +675,7 @@ fn giant_rat() -> MonsterKind {
                     clip: clip("run", 0.3333),
                     speed: Some(4.5),
                 }),
+                walk_back: None,
                 walk_from: 0.3,
                 run_from: 3.0,
                 attack: Some(MonsterAttackClip {

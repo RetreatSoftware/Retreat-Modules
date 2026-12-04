@@ -40,6 +40,8 @@ pub(crate) fn dress_projectiles(
                     color: Color::srgb(0.4, 0.6, 1.0),
                     glow: 2.5,
                 },
+                // Not this module's: only `ProjectileSource::Ranged` reaches here.
+                ProjectileLook::Spit => continue,
             };
             commands.entity(entity).insert(look);
             if own {

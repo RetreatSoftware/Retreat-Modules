@@ -244,6 +244,51 @@ pub(crate) fn assert_bite_command(world: &mut World, args: &CommandArgs) -> Comm
     }
 }
 
+/// `assert.monster_release <spot> <ticks>`: a ranged monster's glob left its socket exactly
+/// `ticks` after its wind-up began (the attack clip's hit time), not one tick before. Where the
+/// game is decided.
+pub(crate) fn assert_release_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: u32 = args.parse(1, "ticks")?;
+    let monster = spot_monster(world, args)?.ok_or_else(|| args.failure("its monster is dead"))?;
+    let brain = world
+        .get::<Brain>(monster)
+        .ok_or_else(|| args.failure("only the machine that decides the game knows its releases"))?;
+    match brain.releases.first() {
+        None => Err(args.failure(format!(
+            "its last wind-up (began {} ticks ago) has thrown nothing yet",
+            brain.windup_age
+        ))),
+        Some(first) if *first != expected => Err(args.failure(format!(
+            "its glob left at tick {first} of the wind-up, expected {expected} (all: {:?})",
+            brain.releases
+        ))),
+        Some(_) => Ok(CommandOutcome::Continue),
+    }
+}
+
+/// `assert.monster_projectiles <spot> <count>`: how many globs of that spot's monster this machine
+/// has in the air or just ended (a client proves it received them).
+pub(crate) fn assert_projectiles_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let spot: String = args.parse(0, "spot")?;
+    let expected: usize = args.parse(1, "count")?;
+    let flying = world
+        .query_filtered::<&retreat_gameplay_api::Projectile, Without<RetiredEntity>>()
+        .iter(world)
+        .filter(|projectile| {
+            projectile.source == retreat_gameplay_api::ProjectileSource::Monster
+                && projectile.shooter.starts_with(&format!("monster_{spot}_"))
+        })
+        .count();
+    if flying != expected {
+        return Err(args.failure(format!(
+            "this machine has {flying} globs of `{spot}`, expected {expected}"
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
 /// `assert.monster_body <spot> <shown|gone>`: whether this machine still draws a body of the spot
 /// (living, or dead while its death clip plays).
 pub(crate) fn assert_body_command(world: &mut World, args: &CommandArgs) -> CommandResult {

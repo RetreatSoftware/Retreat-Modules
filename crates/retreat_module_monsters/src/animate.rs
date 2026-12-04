@@ -109,13 +109,17 @@ pub struct MonsterGaitChoice {
     pub cycle: f32,
 }
 
-/// Which locomotion clip plays at `speed` (m/s), or `None` standing. Pure.
-pub fn gait_for(clips: &MonsterClips, speed: f32) -> Option<MonsterGaitChoice> {
+/// Which locomotion clip plays at `speed` (m/s) while the monster is in `mode`, or `None`
+/// standing. Backing away (a ranged kind's `Mode::Back`) plays its own `walk_back` clip, whose
+/// authored speed is a positive number like the others. Pure.
+pub fn gait_for(clips: &MonsterClips, speed: f32, mode: Mode) -> Option<MonsterGaitChoice> {
     if speed < clips.walk_from {
         return None;
     }
-    let gait = match &clips.run {
-        Some(run) if speed >= clips.run_from => run,
+    let backing = clips.walk_back.as_ref().filter(|_| mode == Mode::Back);
+    let gait = match (backing, &clips.run) {
+        (Some(back), _) => back,
+        (None, Some(run)) if speed >= clips.run_from => run,
         _ => &clips.walk,
     };
     let rate = gait.speed.map_or(1.0, |authored| speed / authored);
@@ -179,6 +183,7 @@ pub struct MonsterAnimator {
 fn clip_seconds(clips: &MonsterClips, name: &str) -> f32 {
     let mut all: Vec<&MonsterClip> = vec![&clips.idle, &clips.walk.clip];
     all.extend(clips.run.as_ref().map(|gait| &gait.clip));
+    all.extend(clips.walk_back.as_ref().map(|gait| &gait.clip));
     all.extend(clips.attack.as_ref().map(|attack| &attack.clip));
     all.extend(clips.hit.as_ref().map(|hit| &hit.clip));
     all.extend(clips.notice.as_ref());
@@ -192,6 +197,10 @@ fn is_looping(clips: &MonsterClips, name: &str) -> bool {
     name == clips.idle.name
         || name == clips.walk.clip.name
         || clips.run.as_ref().is_some_and(|run| run.clip.name == name)
+        || clips
+            .walk_back
+            .as_ref()
+            .is_some_and(|back| back.clip.name == name)
 }
 
 fn one_shot(clip: &MonsterClip, rate: f32, hold: bool) -> MonsterAction {
@@ -307,7 +316,7 @@ impl MonsterAnimator {
             }
         }
 
-        let gait = gait_for(clips, input.speed);
+        let gait = gait_for(clips, input.speed, input.mode);
         if let Some(gait) = &gait {
             self.phase = (self.phase + dt * gait.rate / gait.cycle).rem_euclid(1.0);
         }
@@ -539,6 +548,7 @@ mod tests {
                 clip: clip("run", 0.3333),
                 speed: Some(4.5),
             }),
+            walk_back: None,
             walk_from: 0.3,
             run_from: 3.0,
             attack: Some(MonsterAttackClip {
@@ -584,14 +594,14 @@ mod tests {
     #[test]
     fn gaits_follow_ground_speed_at_rate_speed_over_authored_speed() {
         let clips = rat();
-        assert_eq!(gait_for(&clips, 0.1), None);
-        let walk = gait_for(&clips, 1.5).expect("walks");
+        assert_eq!(gait_for(&clips, 0.1, Mode::Idle), None);
+        let walk = gait_for(&clips, 1.5, Mode::Return).expect("walks");
         assert_eq!((walk.clip.as_str(), walk.rate), ("walk", 1.0));
-        let slow = gait_for(&clips, 0.75).expect("walks");
+        let slow = gait_for(&clips, 0.75, Mode::Return).expect("walks");
         assert!((slow.rate - 0.5).abs() < 1e-6);
-        let run = gait_for(&clips, 4.5).expect("runs");
+        let run = gait_for(&clips, 4.5, Mode::Chase).expect("runs");
         assert_eq!((run.clip.as_str(), run.rate), ("run", 1.0));
-        assert!((gait_for(&clips, 3.6).expect("runs").rate - 0.8).abs() < 1e-6);
+        assert!((gait_for(&clips, 3.6, Mode::Chase).expect("runs").rate - 0.8).abs() < 1e-6);
     }
 
     #[test]
