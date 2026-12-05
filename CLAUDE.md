@@ -61,6 +61,13 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   after the wind-up began) and `assert.monster_projectiles <spot> <count>` (what this machine has, so a
   client proves it received the shot). Rules in `src/shots.rs`, `src/brain.rs` and
   `docs/modules/monsters.md`. No damage over time: a projectile hit is a hit like any other.
+- **Committed melee strikes (decided 2026-12-05, Dungeon-Crawler's Hollow Miner, create-character phase 4; the
+  user allowed the change in chat).** A melee kind with `MonsterKind::strike` (`MonsterStrike { forward, side,
+  radius }`, opt-in, `None` keeps the arc swing) commits its aim at the wind-up's first tick like a ranged kind
+  (`Senses::commit_aim`) and at the hit sweeps one ball of `radius` from its body to the spot its weapon's tip
+  lands on (the pure `swing_shape`), so a side-step in the telegraph dodges it and walls stop it. The spot is game
+  data measured from the attack clip's hit frame (one source with the animation). Rules in `src/brain.rs` and
+  `docs/modules/monsters.md`.
 - **Manifest v2 (decided 2026-11-28):** adds the optional key `conflicts` (module ids a game must not select with this one); everything else is v1, and v1 manifests stay valid. The checker reads 1 and 2; `conflicts` in a v1 manifest is an error. The resolver refuses a selection that holds both sides of a conflict (declared on either side).
 - **Looks are not shared state:** a render-only module derives them from synced components every frame (an entity a replay respawns gets them again) and never changes the simulation. Assets belong to the game (paths in the module's config, credits in the game's `assets/CREDITS.md`).
 - **Tuning values** (decided 2026-11-25): a module with numbers exposes a `<Name>Config` resource whose `Default` holds the numbers; a game overrides it by inserting the resource before adding the plugin. Manifest v1 `config` stays empty; declaring config in the manifest needs v2.

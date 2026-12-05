@@ -67,6 +67,9 @@ pub struct Senses {
     /// A ranged kind's `keep_distance` (`None`: it fights in melee). A target nearer than this
     /// makes it back away, and its aim stays where it was through the wind-up (committed).
     pub keep_distance: Option<f32>,
+    /// It does not turn through its wind-up or at the hit (a ranged kind, or a melee kind with a
+    /// committed strike): what the player saw it aim at is where the attack goes.
+    pub commit_aim: bool,
 }
 
 /// What it does.
@@ -115,10 +118,10 @@ pub fn decide(senses: Senses) -> Decision {
     };
     let leashed = flat_distance(senses.position, senses.home) > senses.leash;
     match senses.mode {
-        // A ranged monster's aim is committed: it does not turn through the wind-up or the
-        // release, so what the player saw it aim at is where the projectile goes.
+        // A committed aim (ranged kinds, committed strikes): it does not turn through the wind-up
+        // or the hit, so what the player saw it aim at is where the attack goes.
         Mode::Windup => {
-            let keep_aim = senses.keep_distance.is_some();
+            let keep_aim = senses.commit_aim;
             let turn = |decision: Decision| Decision {
                 face: if keep_aim { None } else { decision.face },
                 ..decision
@@ -340,6 +343,7 @@ pub(crate) fn think(world: &mut World) {
             recover_ticks: ticks_from_seconds(kind.attack.recover_seconds, timestep),
             notice_ticks: ticks_from_seconds(kind.notice_seconds, timestep),
             keep_distance: kind.ranged.as_ref().map(|ranged| ranged.keep_distance),
+            commit_aim: kind.ranged.is_some() || kind.strike.is_some(),
         });
         brain.timer = decision.timer;
         if decision.mode == Mode::Windup && monster.mode != Mode::Windup {
@@ -413,15 +417,16 @@ pub(crate) fn think(world: &mut World) {
                 next.swings,
             );
         } else if decision.swing {
-            let (forward, _) = retreat_gameplay_api::horizontal_axes(yaw);
+            let (forward, right) = retreat_gameplay_api::horizontal_axes(yaw);
+            let shape = swing_shape(&kind, forward, -right);
             let swing = Swing {
                 attacker: entity,
                 origin: position,
-                forward,
-                arc_degrees: kind.attack.arc_degrees,
-                reach: kind.attack.reach + 0.3,
-                radius: 0.3,
-                rays: (kind.attack.arc_degrees / 12.0).ceil() as u32 + 1,
+                forward: shape.forward,
+                arc_degrees: shape.arc_degrees,
+                reach: shape.reach,
+                radius: shape.radius,
+                rays: shape.rays,
                 damage: crate::scaled(
                     kind.attack.damage,
                     world
@@ -433,6 +438,41 @@ pub(crate) fn think(world: &mut World) {
             swing_hits(world, &swing, 0.0);
             play_swing(world, &name, position, forward, &kind, next.swings);
         }
+    }
+}
+
+/// Where a melee hit is swept: its direction, arc, length, ball radius and ball count.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SwingShape {
+    pub forward: Vec3,
+    pub arc_degrees: f32,
+    pub reach: f32,
+    pub radius: f32,
+    pub rays: u32,
+}
+
+/// The melee hit of `kind` facing `forward` (`left` its left), pure: a committed strike sweeps
+/// one ball of its radius from the body to its spot; otherwise the arc swing of the attack's arc,
+/// 0.3 m balls out to its reach plus 0.3 m.
+pub fn swing_shape(kind: &crate::MonsterKind, forward: Vec3, left: Vec3) -> SwingShape {
+    match &kind.strike {
+        Some(strike) => {
+            let (direction, distance) = strike.aim(forward, left);
+            SwingShape {
+                forward: direction,
+                arc_degrees: 0.0,
+                reach: distance,
+                radius: strike.radius,
+                rays: 1,
+            }
+        }
+        None => SwingShape {
+            forward,
+            arc_degrees: kind.attack.arc_degrees,
+            reach: kind.attack.reach + 0.3,
+            radius: 0.3,
+            rays: (kind.attack.arc_degrees / 12.0).ceil() as u32 + 1,
+        },
     }
 }
 
@@ -508,6 +548,7 @@ mod tests {
             recover_ticks: 30,
             notice_ticks: 0,
             keep_distance: None,
+            commit_aim: false,
         }
     }
 
@@ -581,6 +622,7 @@ mod tests {
         Senses {
             reach: 11.0,
             keep_distance: Some(keep),
+            commit_aim: true,
             ..senses(mode, target)
         }
     }
@@ -636,6 +678,23 @@ mod tests {
         let mut melee = senses(Mode::Windup, target);
         melee.timer = 5;
         assert_eq!(decide(melee).face, target, "the rat still faces its bite");
+    }
+
+    #[test]
+    fn a_committed_melee_strike_does_not_turn_through_its_windup_nor_at_the_hit() {
+        let target = Some(Vec3::new(1.0, 0.0, 0.0));
+        let mut strike = senses(Mode::Windup, target);
+        strike.commit_aim = true;
+        strike.timer = 5;
+        assert_eq!(decide(strike).face, None, "it keeps the aim it began with");
+        strike.timer = 1;
+        let hit = decide(strike);
+        assert!(hit.swing && hit.face.is_none(), "{hit:?}");
+        // The wind-up's first tick still faces the target: that is the aim it commits to.
+        let mut start = senses(Mode::Chase, target);
+        start.commit_aim = true;
+        let windup = decide(start);
+        assert_eq!((windup.mode, windup.face), (Mode::Windup, target));
     }
 
     #[test]

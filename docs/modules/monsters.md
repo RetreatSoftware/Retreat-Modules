@@ -90,6 +90,23 @@ attacks from a distance. Everything is data on the kind, because the design has 
   ticks after the wind-up began; `assert.monster_projectiles <spot> <count>` counts the globs this
   machine has (so a client can prove it received one).
 
+## Committed strikes (2026-12-05, the Hollow Miner; `src/brain.rs`)
+
+A melee kind with `MonsterKind::strike` (`MonsterStrike { forward, side, radius }`; never together
+with `ranged`) hits a spot in front of it instead of an arc: the design's "strikes forward tile".
+
+- **The aim is committed** like a ranged kind's (`Senses::commit_aim`): it faces the target in the
+  wind-up's first tick and does not turn again until the hit has landed, so the raised weapon tells
+  the player where it will come down and stepping aside is the counter-play.
+- **The hit sweeps one ball** of `radius` from the body's middle to the spot `forward` metres ahead
+  and `side` metres to its left (the pure `swing_shape`), through the combat kit's lag-compensated
+  `swing_hits`: what stands in the weapon's path or on the spot is hit (a raised guard blocks it), a
+  player a metre aside is not, and a wall between stops it.
+- **The spot is data from the clip**: where the attack clip puts the weapon's tip at its hit frame
+  (the game measures it at export, as for a ranged kind's muzzle), so the damage lands where the
+  pickaxe is seen to strike. The wind-up still starts at `MonsterAttack::reach`.
+- A kind without `strike` swings its arc exactly as before.
+
 ## Sounds (2026-12-03, the giant rat; `src/sounds.rs`)
 
 A kind's `MonsterKind::sounds` (`MonsterSounds`, all silent by default: the foxes are unchanged).

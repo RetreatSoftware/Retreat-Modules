@@ -50,6 +50,11 @@
 //! instead of swinging. The glob is the contract's `Projectile` flown by the combat kit, so walls
 //! stop it and the first body it touches takes the damage (a raised guard blocks it).
 //!
+//! **Committed strikes** (2026-12-05, the Hollow Miner): a melee kind with [`MonsterKind::strike`]
+//! commits its aim when the wind-up begins, like a ranged kind, and at the wind-up's end sweeps one
+//! ball from its body to the spot its weapon's tip lands on ([`MonsterStrike`]) instead of its arc,
+//! so stepping aside during the telegraph dodges it.
+//!
 //! **Looks** (`animate.rs`, `looks.rs`, 2026-12-03): a kind may have its own model and body size
 //! ([`MonsterKind::model`], [`MonsterKind::size`]); its clips play by the pure animator from shared
 //! state (idle, walk/run by speed, the attack timed so its hit time lands at the wind-up's end,
@@ -83,7 +88,7 @@ pub use animate::{
     MonsterAction, MonsterAnimInput, MonsterAnimator, MonsterGaitChoice, MonsterLayer,
     MonsterLayerClip, MonsterTarget, attack_rate, gait_for,
 };
-pub use brain::{Decision, Mode, Senses, decide};
+pub use brain::{Decision, Mode, Senses, SwingShape, decide, swing_shape};
 pub use life::split_xp;
 pub use shots::{muzzle, projectile_name};
 pub use sounds::{
@@ -271,6 +276,50 @@ impl MonsterRanged {
     }
 }
 
+/// A melee kind's committed strike on a spot in front of it (game data, `None`: it swings its
+/// [`MonsterAttack::arc_degrees`] arc at whatever it faces when the wind-up ends; 2026-12-05, the
+/// Hollow Miner's Pickaxe Swing, "strikes forward tile"). The aim is committed when the wind-up
+/// begins (it does not turn through it), and at the hit one ball of `radius` is swept from its body
+/// to the spot `forward` metres ahead and `side` metres to its left, so a player who steps aside
+/// during the wind-up is not hit and a wall between stops it. One source: the spot is where the
+/// attack clip puts its weapon's tip at the hit frame (the game measures it at export, like a
+/// ranged kind's muzzle).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterStrike {
+    /// Metres in front of the body's middle.
+    pub forward: f32,
+    /// Metres to its left (negative: to its right).
+    pub side: f32,
+    /// Metres: the half width of the struck area (the "tile").
+    pub radius: f32,
+}
+
+impl MonsterStrike {
+    /// Every problem of the strike data (empty when valid), naming `owner`.
+    pub fn problems(&self, owner: &str) -> Vec<String> {
+        let mut problems = Vec::new();
+        for (field, value) in [("forward", self.forward), ("radius", self.radius)] {
+            if !(value.is_finite() && value > 0.0) {
+                problems.push(format!(
+                    "{owner}: strike.{field} must be more than 0, got {value}"
+                ));
+            }
+        }
+        if !self.side.is_finite() {
+            problems.push(format!("{owner}: strike.side must be a number"));
+        }
+        problems
+    }
+
+    /// The horizontal direction from the body to the struck spot and its distance, for a body
+    /// facing `forward` (unit, horizontal) with `left` its left (pure).
+    pub fn aim(&self, forward: Vec3, left: Vec3) -> (Vec3, f32) {
+        let offset = forward * self.forward + left * self.side;
+        let distance = offset.length();
+        (offset / distance, distance)
+    }
+}
+
 /// A kind of monster (game data; the testbed's are placeholders).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MonsterKind {
@@ -308,6 +357,8 @@ pub struct MonsterKind {
     pub model: Option<MonsterModel>,
     /// A ranged kind's rules (`None`: it closes in and swings, as the melee kinds do).
     pub ranged: Option<MonsterRanged>,
+    /// A melee kind's committed strike on a spot (`None`: the arc swing; never with `ranged`).
+    pub strike: Option<MonsterStrike>,
     /// A dungeon's boss (GDD section 3): its death clears the dungeon (the contract's
     /// `BossDefeated`) and it does not come back until the dungeon is reset (`DungeonReset`).
     pub boss: bool,
@@ -546,6 +597,15 @@ impl MonstersConfig {
                 problems.extend(
                     ranged.problems(&format!("monster kind `{}`", kind.id), kind.attack.reach),
                 );
+            }
+            if let Some(strike) = &kind.strike {
+                problems.extend(strike.problems(&format!("monster kind `{}`", kind.id)));
+                if kind.ranged.is_some() {
+                    problems.push(format!(
+                        "monster kind `{}` has both `ranged` and `strike`: a kind attacks one way",
+                        kind.id
+                    ));
+                }
             }
             problems.extend(kind.sounds.problems(&format!("monster kind `{}`", kind.id)));
         }

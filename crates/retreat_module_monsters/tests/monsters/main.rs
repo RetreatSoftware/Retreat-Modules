@@ -39,6 +39,7 @@ fn kind() -> MonsterKind {
         size: None,
         model: None,
         ranged: None,
+        strike: None,
         boss: false,
         sounds: MonsterSounds::default(),
     }
@@ -889,4 +890,114 @@ fn a_monster_that_loses_health_flashes_and_its_first_sight_does_not() {
         .apply_damage(5);
     app.world_mut().run_schedule(Update);
     assert!(app.world().get::<HitFlash>(rat).is_some());
+}
+
+/// The Hollow Miner's Pickaxe Swing in little: the tip lands 1.24 m ahead, a little to its right.
+fn striker() -> MonsterKind {
+    MonsterKind {
+        id: "striker".to_string(),
+        attack: MonsterAttack {
+            reach: 1.24,
+            arc_degrees: 0.0,
+            windup_seconds: 1.1,
+            recover_seconds: 0.8,
+            ..kind().attack
+        },
+        strike: Some(MonsterStrike {
+            forward: 1.24,
+            side: -0.16,
+            radius: 0.45,
+        }),
+        ..kind()
+    }
+}
+
+/// How far `point` is from the swept segment of a swing from `origin` (horizontal).
+fn distance_from_sweep(shape: SwingShape, origin: Vec3, point: Vec3) -> f32 {
+    let along = (point - origin).dot(shape.forward).clamp(0.0, shape.reach);
+    (origin + shape.forward * along).xz().distance(point.xz())
+}
+
+#[test]
+fn a_committed_strike_sweeps_to_its_spot_and_a_side_step_leaves_it() {
+    let miner = striker();
+    assert_eq!(
+        miner.strike.unwrap().problems("striker"),
+        Vec::<String>::new()
+    );
+    // Facing -Z (yaw 0): forward -Z, left -X.
+    let (forward, right) = horizontal_axes(0.0);
+    let shape = swing_shape(&miner, forward, -right);
+    assert_eq!((shape.rays, shape.arc_degrees), (1, 0.0));
+    let spot = Vec3::new(0.16, 0.0, -1.24);
+    assert!((shape.reach - spot.length()).abs() < 1e-4, "{shape:?}");
+    assert!(shape.forward.distance(spot.normalize()) < 1e-4, "{shape:?}");
+    let player_radius = 0.35;
+    let hit_reach = shape.radius + player_radius;
+    // A player standing where the miner aimed is hit.
+    assert!(distance_from_sweep(shape, Vec3::ZERO, Vec3::new(0.0, 0.0, -1.1)) < hit_reach);
+    // One metre aside (what a side-step in the 1.1 s telegraph covers easily) it is not.
+    for aside in [-1.0, 1.0] {
+        let moved = Vec3::new(aside, 0.0, -1.1);
+        assert!(
+            distance_from_sweep(shape, Vec3::ZERO, moved) > hit_reach,
+            "{aside}: {shape:?}"
+        );
+    }
+    // A plain melee kind keeps its arc swing.
+    let arc = swing_shape(&kind(), forward, -right);
+    assert_eq!((arc.arc_degrees, arc.reach, arc.radius), (90.0, 1.8, 0.3));
+}
+
+#[test]
+fn invalid_strike_data_is_reported() {
+    let mut bad = striker();
+    bad.strike = Some(MonsterStrike {
+        forward: 0.0,
+        side: f32::NAN,
+        radius: -1.0,
+    });
+    bad.ranged = spitter().ranged;
+    let config = MonstersConfig {
+        kinds: vec![bad],
+        ..Default::default()
+    };
+    let problems = config.problems().join("\n");
+    for expected in [
+        "strike.forward",
+        "strike.radius",
+        "strike.side",
+        "both `ranged` and `strike`",
+    ] {
+        assert!(problems.contains(expected), "{expected}: {problems}");
+    }
+}
+
+#[test]
+fn a_striker_keeps_the_aim_it_wound_up_with_while_the_player_steps_aside() {
+    let mut app = app();
+    app.world_mut().insert_resource(MonstersConfig {
+        kinds: vec![MonsterKind {
+            id: "rat".to_string(),
+            ..striker()
+        }],
+        ..Default::default()
+    });
+    tick(&mut app);
+    let ada = player(&mut app, 501.0);
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den windup");
+    let miner = find(app.world_mut(), "monster_den_1").unwrap();
+    let aimed = app.world().get::<LookAngles>(miner).unwrap().yaw;
+    // The player steps aside: the striker does not turn after it.
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_xyz(501.0, 0.9, 2.0));
+    ticks(&mut app, 60);
+    ok(&mut app, "assert.monster_mode den windup");
+    assert_eq!(app.world().get::<LookAngles>(miner).unwrap().yaw, aimed);
+    // 1.1 s is 71 ticks at 64 Hz: the hit lands in the wind-up's last tick, still on that aim.
+    ticks(&mut app, 11);
+    ok(&mut app, "assert.monster_mode den recover");
+    assert_eq!(app.world().get::<LookAngles>(miner).unwrap().yaw, aimed);
 }
