@@ -8,14 +8,14 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 use retreat_engine_api::{
     AnimationSetup, CharacterVisual, ClipPlayback, EffectTime, EntityColor, EntityColorFlat,
-    HitFlash, NetLocalClient, NetReplaying, RemoteInterpolation, RenderSmoothing, RetiredEntity,
-    VisualEffect, VisualEffects, arc_directions,
+    HitFlash, MaterialGlow, MaterialGlowFactor, NetLocalClient, NetReplaying, RemoteInterpolation,
+    RenderSmoothing, RetiredEntity, VisualEffect, VisualEffects, arc_directions,
 };
 use retreat_gameplay_api::{CharacterSize, Health, LookAngles};
 
 use crate::animate::MonsterAnimator;
 use crate::brain::Mode;
-use crate::{Monster, MonsterKind, MonsterModel, MonstersConfig};
+use crate::{Monster, MonsterGlow, MonsterKind, MonsterModel, MonstersConfig, glow_curve_value};
 
 const WINDUP_COLOR: Color = Color::srgb(1.0, 0.15, 0.1);
 const SWING_COLOR: Color = Color::srgb(1.0, 0.4, 0.3);
@@ -102,6 +102,7 @@ pub(crate) fn show_swings(world: &mut World, mut seen: Local<BTreeMap<String, u3
         let before = seen.insert(name.clone(), monster.swings);
         if before.is_some_and(|before| monster.swings > before)
             && let Some(kind) = config.kind(&monster.kind)
+            && kind.area.is_none()
         {
             let (forward, _) = retreat_gameplay_api::horizontal_axes(yaw);
             play_swing(world, &name, at, forward, &kind.clone(), monster.swings);
@@ -196,4 +197,62 @@ fn model_visual(
             masks: model.masks.clone(),
         },
     }
+}
+
+/// Drives a model's glowing materials from its clips' glow curves (every machine, render only):
+/// the curves of the clips the whole body shows, mixed by weight, set the engine's
+/// [`MaterialGlow`] of the full materials (the whole curve) and the dark ones (its dark half).
+pub(crate) fn glow_monsters(
+    monsters: Query<
+        (Entity, &Monster, &MonsterAnimator, Option<&MaterialGlow>),
+        Without<RetiredEntity>,
+    >,
+    config: Res<MonstersConfig>,
+    mut commands: Commands,
+) {
+    for (entity, monster, animator, shown) in &monsters {
+        let Some(model) = config
+            .kind(&monster.kind)
+            .and_then(|kind| config.model_of(kind))
+        else {
+            continue;
+        };
+        let Some(glow) = &model.glow else {
+            continue;
+        };
+        let wanted = monster_glow(glow, animator, &model.clips);
+        if shown != Some(&wanted) {
+            commands.entity(entity).insert(wanted);
+        }
+    }
+}
+
+/// The material glow a monster shows for what its animator plays (whole-body clips only). Pure.
+pub fn monster_glow(
+    glow: &MonsterGlow,
+    animator: &MonsterAnimator,
+    clips: &crate::MonsterClips,
+) -> MaterialGlow {
+    let playing: Vec<(String, f32, f32)> = animator
+        .playback(clips)
+        .into_iter()
+        .filter(|clip| clip.mask.is_none())
+        .map(|clip| (clip.clip, clip.weight, clip.time.unwrap_or(0.0)))
+        .collect();
+    let (full, dark) = glow.factors(glow_curve_value(glow, &playing));
+    let full_parts = glow
+        .full_materials
+        .iter()
+        .map(|material| MaterialGlowFactor {
+            material: material.clone(),
+            factor: full,
+        });
+    let dark_parts = glow
+        .dark_materials
+        .iter()
+        .map(|material| MaterialGlowFactor {
+            material: material.clone(),
+            factor: dark,
+        });
+    MaterialGlow(full_parts.chain(dark_parts).collect())
 }

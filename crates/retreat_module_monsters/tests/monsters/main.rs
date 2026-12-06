@@ -10,6 +10,7 @@ use retreat_engine_api::{
 use retreat_gameplay_api::*;
 use retreat_module_monsters::*;
 
+mod burst;
 mod sounds;
 
 fn kind() -> MonsterKind {
@@ -40,6 +41,7 @@ fn kind() -> MonsterKind {
         model: None,
         ranged: None,
         strike: None,
+        area: None,
         boss: false,
         sounds: MonsterSounds::default(),
     }
@@ -692,6 +694,7 @@ fn giant_rat() -> MonsterKind {
                 crossfade_seconds: 0.15,
             },
             tinted: false,
+            glow: None,
         }),
         ..kind()
     }

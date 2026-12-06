@@ -159,6 +159,17 @@ pub fn attack_phase(clips: &MonsterClips, action: Option<&MonsterAction>) -> Opt
     }
 }
 
+/// How far the playing attack clip is towards its hit time, 0 to 1 (`None`: the attack does not
+/// play). The ground telegraph grows by it. Pure.
+pub fn attack_phase_progress(clips: &MonsterClips, animator: &MonsterAnimator) -> Option<f32> {
+    let attack = clips.attack.as_ref()?;
+    let action = animator
+        .action
+        .as_ref()
+        .filter(|action| action.clip == attack.clip.name)?;
+    Some((action.time / attack.hit_seconds).clamp(0.0, 1.0))
+}
+
 /// A monster's animation state on this machine (render only, never shared).
 #[derive(Component, Debug, Clone, PartialEq, Default)]
 pub struct MonsterAnimator {

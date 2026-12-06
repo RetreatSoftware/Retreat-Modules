@@ -107,6 +107,44 @@ with `ranged`) hits a spot in front of it instead of an arc: the design's "strik
   pickaxe is seen to strike. The wind-up still starts at `MonsterAttack::reach`.
 - A kind without `strike` swings its arc exactly as before.
 
+## Area attacks (2026-12-06, the Crystal Crawler; `src/burst.rs`)
+
+A kind with `MonsterKind::area` (`MonsterArea { radius, cooldown_seconds, telegraph, fragments }`;
+never with `ranged` or `strike`) bursts around itself: the design's Crystal Burst.
+
+- **When:** it winds up when a living player is within `MonsterAttack::reach` (keep it below the
+  radius: the validation refuses a reach beyond it). Its aim is committed like a strike's. After a
+  burst it waits `cooldown_seconds` (counted from the burst, `Brain::cooldown`, where the game is
+  decided); in reach meanwhile it stands facing the player (`Mode::Chase`, `Senses::cooling`), out
+  of reach it closes in as usual.
+- **The hit** lands in the tick the wind-up ends (the attack clip's hit time, like every attack):
+  every combatant it may harm whose middle is within `radius` of its feet on the ground plane (the
+  pure `in_burst`) takes `MonsterAttack::damage`, unless a ray from its middle to that middle meets
+  a body that is not a combatant first (a wall; combatants never shield each other). Players are
+  judged where they are at that tick, so leaving the circle during the wind-up is safe. A raised
+  guard facing the monster blocks it like any hit from there. `assert.monster_release` proves the
+  tick (and `assert.monster_bite` when it hurt someone).
+- **The telegraph** (render only, every machine, from the shared mode): while it winds up three
+  level `DiscVisual`s lie 3 cm above its feet: the circle (`telegraph.opacity`), its rim
+  (`telegraph.rim` wide, more solid) and a disc growing to the rim as the attack clip nears its hit
+  time (`attack_phase_progress`). They go when the wind-up ends. `assert.monster_telegraph <spot>
+  <shown|gone>`.
+- **Fragments** (render only, every machine, from the shared `swings`, the first sight silent; nothing
+  sent): `fragments.count` glowing balls leave the socket's release point (`from_*`, measured from the
+  clip like a muzzle) in an even ring (the first straight ahead), tilted up by `pitch_degrees`, fly
+  `flight` metres at `speed` and go. `assert.monster_fragments <spot> <count>`. A client does not show
+  the melee swing sparks for an area kind.
+
+## Glow curves (2026-12-06, the Crystal Crawler; `src/looks.rs`)
+
+`MonsterModel::glow` (`MonsterGlow`, `None`: materials keep their own glow): each clip may carry a
+curve, one value per frame (`fps`) from -1 to 1 (0 the material's own glow, 1 full, -1 dark). The
+curves of the clips the whole body shows (the animator's base layer, or a pose) are mixed by weight
+(pure `glow_curve_value`; a clip without a curve counts 0); `full_materials` get `1 + v *
+(full_factor - 1)` for a positive value and `1 + v` below 0, `dark_materials` only the dark half
+(eyes that go out in death but never flare). Written as the engine's `MaterialGlow` on the monster,
+every machine, render only. `assert.monster_glow <spot> <material> <min> <max>`.
+
 ## Sounds (2026-12-03, the giant rat; `src/sounds.rs`)
 
 A kind's `MonsterKind::sounds` (`MonsterSounds`, all silent by default: the foxes are unchanged).
@@ -141,7 +179,8 @@ once its crossfade is past half, about 5 ticks), `assert.monster_bite <spot> <ti
 is decided), `assert.monster_body <spot> <shown|gone>` (a dying body is still drawn on this machine,
 then gone), `assert.monster_mode <spot> <idle|notice|chase|back|windup|recover|return>`,
 `assert.monster_release <spot> <ticks>` and `assert.monster_projectiles <spot> <count>` (ranged
-kinds, above).
+kinds, above), `assert.monster_telegraph`, `assert.monster_fragments`, `assert.monster_glow` (area
+kinds and glow curves, above).
 
 Animation runs in `Update` (per frame, render only). A test harness that runs ticks without frames
 (Dungeon-Crawler's `NetHarness`) steps a `MonsterAnimator` itself from the client's replicated state.

@@ -70,6 +70,9 @@ pub struct Senses {
     /// It does not turn through its wind-up or at the hit (a ranged kind, or a melee kind with a
     /// committed strike): what the player saw it aim at is where the attack goes.
     pub commit_aim: bool,
+    /// An area kind's burst is still cooling down: with a target in reach it stands facing it
+    /// instead of winding up.
+    pub cooling: bool,
 }
 
 /// What it does.
@@ -184,6 +187,12 @@ pub fn decide(senses: Senses) -> Decision {
                     ..stand(Mode::Back, 0)
                 }
             }
+            // In reach while its last burst cools down: it stands facing the player.
+            Some(target)
+                if senses.cooling && flat_distance(senses.position, target) <= senses.reach =>
+            {
+                stand(Mode::Chase, 0)
+            }
             Some(target) if flat_distance(senses.position, target) <= senses.reach => {
                 stand(Mode::Windup, senses.windup_ticks.max(1))
             }
@@ -216,6 +225,8 @@ pub(crate) struct Brain {
     /// The wind-up ages at which its projectiles left since that wind-up began
     /// (`assert.monster_release`; a ranged kind only).
     pub releases: Vec<u32>,
+    /// Ticks until an area kind may burst again (counted from its last burst).
+    pub cooldown: u32,
 }
 
 /// One navigation grid per area that has monster spots, built once from the map's boxes.
@@ -331,6 +342,7 @@ pub(crate) fn think(world: &mut World) {
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, at)| at);
         let mut brain = world.get::<Brain>(entity).cloned().expect("queried");
+        brain.cooldown = brain.cooldown.saturating_sub(1);
         let decision = decide(Senses {
             mode: monster.mode,
             timer: brain.timer,
@@ -343,7 +355,8 @@ pub(crate) fn think(world: &mut World) {
             recover_ticks: ticks_from_seconds(kind.attack.recover_seconds, timestep),
             notice_ticks: ticks_from_seconds(kind.notice_seconds, timestep),
             keep_distance: kind.ranged.as_ref().map(|ranged| ranged.keep_distance),
-            commit_aim: kind.ranged.is_some() || kind.strike.is_some(),
+            commit_aim: kind.ranged.is_some() || kind.strike.is_some() || kind.area.is_some(),
+            cooling: brain.cooldown > 0,
         });
         brain.timer = decision.timer;
         if decision.mode == Mode::Windup && monster.mode != Mode::Windup {
@@ -402,7 +415,23 @@ pub(crate) fn think(world: &mut World) {
                 .insert(health)
                 .remove::<crate::life::DamageTally>();
         }
-        if decision.swing && kind.ranged.is_some() {
+        if decision.swing
+            && let Some(area) = kind.area
+        {
+            let age = brain_age_of(world, entity);
+            if let Some(mut brain) = world.get_mut::<Brain>(entity) {
+                brain.releases.push(age);
+                brain.cooldown = ticks_from_seconds(area.cooldown_seconds, timestep);
+            }
+            let damage = crate::scaled(
+                kind.attack.damage,
+                world
+                    .get::<crate::life::Strength>(entity)
+                    .map_or(1.0, |strength| strength.0),
+            );
+            let size = kind.body(*world.resource::<CharacterSize>());
+            crate::burst::burst_hits(world, entity, position, size.feet(position), &area, damage);
+        } else if decision.swing && kind.ranged.is_some() {
             let age = brain_age_of(world, entity);
             if let Some(mut brain) = world.get_mut::<Brain>(entity) {
                 brain.releases.push(age);
@@ -549,6 +578,7 @@ mod tests {
             notice_ticks: 0,
             keep_distance: None,
             commit_aim: false,
+            cooling: false,
         }
     }
 
@@ -710,5 +740,24 @@ mod tests {
         let home = decide(senses(Mode::Return, None));
         assert!(home.heal);
         assert_eq!(home.mode, Mode::Idle);
+    }
+
+    #[test]
+    fn an_area_kind_cooling_down_stands_facing_a_player_in_reach_then_winds_up() {
+        let near = Some(Vec3::new(1.0, 0.0, 0.0));
+        let mut cooling = senses(Mode::Chase, near);
+        cooling.cooling = true;
+        let wait = decide(cooling);
+        assert_eq!(
+            (wait.mode, wait.walk_to, wait.face, wait.swing),
+            (Mode::Chase, None, near, false)
+        );
+        // Out of reach it still closes in while cooling.
+        let far = Some(Vec3::new(5.0, 0.0, 0.0));
+        let mut closing = senses(Mode::Chase, far);
+        closing.cooling = true;
+        assert_eq!(decide(closing).walk_to, far);
+        // Cooled down: it winds up.
+        assert_eq!(decide(senses(Mode::Chase, near)).mode, Mode::Windup);
     }
 }

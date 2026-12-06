@@ -68,6 +68,15 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   lands on (the pure `swing_shape`), so a side-step in the telegraph dodges it and walls stop it. The spot is game
   data measured from the attack clip's hit frame (one source with the animation). Rules in `src/brain.rs` and
   `docs/modules/monsters.md`.
+- **Area attacks and glow curves (decided 2026-12-06, Dungeon-Crawler's Crystal Crawler, create-character phase 4;
+  the user allowed the change in chat).** A kind with `MonsterKind::area` (`MonsterArea`, opt-in, never with
+  `ranged` or `strike`) winds up when a player is within its reach and, at the wind-up's end, hurts every combatant
+  whose middle is within `radius` of its feet unless a wall stands between, then waits `cooldown_seconds`
+  standing; while it winds up every machine draws a ground telegraph (engine `DiscVisual`) from the shared mode,
+  and at the hit a ring of fragments from the socket's measured release point, derived from the shared swing count
+  (nothing sent, chosen over replicated projectiles: they hurt nobody, so a client needs only to see them).
+  `MonsterModel::glow` (`MonsterGlow`) drives named glTF materials' emissive from per-clip glow curves (engine
+  `MaterialGlow`). Rules in `src/burst.rs`, `src/looks.rs` and `docs/modules/monsters.md`.
 - **Manifest v2 (decided 2026-11-28):** adds the optional key `conflicts` (module ids a game must not select with this one); everything else is v1, and v1 manifests stay valid. The checker reads 1 and 2; `conflicts` in a v1 manifest is an error. The resolver refuses a selection that holds both sides of a conflict (declared on either side).
 - **Looks are not shared state:** a render-only module derives them from synced components every frame (an entity a replay respawns gets them again) and never changes the simulation. Assets belong to the game (paths in the module's config, credits in the game's `assets/CREDITS.md`).
 - **Tuning values** (decided 2026-11-25): a module with numbers exposes a `<Name>Config` resource whose `Default` holds the numbers; a game overrides it by inserting the resource before adding the plugin. Manifest v1 `config` stays empty; declaring config in the manifest needs v2.

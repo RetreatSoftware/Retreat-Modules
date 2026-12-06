@@ -303,3 +303,66 @@ pub(crate) fn assert_body_command(world: &mut World, args: &CommandArgs) -> Comm
         (other, _) => Err(args.failure(format!("expected shown or gone, got `{other}`"))),
     }
 }
+
+/// `assert.monster_telegraph <spot> <shown|gone>`: whether this machine draws the ground telegraph
+/// of the spot's monster (an area kind winding up).
+pub(crate) fn assert_telegraph_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: String = args.parse(1, "shown|gone")?;
+    let monsters = shown_at(world, &args.parse::<String>(0, "spot")?);
+    let shown = world
+        .query::<&crate::burst::MonsterTelegraphOf>()
+        .iter(world)
+        .any(|of| monsters.contains(&of.0));
+    match (expected.as_str(), shown) {
+        ("shown", true) | ("gone", false) => Ok(CommandOutcome::Continue),
+        ("shown", false) => Err(args.failure("this machine draws no telegraph of that spot")),
+        ("gone", true) => Err(args.failure("this machine still draws a telegraph of that spot")),
+        (other, _) => Err(args.failure(format!("expected shown or gone, got `{other}`"))),
+    }
+}
+
+/// `assert.monster_fragments <spot> <count>`: how many burst fragments of the spot's monster this
+/// machine has flying.
+pub(crate) fn assert_fragments_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: usize = args.parse(1, "count")?;
+    let monsters = shown_at(world, &args.parse::<String>(0, "spot")?);
+    let flying = world
+        .query::<&crate::burst::BurstFragment>()
+        .iter(world)
+        .filter(|fragment| monsters.contains(&fragment.monster))
+        .count();
+    if flying != expected {
+        return Err(args.failure(format!(
+            "this machine has {flying} fragments of that spot's monster, expected {expected}"
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// `assert.monster_glow <spot> <material> <min> <max>`: the emissive multiple this machine gives
+/// that material of the spot's monster (1: its own glow, 0: dark) is within min and max.
+pub(crate) fn assert_glow_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(4)?;
+    let material: String = args.parse(1, "material")?;
+    let min: f32 = args.parse(2, "min")?;
+    let max: f32 = args.parse(3, "max")?;
+    let entity = shown_or_fail(world, args)?[0];
+    let glow = world
+        .get::<retreat_engine_api::MaterialGlow>(entity)
+        .ok_or_else(|| {
+            args.failure(
+                "that monster has no material glow yet (no glow data, or no animated model)",
+            )
+        })?;
+    let factor = glow
+        .factor_of(&material)
+        .ok_or_else(|| args.failure(format!("its glow does not drive material `{material}`")))?;
+    if !(min..=max).contains(&factor) {
+        return Err(args.failure(format!(
+            "material `{material}` glows at {factor:.3}, expected {min} to {max}"
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}

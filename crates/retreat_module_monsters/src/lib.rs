@@ -67,9 +67,20 @@
 //! cry on a hit that does not kill, idle chitters now and then while idle or walking home, heard
 //! only nearby. Every machine hears them from the shared [`Monster`] counts (`swings`, `hurts`,
 //! `chitters`).
+//!
+//! **Area kinds** (`burst.rs`, 2026-12-06, the Crystal Crawler): a kind with [`MonsterKind::area`]
+//! winds up when a player is within its reach and, in the tick the wind-up ends, hurts every
+//! combatant within its radius of its feet that no wall shields ([`MonsterArea`]), then waits its
+//! cooldown (standing, facing its target) before the next. While it winds up every machine draws a
+//! ground telegraph of that radius; at the hit a ring of fragments flies from its socket. A model
+//! may drive glowing materials from its clips' glow curves ([`MonsterModel::glow`], the engine's
+//! `MaterialGlow`). Asserts `assert.monster_telegraph`, `assert.monster_fragments`,
+//! `assert.monster_glow`; the burst's tick is `assert.monster_release` (and `assert.monster_bite`
+//! when it hurt someone).
 
 mod animate;
 mod brain;
+mod burst;
 mod commands;
 mod life;
 mod looks;
@@ -86,10 +97,12 @@ use serde::{Deserialize, Serialize};
 
 pub use animate::{
     MonsterAction, MonsterAnimInput, MonsterAnimator, MonsterGaitChoice, MonsterLayer,
-    MonsterLayerClip, MonsterTarget, attack_rate, gait_for,
+    MonsterLayerClip, MonsterTarget, attack_phase_progress, attack_rate, gait_for,
 };
 pub use brain::{Decision, Mode, Senses, SwingShape, decide, swing_shape};
+pub use burst::{BurstFragment, MonsterTelegraphOf, fragment_flights, in_burst};
 pub use life::split_xp;
+pub use looks::monster_glow;
 pub use shots::{muzzle, projectile_name};
 pub use sounds::{
     MonsterSound, MonsterSoundMemory, chitter_gap_ticks, chitter_variant, chitters_while,
@@ -320,6 +333,209 @@ impl MonsterStrike {
     }
 }
 
+/// The ground circle every client sees while an area attack winds up (render only; a full disc, its
+/// rim and a disc growing from the middle to the rim as the hit time comes).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterTelegraph {
+    /// Colour (sRGB) of the disc, its rim and the growing disc.
+    pub color: [f32; 3],
+    /// Opacity of the full disc (the rim is drawn more solid, the growing disc in between).
+    pub opacity: f32,
+    /// Metres: the rim's width inside the radius.
+    pub rim: f32,
+}
+
+/// What flies out of an area attack at its hit (render only, derived on every machine from the
+/// shared swing count: nothing is sent). A ring of `count` small glowing balls leaves the point the
+/// attack clip's release frame puts its socket at (one source: `hit_socket_release` in the clips'
+/// contract, like a ranged kind's muzzle) and flies outward to about the attack's radius.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterFragments {
+    /// Where they leave, in the monster's own frame at the release frame: metres in front of its
+    /// body's middle, to its left, and above its feet.
+    pub from_forward: f32,
+    pub from_side: f32,
+    pub from_height: f32,
+    pub count: u32,
+    /// Metres per second, outward, and degrees above the horizontal.
+    pub speed: f32,
+    pub pitch_degrees: f32,
+    pub radius: f32,
+    /// Metres each flies before it goes.
+    pub flight: f32,
+    pub color: [f32; 3],
+    pub glow: f32,
+}
+
+/// An area attack around the monster (game data, `None`: its attack is a swing, a strike or a
+/// shot; 2026-12-06, the Crystal Crawler's Crystal Burst). At the end of the wind-up (the attack
+/// clip's hit time) every combatant whose middle is within `radius` (on the ground plane) of the
+/// monster's feet takes [`MonsterAttack::damage`], unless a wall (any body that is not a combatant)
+/// stands between the monster's middle and its middle. It winds up when a player is within
+/// [`MonsterAttack::reach`] (keep it below `radius`, so the player it saw is inside when it
+/// starts), and waits `cooldown_seconds` from one burst to the next, standing and facing its
+/// target meanwhile. A player who leaves the circle during the wind-up is safe; the telegraph says
+/// where the circle is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterArea {
+    pub radius: f32,
+    pub cooldown_seconds: f32,
+    pub telegraph: MonsterTelegraph,
+    pub fragments: MonsterFragments,
+}
+
+impl MonsterArea {
+    /// Every problem of the area data (empty when valid), naming `owner`.
+    pub fn problems(&self, owner: &str, reach: f32) -> Vec<String> {
+        let mut problems = Vec::new();
+        let fragments = &self.fragments;
+        for (field, value) in [
+            ("radius", self.radius),
+            ("telegraph.opacity", self.telegraph.opacity),
+            ("telegraph.rim", self.telegraph.rim),
+            ("fragments.speed", fragments.speed),
+            ("fragments.radius", fragments.radius),
+            ("fragments.flight", fragments.flight),
+            ("fragments.glow", fragments.glow),
+        ] {
+            if !(value.is_finite() && value > 0.0) {
+                problems.push(format!(
+                    "{owner}: area.{field} must be more than 0, got {value}"
+                ));
+            }
+        }
+        if !(self.cooldown_seconds.is_finite() && self.cooldown_seconds >= 0.0) {
+            problems.push(format!(
+                "{owner}: area.cooldown_seconds must be 0 or more, got {}",
+                self.cooldown_seconds
+            ));
+        }
+        if self.telegraph.opacity > 1.0 {
+            problems.push(format!(
+                "{owner}: area.telegraph.opacity must be at most 1, got {}",
+                self.telegraph.opacity
+            ));
+        }
+        if self.telegraph.rim >= self.radius {
+            problems.push(format!(
+                "{owner}: area.telegraph.rim {} must be narrower than the radius {}",
+                self.telegraph.rim, self.radius
+            ));
+        }
+        if fragments.count == 0 {
+            problems.push(format!("{owner}: area.fragments.count must be at least 1"));
+        }
+        for (field, value) in [
+            ("fragments.from_forward", fragments.from_forward),
+            ("fragments.from_side", fragments.from_side),
+            ("fragments.from_height", fragments.from_height),
+            ("fragments.pitch_degrees", fragments.pitch_degrees),
+        ] {
+            if !value.is_finite() {
+                problems.push(format!("{owner}: area.{field} must be a number"));
+            }
+        }
+        if reach.is_finite() && self.radius.is_finite() && reach > self.radius {
+            problems.push(format!(
+                "{owner}: attack.reach {reach} is beyond area.radius {}: it would wind up at a \
+                 player its burst cannot reach",
+                self.radius
+            ));
+        }
+        problems
+    }
+}
+
+/// How a model's glowing materials follow its clips (game data, `None`: they keep their own
+/// glow; 2026-12-06, the Crystal Crawler's crystals). Each clip may carry a glow curve, one value per
+/// frame from -1 to 1: 0 is the material's own glow, 1 full, -1 dark. The curves of the clips the
+/// whole body shows are mixed by their weights (pure [`glow_curve_value`]); `full_materials` follow
+/// the whole curve and `dark_materials` only its dark half (eyes that go out on death but never
+/// flare).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonsterGlow {
+    /// Frames per second of the curves (the clips' own frame rate).
+    pub fps: f32,
+    /// Clip name and its curve.
+    pub curves: Vec<(String, Vec<f32>)>,
+    /// glTF material names that follow the whole curve.
+    pub full_materials: Vec<String>,
+    /// glTF material names that follow only the dark half.
+    pub dark_materials: Vec<String>,
+    /// The emissive multiple a curve value of 1 means (the material's own glow is 1).
+    pub full_factor: f32,
+}
+
+impl MonsterGlow {
+    /// Every problem of the glow data (empty when valid), naming `owner`.
+    pub fn problems(&self, owner: &str) -> Vec<String> {
+        let mut problems = Vec::new();
+        if !(self.fps.is_finite() && self.fps > 0.0) {
+            problems.push(format!(
+                "{owner}: glow.fps must be more than 0, got {}",
+                self.fps
+            ));
+        }
+        if !(self.full_factor.is_finite() && self.full_factor >= 1.0) {
+            problems.push(format!(
+                "{owner}: glow.full_factor must be 1 or more, got {}",
+                self.full_factor
+            ));
+        }
+        if self.full_materials.is_empty() && self.dark_materials.is_empty() {
+            problems.push(format!("{owner}: glow names no material"));
+        }
+        for (clip, curve) in &self.curves {
+            if curve.is_empty() {
+                problems.push(format!("{owner}: glow curve of `{clip}` is empty"));
+            }
+            if let Some(bad) = curve.iter().find(|value| !(-1.0..=1.0).contains(*value)) {
+                problems.push(format!(
+                    "{owner}: glow curve of `{clip}` has {bad}, outside -1 to 1"
+                ));
+            }
+        }
+        problems
+    }
+
+    /// The curve of `clip` at `seconds` (linear between frames, held after the last), `None` when
+    /// the clip has no curve. Pure.
+    pub fn sample(&self, clip: &str, seconds: f32) -> Option<f32> {
+        let (_, curve) = self.curves.iter().find(|(name, _)| name == clip)?;
+        let last = curve.len().checked_sub(1)?;
+        let frame = (seconds.max(0.0) * self.fps).min(last as f32);
+        let below = frame.floor() as usize;
+        let above = (below + 1).min(last);
+        let blend = frame - below as f32;
+        Some(curve[below] + (curve[above] - curve[below]) * blend)
+    }
+
+    /// The emissive multiples of the full and the dark materials for a curve value. Pure.
+    pub fn factors(&self, value: f32) -> (f32, f32) {
+        let value = value.clamp(-1.0, 1.0);
+        let full = if value >= 0.0 {
+            1.0 + value * (self.full_factor - 1.0)
+        } else {
+            1.0 + value
+        };
+        (full, 1.0 + value.min(0.0))
+    }
+}
+
+/// The glow curve value of what the whole body shows: the curves of `clips` (name, weight, time;
+/// only whole-body clips) mixed by weight; clips without a curve count as 0. Pure.
+pub fn glow_curve_value(glow: &MonsterGlow, clips: &[(String, f32, f32)]) -> f32 {
+    let total: f32 = clips.iter().map(|(_, weight, _)| weight.max(0.0)).sum();
+    if total <= 0.0 {
+        return 0.0;
+    }
+    clips
+        .iter()
+        .map(|(clip, weight, time)| weight.max(0.0) * glow.sample(clip, *time).unwrap_or(0.0))
+        .sum::<f32>()
+        / total
+}
+
 /// A kind of monster (game data; the testbed's are placeholders).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MonsterKind {
@@ -359,6 +575,9 @@ pub struct MonsterKind {
     pub ranged: Option<MonsterRanged>,
     /// A melee kind's committed strike on a spot (`None`: the arc swing; never with `ranged`).
     pub strike: Option<MonsterStrike>,
+    /// An area attack around it (`None`: it swings, strikes or shoots; never with `ranged` or
+    /// `strike`).
+    pub area: Option<MonsterArea>,
     /// A dungeon's boss (GDD section 3): its death clears the dungeon (the contract's
     /// `BossDefeated`) and it does not come back until the dungeon is reset (`DungeonReset`).
     pub boss: bool,
@@ -450,6 +669,8 @@ pub struct MonsterModel {
     /// winding up. Off keeps the model's own colors (a skinned monster: the tint colored its
     /// skin, and its attack clip is the telegraph).
     pub tinted: bool,
+    /// Glowing materials that follow the clips (`None`: their own glow always).
+    pub glow: Option<MonsterGlow>,
 }
 
 impl MonsterModel {
@@ -514,6 +735,9 @@ impl MonsterModel {
             problems.push(format!(
                 "{owner}: model scale must be more than 0, yaw finite"
             ));
+        }
+        if let Some(glow) = &self.glow {
+            problems.extend(glow.problems(owner));
         }
         problems
     }
@@ -603,6 +827,18 @@ impl MonstersConfig {
                 if kind.ranged.is_some() {
                     problems.push(format!(
                         "monster kind `{}` has both `ranged` and `strike`: a kind attacks one way",
+                        kind.id
+                    ));
+                }
+            }
+            if let Some(area) = &kind.area {
+                problems.extend(
+                    area.problems(&format!("monster kind `{}`", kind.id), kind.attack.reach),
+                );
+                if kind.ranged.is_some() || kind.strike.is_some() {
+                    problems.push(format!(
+                        "monster kind `{}` has `area` with `ranged` or `strike`: a kind attacks \
+                         one way",
                         kind.id
                     ));
                 }
@@ -756,6 +992,21 @@ impl Plugin for MonstersModulePlugin {
                 commands::assert_release_command,
             )
             .register_command(
+                "assert.monster_telegraph",
+                "assert.monster_telegraph <spot> <shown|gone>",
+                commands::assert_telegraph_command,
+            )
+            .register_command(
+                "assert.monster_fragments",
+                "assert.monster_fragments <spot> <count>",
+                commands::assert_fragments_command,
+            )
+            .register_command(
+                "assert.monster_glow",
+                "assert.monster_glow <spot> <material> <min> <max>",
+                commands::assert_glow_command,
+            )
+            .register_command(
                 "assert.monster_projectiles",
                 "assert.monster_projectiles <spot> <count>",
                 commands::assert_projectiles_command,
@@ -787,7 +1038,10 @@ impl Plugin for MonstersModulePlugin {
                     animate::animate_monsters,
                     looks::dress_monsters,
                     looks::flash_hit_monsters,
+                    looks::glow_monsters,
                     shots::dress_monster_projectiles,
+                    burst::show_telegraphs,
+                    burst::throw_fragments,
                 )
                     .chain(),
             );
