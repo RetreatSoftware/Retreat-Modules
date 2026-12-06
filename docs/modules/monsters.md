@@ -135,6 +135,39 @@ never with `ranged` or `strike`) bursts around itself: the design's Crystal Burs
   `flight` metres at `speed` and go. `assert.monster_fragments <spot> <count>`. A client does not show
   the melee swing sparks for an area kind.
 
+## Specials on a marked spot (2026-12-06, the Ironclaw Mole; `src/special.rs`)
+
+A kind with `MonsterKind::special` (`MonsterSpecial`, opt-in) has a second, slower attack besides its
+usual one: the design's Burrowing Ambush, built from parts the next mini-bosses' Cave-In and Crushing
+Leap reuse as data.
+
+- **Start** (pure `decide`, `Senses::special`): its target between `min_range` and `max_range`
+  (`min_range` at least the attack's reach, so in reach it uses its usual attack) and its cooldown
+  over. It turns to the target and enters `Mode::Special`; the server marks the target's feet in that
+  tick (`MonsterMark`, shared) and never moves the mark, so the player can read it and leave.
+- **Relocation** (`MonsterRelocate`, optional, seconds from the start): `Intangible` from
+  `intangible_from` (casts and hits ignore it), teleported to the mark at `move_at`, solid again at
+  `intangible_until` and at the latest at the hit. `assert.monster_intangible <spot> <yes|no>`,
+  `assert.monster_relocated <spot> <ticks>` (where the game is decided: moved exactly `<ticks>` after
+  the start, onto the mark).
+- **Hit** at `hit_seconds` after the start, the server's own tick (`hit_seconds` must equal the
+  special clips' hit time, validated): every combatant within `radius` of the mark on the ground plane
+  takes `damage`, unless a wall stands between (the area burst's rule). `assert.monster_release` proves
+  the tick. Then `Mode::SpecialRecover` for `recover_seconds`, and the next special waits a cooldown
+  picked between `cooldown_seconds`' two numbers from the monster's name and special count
+  (`special_cooldown_seconds`).
+- **Telegraph** (render only, every machine, from the shared mode and mark): a circle of the hit's
+  radius, its rim and `cracks` cracks from the middle that grow to the rim as the hit nears
+  (`mark_cracks`), from the start to the hit. `assert.monster_mark <spot> <shown|gone>`.
+- **Clips** (`MonsterClips::special`, `MonsterSpecialClips`): parts that each start at a time of the
+  special's clock (`burrow` at 0, `emerge` at 1.6 s); a part that ends before the next starts holds
+  its last frame (the hidden pose). The clock starts at the mode's first tick on every machine. A hit
+  meanwhile flinches the head only after the hit time, like the attack.
+- **Sounds:** `special_start` on the first tick seen in `Mode::Special` (id `specials + 1`) and
+  `special_hit` when `specials` rises (the hit tick).
+- **Committed swing** (`MonsterAttack::commit_aim`): an arc swing may commit its aim at the wind-up's
+  first tick like a strike, so a slow claw is dodged by stepping round it.
+
 ## Glow curves (2026-12-06, the Crystal Crawler; `src/looks.rs`)
 
 `MonsterModel::glow` (`MonsterGlow`, `None`: materials keep their own glow): each clip may carry a
@@ -177,10 +210,11 @@ never predicted); on a client at the remote view's time, like their looks.
 <base|head> <clip|nothing>` (on this machine; the strongest clip of the layer, so a change shows only
 once its crossfade is past half, about 5 ticks), `assert.monster_bite <spot> <ticks>` (where the game
 is decided), `assert.monster_body <spot> <shown|gone>` (a dying body is still drawn on this machine,
-then gone), `assert.monster_mode <spot> <idle|notice|chase|back|windup|recover|return>`,
+then gone), `assert.monster_mode <spot> <idle|notice|chase|back|windup|recover|special|special_recover|return>`,
 `assert.monster_release <spot> <ticks>` and `assert.monster_projectiles <spot> <count>` (ranged
 kinds, above), `assert.monster_telegraph`, `assert.monster_fragments`, `assert.monster_glow` (area
-kinds and glow curves, above).
+kinds and glow curves, above), `assert.monster_mark`, `assert.monster_intangible`,
+`assert.monster_relocated` (specials, above).
 
 Animation runs in `Update` (per frame, render only). A test harness that runs ticks without frames
 (Dungeon-Crawler's `NetHarness`) steps a `MonsterAnimator` itself from the client's replicated state.

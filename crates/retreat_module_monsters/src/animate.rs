@@ -170,6 +170,20 @@ pub fn attack_phase_progress(clips: &MonsterClips, animator: &MonsterAnimator) -
     Some((action.time / attack.hit_seconds).clamp(0.0, 1.0))
 }
 
+/// Whether a special's sequence at `seconds` is before its hit (`Windup`) or at and after it
+/// (`Recovery`). Pure.
+fn special_phase(clips: &MonsterClips, seconds: f32) -> AttackPhase {
+    let hit = clips
+        .special
+        .as_ref()
+        .map_or(0.0, |special| special.hit_seconds);
+    if seconds + 1e-4 < hit {
+        AttackPhase::Windup
+    } else {
+        AttackPhase::Recovery
+    }
+}
+
 /// A monster's animation state on this machine (render only, never shared).
 #[derive(Component, Debug, Clone, PartialEq, Default)]
 pub struct MonsterAnimator {
@@ -189,6 +203,9 @@ pub struct MonsterAnimator {
     pub frozen: bool,
     /// One clip alone on the whole body at a fixed time (`monsters.pose`), for close-ups.
     pub posed: Option<(String, f32)>,
+    /// Seconds since the special began (its clips play one after the other on the whole body from
+    /// it), `None` when no special plays.
+    pub special_seconds: Option<f32>,
 }
 
 fn clip_seconds(clips: &MonsterClips, name: &str) -> f32 {
@@ -199,6 +216,9 @@ fn clip_seconds(clips: &MonsterClips, name: &str) -> f32 {
     all.extend(clips.hit.as_ref().map(|hit| &hit.clip));
     all.extend(clips.notice.as_ref());
     all.extend(clips.death.as_ref());
+    if let Some(special) = &clips.special {
+        all.extend(special.parts.iter().map(|part| &part.clip));
+    }
     all.into_iter()
         .find(|clip| clip.name == name)
         .map_or(1.0, |clip| clip.seconds)
@@ -253,7 +273,27 @@ impl MonsterAnimator {
             }
         }
 
+        // A special's sequence moves on and picks the clip it shows; it ends with its last clip.
+        if let Some(seconds) = self.special_seconds.as_mut() {
+            *seconds += dt;
+            let showing = clips
+                .special
+                .as_ref()
+                .and_then(|special| special.at(*seconds))
+                .map(|(clip, time)| MonsterAction {
+                    clip: clip.name.clone(),
+                    time,
+                    rate: 1.0,
+                    hold: false,
+                });
+            if showing.is_none() {
+                self.special_seconds = None;
+            }
+            self.action = showing;
+        }
+
         if !alive {
+            self.special_seconds = None;
             if let Some(death) = &clips.death
                 && self.action.as_ref().is_none_or(|a| a.clip != death.name)
             {
@@ -268,10 +308,27 @@ impl MonsterAnimator {
             let mode_changed = self.seen.is_some() && seen_mode != input.mode;
             let hurt =
                 matches!((seen_health, input.health), (Some(before), Some(now)) if now < before);
+            let special_phase_now = self
+                .special_seconds
+                .map(|seconds| special_phase(clips, seconds));
             if mode_changed
+                && input.mode == Mode::Special
+                && let Some(special) = &clips.special
+            {
+                self.special_seconds = Some(0.0);
+                self.action = special.at(0.0).map(|(clip, time)| MonsterAction {
+                    clip: clip.name.clone(),
+                    time,
+                    rate: 1.0,
+                    hold: false,
+                });
+                self.head_action = None;
+                self.flinch_waiting = hurt && head_flinch.is_some();
+            } else if mode_changed
                 && input.mode == Mode::Windup
                 && let Some(attack) = &clips.attack
             {
+                self.special_seconds = None;
                 let rate = attack_rate(attack.hit_seconds, input.windup_seconds);
                 self.action = Some(one_shot(&attack.clip, rate, false));
                 self.head_action = None;
@@ -288,7 +345,7 @@ impl MonsterAnimator {
                 };
                 self.action = Some(one_shot(notice, rate, false));
             } else if hurt && let Some(hit) = &clips.hit {
-                match attack_phase(clips, self.action.as_ref()) {
+                match special_phase_now.or(attack_phase(clips, self.action.as_ref())) {
                     // The attack is never cut: during the wind-up the flinch waits for the hit
                     // time; during the recovery it plays on the head over the attack.
                     Some(AttackPhase::Windup) => self.flinch_waiting = head_flinch.is_some(),
@@ -308,16 +365,23 @@ impl MonsterAnimator {
             }
             // A flinch that waited through the wind-up plays once the attack passes its hit time
             // (or at once if the attack ended some other way).
-            if self.flinch_waiting
-                && attack_phase(clips, self.action.as_ref()) != Some(AttackPhase::Windup)
-            {
+            let phase_now = self
+                .special_seconds
+                .map(|seconds| special_phase(clips, seconds))
+                .or(attack_phase(clips, self.action.as_ref()));
+            if self.flinch_waiting && phase_now != Some(AttackPhase::Windup) {
                 self.flinch_waiting = false;
                 if let Some(flinch) = head_flinch {
                     self.head_action = Some(one_shot(flinch, 1.0, false));
                 }
             }
             // Moving ends a whole-body notice or flinch: the gait takes over, no sliding.
+            // Moving after the special's recovery ends its sequence (no sliding).
+            if moving && !matches!(input.mode, Mode::Special | Mode::SpecialRecover) {
+                self.special_seconds = None;
+            }
             if moving
+                && self.special_seconds.is_none()
                 && self
                     .action
                     .as_ref()
@@ -562,6 +626,7 @@ mod tests {
             walk_back: None,
             walk_from: 0.3,
             run_from: 3.0,
+            special: None,
             attack: Some(MonsterAttackClip {
                 clip: clip("bite", 1.1),
                 hit_seconds: 0.5,
@@ -748,6 +813,73 @@ mod tests {
         run(&mut animator, &clips, input(0.0, Mode::Chase, 20), 1);
         run(&mut animator, &clips, input(0.0, Mode::Windup, 20), 12);
         assert!(animator.playing(MonsterLayer::Head).is_empty());
+    }
+
+    /// The ironclaw mole's ambush: burrow (1.3 s) from the start, emerge (1.6 s) from 1.6 s, hit 2.0 s.
+    fn burrower() -> MonsterClips {
+        let mut clips = rat();
+        clips.special = Some(crate::MonsterSpecialClips {
+            parts: vec![
+                crate::MonsterSpecialPart {
+                    clip: clip("burrow", 1.3),
+                    starts_at: 0.0,
+                },
+                crate::MonsterSpecialPart {
+                    clip: clip("emerge", 1.6),
+                    starts_at: 1.6,
+                },
+            ],
+            hit_seconds: 2.0,
+        });
+        clips
+    }
+
+    #[test]
+    fn a_special_plays_its_parts_on_the_servers_clock_and_holds_hidden_between_them() {
+        let clips = burrower();
+        let mut animator = MonsterAnimator::default();
+        run(&mut animator, &clips, input(0.0, Mode::Chase, 300), 4);
+        // The start tick starts the first part at its first frame (it then fades in).
+        run(&mut animator, &clips, input(0.0, Mode::Special, 300), 1);
+        let started = animator.action.as_ref().expect("the special plays");
+        assert_eq!((started.clip.as_str(), started.time), ("burrow", 0.0));
+        // 1.5 s in: burrow ended, its last (hidden) frame holds until emerge starts.
+        run(&mut animator, &clips, input(0.0, Mode::Special, 300), 96);
+        let (clip, time) = top(&animator, MonsterLayer::Base).unwrap();
+        assert_eq!(clip, "burrow");
+        assert!((time - 1.3).abs() < 1e-4, "{time}");
+        // At the hit (128 ticks after the start) emerge shows its own hit time, 0.4 s.
+        run(&mut animator, &clips, input(0.0, Mode::Special, 300), 32);
+        let (clip, time) = top(&animator, MonsterLayer::Base).unwrap();
+        assert_eq!(clip, "emerge");
+        assert!((time - 0.4).abs() < 1e-3, "emerge at {time} s at the hit");
+        // Recovery plays emerge out; a hit meanwhile does not cut it.
+        run(
+            &mut animator,
+            &clips,
+            input(0.0, Mode::SpecialRecover, 280),
+            30,
+        );
+        assert_eq!(top(&animator, MonsterLayer::Base).unwrap().0, "emerge");
+        run(
+            &mut animator,
+            &clips,
+            input(0.0, Mode::SpecialRecover, 280),
+            60,
+        );
+        run(&mut animator, &clips, input(0.0, Mode::Chase, 280), 20);
+        assert_eq!(top(&animator, MonsterLayer::Base).unwrap().0, "idle");
+    }
+
+    #[test]
+    fn death_during_a_special_ends_it_with_the_death_clip() {
+        let clips = burrower();
+        let mut animator = MonsterAnimator::default();
+        run(&mut animator, &clips, input(0.0, Mode::Chase, 300), 2);
+        run(&mut animator, &clips, input(0.0, Mode::Special, 300), 20);
+        run(&mut animator, &clips, input(0.0, Mode::Special, 0), 20);
+        assert_eq!(animator.special_seconds, None);
+        assert_eq!(top(&animator, MonsterLayer::Base).unwrap().0, "death");
     }
 
     #[test]

@@ -23,6 +23,11 @@
 //!   [`chitter_variant`] of the same name and count, the same on every machine. Heard only within
 //!   `idle_reach` metres.
 //!
+//! - **Special** (`special_start`, `special_hit`): the start while the monster is in
+//!   `Mode::Special`, under the number of the special it leads to (`specials + 1`), and the hit
+//!   when `Monster::specials` rises (the tick the server applies its damage), the same two-cue rule
+//!   as the bite (2026-12-06, the Ironclaw Mole's burrow and eruption).
+//!
 //! The first sight of a monster is silent (its counts may be old). Ids:
 //! `monster_<what>/<entity name>/<count>`.
 
@@ -44,6 +49,9 @@ pub struct MonsterSoundMemory {
     pub chitters: u32,
     /// The swing number whose wind-up telegraph was heard (or would have been: the first sight).
     pub windup_of: u32,
+    pub specials: u32,
+    /// The special number whose start was heard (or would have been: the first sight).
+    pub special_of: u32,
 }
 
 /// One sound of a monster, with the count its id carries.
@@ -53,6 +61,10 @@ pub enum MonsterSound {
     Bite(u32),
     Hurt(u32),
     Chitter(u32),
+    /// A special's start, under the number of the special it leads to.
+    SpecialStart(u32),
+    /// A special landing.
+    SpecialHit(u32),
 }
 
 impl MonsterSound {
@@ -63,6 +75,8 @@ impl MonsterSound {
             MonsterSound::Bite(_) => "monster_bite",
             MonsterSound::Hurt(_) => "monster_hurt",
             MonsterSound::Chitter(_) => "monster_idle",
+            MonsterSound::SpecialStart(_) => "monster_special_start",
+            MonsterSound::SpecialHit(_) => "monster_special_hit",
         }
     }
 
@@ -71,7 +85,9 @@ impl MonsterSound {
             MonsterSound::BiteWindup(count)
             | MonsterSound::Bite(count)
             | MonsterSound::Hurt(count)
-            | MonsterSound::Chitter(count) => count,
+            | MonsterSound::Chitter(count)
+            | MonsterSound::SpecialStart(count)
+            | MonsterSound::SpecialHit(count) => count,
         }
     }
 }
@@ -84,7 +100,14 @@ pub fn monster_sounds(
     alive: bool,
 ) -> (Vec<MonsterSound>, MonsterSoundMemory) {
     let winding_up = alive && monster.mode == Mode::Windup;
+    let in_special = alive && monster.mode == Mode::Special;
     let now = MonsterSoundMemory {
+        specials: monster.specials,
+        special_of: if in_special {
+            monster.specials + 1
+        } else {
+            monster.specials
+        },
         swings: monster.swings,
         hurts: monster.hurts,
         chitters: monster.chitters,
@@ -110,12 +133,20 @@ pub fn monster_sounds(
     if now.chitters > before.chitters {
         sounds.push(MonsterSound::Chitter(now.chitters));
     }
+    if in_special && now.special_of > before.special_of {
+        sounds.push(MonsterSound::SpecialStart(now.special_of));
+    }
+    if now.specials > before.specials {
+        sounds.push(MonsterSound::SpecialHit(now.specials));
+    }
     // A rewound count is not heard again: keep the highest seen.
     let memory = MonsterSoundMemory {
         swings: now.swings.max(before.swings),
         hurts: now.hurts.max(before.hurts),
         chitters: now.chitters.max(before.chitters),
         windup_of: now.windup_of.max(before.windup_of),
+        specials: now.specials.max(before.specials),
+        special_of: now.special_of.max(before.special_of),
     };
     (sounds, memory)
 }
@@ -251,6 +282,8 @@ pub(crate) fn play_monster_sounds(
                 MonsterSound::BiteWindup(_) => cues.bite_windup.as_ref(),
                 MonsterSound::Bite(_) => cues.bite.as_ref(),
                 MonsterSound::Hurt(_) => cues.hurt.as_ref(),
+                MonsterSound::SpecialStart(_) => cues.special_start.as_ref(),
+                MonsterSound::SpecialHit(_) => cues.special_hit.as_ref(),
                 MonsterSound::Chitter(count) => {
                     cues.idle
                         .get(chitter_variant(cues.idle.len(), name.as_str(), count))
@@ -285,6 +318,7 @@ mod tests {
             swings,
             hurts,
             chitters,
+            specials: 0,
         }
     }
 

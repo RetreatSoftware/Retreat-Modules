@@ -86,6 +86,7 @@ mod life;
 mod looks;
 mod shots;
 mod sounds;
+mod special;
 
 use bevy::prelude::*;
 use retreat_engine_api::{AppCommandExt, AppNetStateExt, BoneMask, NetState, VisualEffects};
@@ -99,7 +100,7 @@ pub use animate::{
     MonsterAction, MonsterAnimInput, MonsterAnimator, MonsterGaitChoice, MonsterLayer,
     MonsterLayerClip, MonsterTarget, attack_phase_progress, attack_rate, gait_for,
 };
-pub use brain::{Decision, Mode, Senses, SwingShape, decide, swing_shape};
+pub use brain::{Decision, Mode, Senses, SpecialSenses, SwingShape, decide, swing_shape};
 pub use burst::{BurstFragment, MonsterTelegraphOf, fragment_flights, in_burst};
 pub use life::split_xp;
 pub use looks::monster_glow;
@@ -108,6 +109,7 @@ pub use sounds::{
     MonsterSound, MonsterSoundMemory, chitter_gap_ticks, chitter_variant, chitters_while,
     monster_sounds,
 };
+pub use special::{CrackPiece, MonsterMark, MonsterMarkOf, mark_cracks, special_cooldown_seconds};
 
 /// A kind's own sounds (game data; rules in `src/sounds.rs`). The default is silent: a kind
 /// without sounds behaves as before.
@@ -119,6 +121,11 @@ pub struct MonsterSounds {
     pub bite: Option<SoundCue>,
     /// A hit that took points without killing.
     pub hurt: Option<SoundCue>,
+    /// The special's start (the mole digging in), from its first tick: heard far, it warns of a
+    /// dangerous attack outside the camera's view.
+    pub special_start: Option<SoundCue>,
+    /// The special landing: the tick the server applies its damage (the mole erupting).
+    pub special_hit: Option<SoundCue>,
     /// Idle chitters (one variant per chitter; empty: none), now and then while idle or walking
     /// home.
     pub idle: Vec<SoundCue>,
@@ -134,6 +141,8 @@ impl Default for MonsterSounds {
             bite_windup: None,
             bite: None,
             hurt: None,
+            special_start: None,
+            special_hit: None,
             idle: Vec::new(),
             idle_every_seconds: 8.0,
             idle_reach: 15.0,
@@ -149,6 +158,8 @@ impl MonsterSounds {
             ("bite_windup", &self.bite_windup),
             ("bite", &self.bite),
             ("hurt", &self.hurt),
+            ("special_start", &self.special_start),
+            ("special_hit", &self.special_hit),
         ] {
             if let Err(problem) = validate_cues([cue]) {
                 problems.push(format!("{owner}: sounds.{field}: {problem}"));
@@ -187,6 +198,10 @@ pub struct MonsterAttack {
     pub windup_seconds: f32,
     /// Standing still after a swing.
     pub recover_seconds: f32,
+    /// It does not turn through the wind-up or at the hit: the direction it faced when the wind-up
+    /// began is where the swing goes (the design's "lock direction before execution"; 2026-12-06,
+    /// the Ironclaw Mole's Claw Swipe). Ranged, strike and area kinds always commit.
+    pub commit_aim: bool,
 }
 
 /// What leaves a ranged monster's socket at its attack's hit time (game data; the cave spider's
@@ -446,6 +461,149 @@ impl MonsterArea {
     }
 }
 
+/// How the marked spot of a special looks on every client while it comes (render only): a
+/// circle of the hit's radius, its rim, and cracks running out from the middle that grow to the
+/// rim as the hit nears (the design's "cracked ground telegraph"; 2026-12-06, the Ironclaw Mole).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterMarkTelegraph {
+    /// Colour (sRGB) and opacity of the circle (the rim is drawn more solid).
+    pub color: [f32; 3],
+    pub opacity: f32,
+    /// Metres: the rim's width inside the radius.
+    pub rim: f32,
+    /// How many cracks run out from the middle (0: none).
+    pub cracks: u32,
+    /// Colour (sRGB) and glow of the cracks (glowing, so they read in a dark cave).
+    pub crack_color: [f32; 3],
+    pub crack_glow: f32,
+    /// Metres: a crack's width.
+    pub crack_width: f32,
+}
+
+/// A special that takes the monster somewhere else (game data; 2026-12-06, the Ironclaw Mole's
+/// burrow). Times are seconds from the special's start. At `move_at` the server puts the monster
+/// at the marked spot (a teleport: it is out of sight then, under the ground); from
+/// `intangible_from` to `intangible_until` nothing can hit it and bodies pass through it (the
+/// engine's `Intangible`), the time it is hidden.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterRelocate {
+    pub move_at: f32,
+    pub intangible_from: f32,
+    pub intangible_until: f32,
+}
+
+/// A kind's second attack, a special on a marked spot (game data, `None`: one attack; 2026-12-06,
+/// the Ironclaw Mole's Burrowing Ambush, built from reusable parts for the other mini-bosses'
+/// marked attacks). When its target is between `min_range` and `max_range` away and its cooldown
+/// is over, it starts: the server **marks the target's feet** (locked: it never follows the player
+/// after), every client draws the [`MonsterMarkTelegraph`] there until the hit, an optional
+/// [`MonsterRelocate`] moves it to the mark, and **at `hit_seconds` after the start** (the special
+/// clips' hit time, decided at the server's tick) every combatant whose middle is within `radius`
+/// of the mark on the ground plane takes `damage`, unless a wall stands between the mark's middle
+/// and its middle. Then it stands `recover_seconds` and waits a cooldown between
+/// `cooldown_seconds[0]` and `[1]` (picked per use from its name and count, alike on every run).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterSpecial {
+    pub damage: u32,
+    pub min_range: f32,
+    pub max_range: f32,
+    pub hit_seconds: f32,
+    pub recover_seconds: f32,
+    pub cooldown_seconds: [f32; 2],
+    /// Metres around the mark that the hit reaches.
+    pub radius: f32,
+    pub telegraph: MonsterMarkTelegraph,
+    pub relocate: Option<MonsterRelocate>,
+}
+
+impl MonsterSpecial {
+    /// Every problem of the special's data (empty when valid), naming `owner`.
+    pub fn problems(&self, owner: &str, reach: f32) -> Vec<String> {
+        let mut problems = Vec::new();
+        let telegraph = &self.telegraph;
+        for (field, value) in [
+            ("max_range", self.max_range),
+            ("hit_seconds", self.hit_seconds),
+            ("radius", self.radius),
+            ("telegraph.opacity", telegraph.opacity),
+            ("telegraph.rim", telegraph.rim),
+        ] {
+            if !(value.is_finite() && value > 0.0) {
+                problems.push(format!(
+                    "{owner}: special.{field} must be more than 0, got {value}"
+                ));
+            }
+        }
+        for (field, value) in [
+            ("min_range", self.min_range),
+            ("recover_seconds", self.recover_seconds),
+            ("cooldown_seconds[0]", self.cooldown_seconds[0]),
+            ("telegraph.crack_glow", telegraph.crack_glow),
+        ] {
+            if !(value.is_finite() && value >= 0.0) {
+                problems.push(format!(
+                    "{owner}: special.{field} must be 0 or more, got {value}"
+                ));
+            }
+        }
+        if !(self.cooldown_seconds[1].is_finite()
+            && self.cooldown_seconds[1] >= self.cooldown_seconds[0])
+        {
+            problems.push(format!(
+                "{owner}: special.cooldown_seconds must be [low, high] with high >= low, got {:?}",
+                self.cooldown_seconds
+            ));
+        }
+        if self.min_range >= self.max_range {
+            problems.push(format!(
+                "{owner}: special.min_range {} must be below max_range {}",
+                self.min_range, self.max_range
+            ));
+        }
+        if self.min_range < reach {
+            problems.push(format!(
+                "{owner}: special.min_range {} is inside the basic attack's reach {reach}: in \
+                 reach it swings, so start the special farther out",
+                self.min_range
+            ));
+        }
+        if telegraph.opacity > 1.0 || telegraph.rim >= self.radius {
+            problems.push(format!(
+                "{owner}: special.telegraph needs an opacity up to 1 and a rim narrower than the \
+                 radius {}, got {telegraph:?}",
+                self.radius
+            ));
+        }
+        if telegraph.cracks > 0
+            && !(telegraph.crack_width.is_finite() && telegraph.crack_width > 0.0)
+        {
+            problems.push(format!(
+                "{owner}: special.telegraph.crack_width must be more than 0 with cracks, got {}",
+                telegraph.crack_width
+            ));
+        }
+        if let Some(relocate) = &self.relocate {
+            let times = [
+                relocate.move_at,
+                relocate.intangible_from,
+                relocate.intangible_until,
+            ];
+            let ordered = relocate.intangible_from <= relocate.move_at
+                && relocate.move_at <= relocate.intangible_until
+                && relocate.intangible_until <= self.hit_seconds;
+            if times.iter().any(|time| !(time.is_finite() && *time >= 0.0)) || !ordered {
+                problems.push(format!(
+                    "{owner}: special.relocate needs 0 <= intangible_from <= move_at <= \
+                     intangible_until <= hit_seconds {} (it moves while nothing can hit it, and is \
+                     solid again by the hit), got {relocate:?}",
+                    self.hit_seconds
+                ));
+            }
+        }
+        problems
+    }
+}
+
 /// How a model's glowing materials follow its clips (game data, `None`: they keep their own
 /// glow; 2026-12-06, the Crystal Crawler's crystals). Each clip may carry a glow curve, one value per
 /// frame from -1 to 1: 0 is the material's own glow, 1 full, -1 dark. The curves of the clips the
@@ -578,6 +736,8 @@ pub struct MonsterKind {
     /// An area attack around it (`None`: it swings, strikes or shoots; never with `ranged` or
     /// `strike`).
     pub area: Option<MonsterArea>,
+    /// A second attack on a marked spot (`None`: one attack; mini-bosses have one).
+    pub special: Option<MonsterSpecial>,
     /// A dungeon's boss (GDD section 3): its death clears the dungeon (the contract's
     /// `BossDefeated`) and it does not come back until the dungeon is reset (`DungeonReset`).
     pub boss: bool,
@@ -619,6 +779,47 @@ pub struct MonsterAttackClip {
     pub hit_seconds: f32,
 }
 
+/// One clip of a special's sequence and when it starts, seconds from the special's start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonsterSpecialPart {
+    pub clip: MonsterClip,
+    pub starts_at: f32,
+}
+
+/// The clips a special plays one after the other from its start (the mole: `burrow` at 0, its last
+/// frame held while it is hidden, `emerge` at 1.6 s), each at rate 1, and the time in the sequence
+/// its hit lands (equal to the kind's [`MonsterSpecial::hit_seconds`], checked).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonsterSpecialClips {
+    pub parts: Vec<MonsterSpecialPart>,
+    pub hit_seconds: f32,
+}
+
+impl MonsterSpecialClips {
+    /// The clip showing `seconds` after the special's start and its time (a part holds its last
+    /// frame until the next starts), or `None` once the last part has ended. Pure.
+    pub fn at(&self, seconds: f32) -> Option<(&MonsterClip, f32)> {
+        let part = self
+            .parts
+            .iter()
+            .rev()
+            .find(|part| part.starts_at <= seconds + 1e-4)?;
+        let time = (seconds - part.starts_at).max(0.0);
+        let last = self.parts.last().is_some_and(|last| last == part);
+        if last && time >= part.clip.seconds {
+            return None;
+        }
+        Some((&part.clip, time.min(part.clip.seconds)))
+    }
+
+    /// Seconds from the start to the end of the last part.
+    pub fn seconds(&self) -> f32 {
+        self.parts
+            .last()
+            .map_or(0.0, |part| part.starts_at + part.clip.seconds)
+    }
+}
+
 /// The hit flinch and the bone mask it plays on over movement (`None`: only standing).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MonsterHitClip {
@@ -642,6 +843,8 @@ pub struct MonsterClips {
     pub run_from: f32,
     /// Played from the start of the wind-up so its hit time lands at the wind-up's end.
     pub attack: Option<MonsterAttackClip>,
+    /// The special's sequence (`None`: a kind without a special, or one drawn without clips).
+    pub special: Option<MonsterSpecialClips>,
     pub hit: Option<MonsterHitClip>,
     /// Played while noticing ([`MonsterKind::notice_seconds`]).
     pub notice: Option<MonsterClip>,
@@ -685,6 +888,23 @@ impl MonsterModel {
         named.extend(clips.hit.as_ref().map(|hit| &hit.clip));
         named.extend(clips.notice.as_ref());
         named.extend(clips.death.as_ref());
+        if let Some(special) = &clips.special {
+            named.extend(special.parts.iter().map(|part| &part.clip));
+            let starts: Vec<f32> = special.parts.iter().map(|part| part.starts_at).collect();
+            if starts.first() != Some(&0.0) || starts.windows(2).any(|pair| pair[1] <= pair[0]) {
+                problems.push(format!(
+                    "{owner}: the special's clips must start at 0 and then later and later, got \
+                     {starts:?}"
+                ));
+            }
+            if !(special.hit_seconds > 0.0 && special.hit_seconds <= special.seconds()) {
+                problems.push(format!(
+                    "{owner}: the special's hit time {} must be within its clips' {} s",
+                    special.hit_seconds,
+                    special.seconds()
+                ));
+            }
+        }
         for clip in named {
             if !(clip.seconds.is_finite() && clip.seconds > 0.0) {
                 problems.push(format!(
@@ -843,6 +1063,23 @@ impl MonstersConfig {
                     ));
                 }
             }
+            if let Some(special) = &kind.special {
+                let owner = format!("monster kind `{}`", kind.id);
+                problems.extend(special.problems(&owner, kind.attack.reach));
+                let clips = kind
+                    .model
+                    .as_ref()
+                    .and_then(|model| model.clips.special.as_ref());
+                if let Some(clips) = clips
+                    && (clips.hit_seconds - special.hit_seconds).abs() > 1e-4
+                {
+                    problems.push(format!(
+                        "{owner}: special.hit_seconds {} differs from its clips' hit time {}: the \
+                         hit must land at the clips' hit time",
+                        special.hit_seconds, clips.hit_seconds
+                    ));
+                }
+            }
             problems.extend(kind.sounds.problems(&format!("monster kind `{}`", kind.id)));
         }
         if let Some(model) = &self.model {
@@ -904,6 +1141,8 @@ pub struct Monster {
     pub hurts: u32,
     /// Idle chitters so far: a rise plays one (`sounds.rs`).
     pub chitters: u32,
+    /// Specials that landed so far: a rise plays the special's hit sound.
+    pub specials: u32,
 }
 
 impl NetState for Monster {
@@ -926,6 +1165,7 @@ impl Plugin for MonstersModulePlugin {
             .init_resource::<life::SpotLives>()
             .init_resource::<brain::AreaGrids>()
             .register_net_state::<Monster>()
+            .register_net_state::<special::MonsterMark>()
             .register_command(
                 "monsters.kill_all",
                 "monsters.kill_all",
@@ -958,7 +1198,7 @@ impl Plugin for MonstersModulePlugin {
             )
             .register_command(
                 "assert.monster_mode",
-                "assert.monster_mode <spot> <idle|notice|chase|back|windup|recover|return>",
+                "assert.monster_mode <spot> <idle|notice|chase|back|windup|recover|return|special|special_recover>",
                 commands::assert_mode_command,
             )
             .register_command(
@@ -1007,6 +1247,21 @@ impl Plugin for MonstersModulePlugin {
                 commands::assert_glow_command,
             )
             .register_command(
+                "assert.monster_mark",
+                "assert.monster_mark <spot> <shown|gone>",
+                commands::assert_mark_command,
+            )
+            .register_command(
+                "assert.monster_intangible",
+                "assert.monster_intangible <spot> <yes|no>",
+                commands::assert_intangible_command,
+            )
+            .register_command(
+                "assert.monster_relocated",
+                "assert.monster_relocated <spot> <ticks>",
+                commands::assert_relocated_command,
+            )
+            .register_command(
                 "assert.monster_projectiles",
                 "assert.monster_projectiles <spot> <count>",
                 commands::assert_projectiles_command,
@@ -1042,6 +1297,7 @@ impl Plugin for MonstersModulePlugin {
                     shots::dress_monster_projectiles,
                     burst::show_telegraphs,
                     burst::throw_fragments,
+                    special::show_marks,
                 )
                     .chain(),
             );

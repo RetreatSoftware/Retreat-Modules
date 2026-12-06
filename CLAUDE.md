@@ -77,6 +77,16 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   (nothing sent, chosen over replicated projectiles: they hurt nobody, so a client needs only to see them).
   `MonsterModel::glow` (`MonsterGlow`) drives named glTF materials' emissive from per-clip glow curves (engine
   `MaterialGlow`). Rules in `src/burst.rs`, `src/looks.rs` and `docs/modules/monsters.md`.
+- **Specials on a marked spot (decided 2026-12-06, Dungeon-Crawler's Ironclaw Mole, create-character phase 4;
+  the user allowed the change in chat).** A kind with `MonsterKind::special` (`MonsterSpecial`, opt-in) has a
+  second attack: between `min_range` and `max_range` and off cooldown it enters `Mode::Special`, the server
+  locks a mark on the target's feet (`MonsterMark`, shared), every machine draws a cracked-ground telegraph
+  there (circle, rim, growing cracks), an optional `MonsterRelocate` makes it `Intangible` and teleports it to
+  the mark, and at `hit_seconds` (its clips' hit time, validated equal) it hurts everyone within `radius` of
+  the mark (the burst's wall rule), then `Mode::SpecialRecover` and a cooldown picked from its two numbers.
+  Built as reusable parts for the later Cave-In and Crushing Leap; clips are timed parts on one clock
+  (`MonsterSpecialClips`). `MonsterAttack::commit_aim` lets an arc swing commit its aim. Rules in
+  `src/special.rs` and `docs/modules/monsters.md`.
 - **Manifest v2 (decided 2026-11-28):** adds the optional key `conflicts` (module ids a game must not select with this one); everything else is v1, and v1 manifests stay valid. The checker reads 1 and 2; `conflicts` in a v1 manifest is an error. The resolver refuses a selection that holds both sides of a conflict (declared on either side).
 - **Looks are not shared state:** a render-only module derives them from synced components every frame (an entity a replay respawns gets them again) and never changes the simulation. Assets belong to the game (paths in the module's config, credits in the game's `assets/CREDITS.md`).
 - **Tuning values** (decided 2026-11-25): a module with numbers exposes a `<Name>Config` resource whose `Default` holds the numbers; a game overrides it by inserting the resource before adding the plugin. Manifest v1 `config` stays empty; declaring config in the manifest needs v2.

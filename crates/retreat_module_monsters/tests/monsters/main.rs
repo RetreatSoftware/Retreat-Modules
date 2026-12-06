@@ -12,6 +12,7 @@ use retreat_module_monsters::*;
 
 mod burst;
 mod sounds;
+mod special;
 
 fn kind() -> MonsterKind {
     MonsterKind {
@@ -28,6 +29,7 @@ fn kind() -> MonsterKind {
             arc_degrees: 90.0,
             windup_seconds: 0.25,
             recover_seconds: 0.5,
+            commit_aim: false,
         },
         notice_seconds: 0.0,
         death_seconds: 0.0,
@@ -42,6 +44,7 @@ fn kind() -> MonsterKind {
         ranged: None,
         strike: None,
         area: None,
+        special: None,
         boss: false,
         sounds: MonsterSounds::default(),
     }
@@ -61,6 +64,7 @@ fn spitter() -> MonsterKind {
             arc_degrees: 0.0,
             windup_seconds: 0.5,
             recover_seconds: 0.5,
+            commit_aim: false,
         },
         ranged: Some(MonsterRanged {
             keep_distance: 4.0,
@@ -681,6 +685,7 @@ fn giant_rat() -> MonsterKind {
                 walk_back: None,
                 walk_from: 0.3,
                 run_from: 3.0,
+                special: None,
                 attack: Some(MonsterAttackClip {
                     clip: clip("bite", 1.1),
                     hit_seconds: 0.5,

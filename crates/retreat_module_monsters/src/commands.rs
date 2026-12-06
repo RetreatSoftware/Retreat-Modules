@@ -366,3 +366,77 @@ pub(crate) fn assert_glow_command(world: &mut World, args: &CommandArgs) -> Comm
     }
     Ok(CommandOutcome::Continue)
 }
+
+fn shown_or_gone(args: &CommandArgs, shown: bool, what: &str) -> CommandResult {
+    let expected: String = args.parse(1, "shown|gone")?;
+    match (expected.as_str(), shown) {
+        ("shown", true) | ("gone", false) => Ok(CommandOutcome::Continue),
+        ("shown", false) => Err(args.failure(format!("this machine draws no {what} of that spot"))),
+        ("gone", true) => {
+            Err(args.failure(format!("this machine still draws a {what} of that spot")))
+        }
+        (other, _) => Err(args.failure(format!("expected shown or gone, got `{other}`"))),
+    }
+}
+
+/// `assert.monster_mark <spot> <shown|gone>`: whether this machine draws the marked-spot telegraph
+/// of the spot's monster's special (its start to its hit).
+pub(crate) fn assert_mark_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let monsters = shown_at(world, &args.parse::<String>(0, "spot")?);
+    let shown = world
+        .query::<&crate::special::MonsterMarkOf>()
+        .iter(world)
+        .any(|of| monsters.contains(&of.0));
+    shown_or_gone(args, shown, "special mark")
+}
+
+/// `assert.monster_intangible <spot> <yes|no>`: whether the spot's monster cannot be hit on this
+/// machine now (a special hiding it; the engine's shared `Intangible`).
+pub(crate) fn assert_intangible_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: String = args.parse(1, "yes|no")?;
+    let entity = shown_or_fail(world, args)?[0];
+    let intangible = world
+        .get::<retreat_engine_api::Intangible>(entity)
+        .is_some();
+    match (expected.as_str(), intangible) {
+        ("yes", true) | ("no", false) => Ok(CommandOutcome::Continue),
+        ("yes", false) => Err(args.failure("it can be hit (not intangible)")),
+        ("no", true) => Err(args.failure("it cannot be hit (intangible)")),
+        (other, _) => Err(args.failure(format!("expected yes or no, got `{other}`"))),
+    }
+}
+
+/// `assert.monster_relocated <spot> <ticks>` (where the game is decided): the spot's monster's last
+/// special moved it to its mark exactly `ticks` after the special began, and its feet stand within
+/// 0.5 m of the mark (on the ground plane) now.
+pub(crate) fn assert_relocated_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: u32 = args.parse(1, "ticks")?;
+    let monster = spot_monster(world, args)?.ok_or_else(|| args.failure("its monster is dead"))?;
+    let brain = world
+        .get::<Brain>(monster)
+        .ok_or_else(|| args.failure("only the machine that decides the game knows its moves"))?;
+    let Some((age, mark)) = brain.relocated else {
+        return Err(args.failure(format!(
+            "its last special (began {} ticks ago) has not moved it",
+            brain.windup_age
+        )));
+    };
+    if age != expected {
+        return Err(args.failure(format!(
+            "it moved at tick {age} of its special, expected {expected}"
+        )));
+    }
+    let at = world
+        .get::<Transform>(monster)
+        .map_or(Vec3::ZERO, |transform| transform.translation);
+    let off = at.xz().distance(mark.xz());
+    if off > 0.5 {
+        return Err(args.failure(format!(
+            "it stands {off:.2} m from its mark {mark} (at {at})"
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}

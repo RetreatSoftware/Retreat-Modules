@@ -32,6 +32,11 @@ pub enum Mode {
     Windup,
     Recover,
     Return,
+    /// Its special, from the start to the hit (a kind with `MonsterKind::special`): the target's
+    /// spot is marked and it does not turn.
+    Special,
+    /// Standing after its special's hit.
+    SpecialRecover,
 }
 
 impl Mode {
@@ -44,8 +49,24 @@ impl Mode {
             Mode::Windup => "windup",
             Mode::Recover => "recover",
             Mode::Return => "return",
+            Mode::Special => "special",
+            Mode::SpecialRecover => "special_recover",
         }
     }
+}
+
+/// What the brain knows of a kind's special this tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpecialSenses {
+    /// It starts with its target this far away or more (on the ground plane) ...
+    pub min_range: f32,
+    /// ... and this far or less.
+    pub max_range: f32,
+    /// Ticks from the start to the hit.
+    pub hit_ticks: u32,
+    pub recover_ticks: u32,
+    /// Its cooldown is over.
+    pub ready: bool,
 }
 
 /// What a monster knows this tick (horizontal positions matter; heights are ignored).
@@ -73,6 +94,8 @@ pub struct Senses {
     /// An area kind's burst is still cooling down: with a target in reach it stands facing it
     /// instead of winding up.
     pub cooling: bool,
+    /// A kind's special (`None`: it has one attack).
+    pub special: Option<SpecialSenses>,
 }
 
 /// What it does.
@@ -86,6 +109,8 @@ pub struct Decision {
     pub face: Option<Vec3>,
     /// The swing lands this tick.
     pub swing: bool,
+    /// The special lands this tick.
+    pub special_hit: bool,
     /// Back home: full health again.
     pub heal: bool,
 }
@@ -117,6 +142,7 @@ pub fn decide(senses: Senses) -> Decision {
         walk_to: None,
         face: senses.target,
         swing: false,
+        special_hit: false,
         heal: false,
     };
     let leashed = flat_distance(senses.position, senses.home) > senses.leash;
@@ -141,6 +167,29 @@ pub fn decide(senses: Senses) -> Decision {
         Mode::Recover => {
             if senses.timer > 1 {
                 stand(Mode::Recover, senses.timer - 1)
+            } else {
+                stand(Mode::Chase, 0)
+            }
+        }
+        // The special's target spot was locked at its start: it never turns until the hit.
+        Mode::Special => {
+            if senses.timer > 1 {
+                Decision {
+                    face: None,
+                    ..stand(Mode::Special, senses.timer - 1)
+                }
+            } else {
+                let recover = senses.special.map_or(1, |special| special.recover_ticks);
+                Decision {
+                    face: None,
+                    special_hit: true,
+                    ..stand(Mode::SpecialRecover, recover.max(1))
+                }
+            }
+        }
+        Mode::SpecialRecover => {
+            if senses.timer > 1 {
+                stand(Mode::SpecialRecover, senses.timer - 1)
             } else {
                 stand(Mode::Chase, 0)
             }
@@ -174,6 +223,16 @@ pub fn decide(senses: Senses) -> Decision {
             // First sight from rest: it notices before anything else.
             Some(_) if senses.mode == Mode::Idle && senses.notice_ticks > 0 => {
                 stand(Mode::Notice, senses.notice_ticks)
+            }
+            // Its special is ready and the player in its band: it marks the player's spot.
+            Some(target)
+                if senses.special.is_some_and(|special| {
+                    let distance = flat_distance(senses.position, target);
+                    special.ready && special.min_range <= distance && distance <= special.max_range
+                }) =>
+            {
+                let ticks = senses.special.map_or(1, |special| special.hit_ticks);
+                stand(Mode::Special, ticks.max(1))
             }
             // A ranged monster keeps its distance: too near, it backs straight away from the
             // player (facing it) until it has room to spit again.
@@ -227,6 +286,13 @@ pub(crate) struct Brain {
     pub releases: Vec<u32>,
     /// Ticks until an area kind may burst again (counted from its last burst).
     pub cooldown: u32,
+    /// Ticks until its special may start again (counted from its last special's hit).
+    pub special_cooldown: u32,
+    /// The spot its current special marked (the target's feet at the start), until the hit.
+    pub mark: Option<Vec3>,
+    /// The wind-up age at which its last special moved it to the mark, and its feet there
+    /// (`assert.monster_relocated`).
+    pub relocated: Option<(u32, Vec3)>,
 }
 
 /// One navigation grid per area that has monster spots, built once from the map's boxes.
@@ -343,6 +409,7 @@ pub(crate) fn think(world: &mut World) {
             .map(|(_, at)| at);
         let mut brain = world.get::<Brain>(entity).cloned().expect("queried");
         brain.cooldown = brain.cooldown.saturating_sub(1);
+        brain.special_cooldown = brain.special_cooldown.saturating_sub(1);
         let decision = decide(Senses {
             mode: monster.mode,
             timer: brain.timer,
@@ -355,16 +422,36 @@ pub(crate) fn think(world: &mut World) {
             recover_ticks: ticks_from_seconds(kind.attack.recover_seconds, timestep),
             notice_ticks: ticks_from_seconds(kind.notice_seconds, timestep),
             keep_distance: kind.ranged.as_ref().map(|ranged| ranged.keep_distance),
-            commit_aim: kind.ranged.is_some() || kind.strike.is_some() || kind.area.is_some(),
+            commit_aim: kind.attack.commit_aim
+                || kind.ranged.is_some()
+                || kind.strike.is_some()
+                || kind.area.is_some(),
             cooling: brain.cooldown > 0,
+            special: kind.special.as_ref().map(|special| SpecialSenses {
+                min_range: special.min_range,
+                max_range: special.max_range,
+                hit_ticks: ticks_from_seconds(special.hit_seconds, timestep),
+                recover_ticks: ticks_from_seconds(special.recover_seconds, timestep),
+                ready: brain.special_cooldown == 0,
+            }),
         });
         brain.timer = decision.timer;
-        if decision.mode == Mode::Windup && monster.mode != Mode::Windup {
+        let starts = |mode: Mode| decision.mode == mode && monster.mode != mode;
+        if starts(Mode::Windup) || starts(Mode::Special) {
             brain.windup_age = 0;
             brain.bite_hits.clear();
             brain.releases.clear();
-        } else if matches!(monster.mode, Mode::Windup | Mode::Recover) {
+        } else if matches!(
+            monster.mode,
+            Mode::Windup | Mode::Recover | Mode::Special | Mode::SpecialRecover
+        ) {
             brain.windup_age += 1;
+        }
+        // The special's start: the target's feet are marked, locked until the hit.
+        if starts(Mode::Special) {
+            let players = *world.resource::<CharacterSize>();
+            brain.mark = target.map(|target| players.feet(target));
+            brain.relocated = None;
         }
         // Chasing runs; walking home and backing away each go at their own pace.
         let speed = match decision.mode {
@@ -393,6 +480,9 @@ pub(crate) fn think(world: &mut World) {
         if decision.swing {
             next.swings += 1;
         }
+        if decision.special_hit {
+            next.specials += 1;
+        }
         let look = world.get::<LookAngles>(entity).copied().unwrap_or_default();
         let yaw = face
             .and_then(|face| yaw_towards(position, face))
@@ -415,6 +505,25 @@ pub(crate) fn think(world: &mut World) {
                 .insert(health)
                 .remove::<crate::life::DamageTally>();
         }
+        if let Some(special) = kind.special {
+            let body = kind.body(*world.resource::<CharacterSize>());
+            crate::special::special_tick(
+                world,
+                entity,
+                &special,
+                body,
+                decision.mode,
+                decision.special_hit,
+                timestep,
+            );
+            if decision.special_hit {
+                let cooldown =
+                    crate::special::special_cooldown_seconds(&special, &name, next.specials);
+                if let Some(mut brain) = world.get_mut::<Brain>(entity) {
+                    brain.special_cooldown = ticks_from_seconds(cooldown, timestep);
+                }
+            }
+        }
         if decision.swing
             && let Some(area) = kind.area
         {
@@ -430,7 +539,14 @@ pub(crate) fn think(world: &mut World) {
                     .map_or(1.0, |strength| strength.0),
             );
             let size = kind.body(*world.resource::<CharacterSize>());
-            crate::burst::burst_hits(world, entity, position, size.feet(position), &area, damage);
+            crate::burst::burst_hits(
+                world,
+                entity,
+                position,
+                size.feet(position),
+                area.radius,
+                damage,
+            );
         } else if decision.swing && kind.ranged.is_some() {
             let age = brain_age_of(world, entity);
             if let Some(mut brain) = world.get_mut::<Brain>(entity) {
@@ -579,6 +695,7 @@ mod tests {
             keep_distance: None,
             commit_aim: false,
             cooling: false,
+            special: None,
         }
     }
 

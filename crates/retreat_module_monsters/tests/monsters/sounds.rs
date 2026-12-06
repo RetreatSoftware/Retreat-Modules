@@ -21,6 +21,7 @@ fn sounding_rat() -> MonsterKind {
             idle: vec![cue("rat_idle_1"), cue("rat_idle_2")],
             idle_every_seconds: 1.0,
             idle_reach: 15.0,
+            ..MonsterSounds::default()
         },
         ..giant_rat()
     }

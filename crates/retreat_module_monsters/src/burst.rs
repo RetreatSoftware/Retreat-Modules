@@ -4,7 +4,7 @@
 //! Rules (`docs/modules/monsters.md` lists them in words):
 //! - **Hit** (where the game is decided, `brain::think`, in the tick the wind-up ends, which is the
 //!   attack clip's hit time): every combatant the monster may harm whose middle is within
-//!   [`MonsterArea::radius`] of the monster's feet on the ground plane ([`in_burst`]) takes the
+//!   [`crate::MonsterArea::radius`] of the monster's feet on the ground plane ([`in_burst`]) takes the
 //!   attack's damage, unless a ray from the monster's middle to its middle meets a body that is not
 //!   a combatant first (a wall). Players are judged where they are at that tick, so one who left
 //!   the circle during the wind-up is safe. A raised guard facing the monster blocks it (judged by
@@ -28,7 +28,7 @@ use retreat_gameplay_api::{
 
 use crate::animate::{MonsterAnimator, attack_phase_progress};
 use crate::brain::Mode;
-use crate::{Monster, MonsterArea, MonsterFragments, MonstersConfig};
+use crate::{Monster, MonsterFragments, MonstersConfig};
 
 /// Metres the telegraph lies above the floor (no flicker against it).
 const TELEGRAPH_LIFT: f32 = 0.03;
@@ -64,7 +64,8 @@ pub fn fragment_flights(fragments: &MonsterFragments, feet: Vec3, yaw: f32) -> V
         .collect()
 }
 
-/// The burst of `attacker` (its middle at `middle`, feet at `feet`) lands now: one `HitRequested`
+/// The burst of `attacker` (from `middle`, round `feet`, of `radius`) lands now; also a
+/// special's hit on its mark (`special.rs`): one `HitRequested`
 /// per combatant inside and not behind a wall; returns them, sorted by name. Where the game is
 /// decided.
 pub(crate) fn burst_hits(
@@ -72,7 +73,7 @@ pub(crate) fn burst_hits(
     attacker: Entity,
     middle: Vec3,
     feet: Vec3,
-    area: &MonsterArea,
+    radius: f32,
     damage: u32,
 ) -> Vec<Entity> {
     let mut query = world.query_filtered::<(Entity, &Name, &Transform), (
@@ -91,7 +92,7 @@ pub(crate) fn burst_hits(
     let mut hit = Vec::new();
     for (_, target, at) in combatants {
         if target == attacker
-            || !in_burst(feet, area.radius, at)
+            || !in_burst(feet, radius, at)
             || !may_harm(world, Some(attacker), target)
             || behind_a_wall(world, middle, at, &exclude)
         {

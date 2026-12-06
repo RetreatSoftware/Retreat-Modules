@@ -1,0 +1,264 @@
+//! A kind's special on a marked spot (the Ironclaw Mole's Burrowing Ambush in little): a player in
+//! its band starts it, the player's feet are marked and stay marked when the player moves, the
+//! monster turns intangible and is moved to the mark while hidden, the hit lands on the mark exactly
+//! at its hit time (not one tick before), then it recovers and waits its cooldown; the cracked
+//! telegraph shows from the start to the hit; a basic swipe commits its aim.
+
+use bevy::prelude::*;
+use retreat_engine_api::{BoxVisual, DiscVisual, Intangible, PhysicsTeleport, run_command_line};
+use retreat_gameplay_api::*;
+use retreat_module_monsters::*;
+
+use super::{apply_hits, find, kind, ok, player, tick, ticks};
+
+fn telegraph() -> MonsterMarkTelegraph {
+    MonsterMarkTelegraph {
+        color: [0.45, 0.32, 0.2],
+        opacity: 0.3,
+        rim: 0.12,
+        cracks: 5,
+        crack_color: [1.0, 0.45, 0.12],
+        crack_glow: 1.5,
+        crack_width: 0.06,
+    }
+}
+
+/// A burrower: swipes within 1.5 m; from 3 to 10 m it burrows (2 s to the hit, hidden and moved at
+/// 1.3 s, solid again at 1.8 s), hits 1.8 m round the mark for 14, recovers 1.2 s, waits 8 to 14 s.
+fn burrower() -> MonsterKind {
+    MonsterKind {
+        id: "rat".to_string(),
+        notice_radius: 12.0,
+        special: Some(MonsterSpecial {
+            damage: 14,
+            min_range: 3.0,
+            max_range: 10.0,
+            hit_seconds: 2.0,
+            recover_seconds: 1.2,
+            cooldown_seconds: [8.0, 14.0],
+            radius: 1.8,
+            telegraph: telegraph(),
+            relocate: Some(MonsterRelocate {
+                move_at: 1.3,
+                intangible_from: 1.3,
+                intangible_until: 1.8,
+            }),
+        }),
+        ..kind()
+    }
+}
+
+fn burrower_app(kind: MonsterKind) -> App {
+    let mut app = super::app();
+    app.insert_resource(MonstersConfig {
+        kinds: vec![kind],
+        ..Default::default()
+    })
+    .add_systems(FixedUpdate, apply_hits.in_set(GameplaySystems::Damage));
+    app
+}
+
+fn hits(app: &App) -> Vec<(Entity, u32)> {
+    app.world().resource::<super::Seen>().hits.clone()
+}
+
+fn monster(app: &mut App) -> Entity {
+    find(app.world_mut(), "monster_den_1").expect("the monster")
+}
+
+#[test]
+fn a_player_in_its_band_is_marked_and_the_hit_lands_on_the_mark_at_its_hit_time() {
+    let mut app = burrower_app(burrower());
+    tick(&mut app);
+    // 6 m away: inside the 3 to 10 m band.
+    let ada = player(&mut app, 506.0);
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den special");
+    let mole = monster(&mut app);
+    let mark = app
+        .world()
+        .get::<MonsterMark>(mole)
+        .copied()
+        .expect("marked");
+    assert!(
+        mark.0.distance(Vec3::new(506.0, 0.0, 0.0)) < 1e-4,
+        "the player's feet: {mark:?}"
+    );
+    // The player steps 1 m aside: the mark stays where it was (locked at the start).
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_xyz(506.0, 0.9, 1.0));
+    // Tick 84 (1.3 s rounded up): it turns intangible and is sent to the mark.
+    ticks(&mut app, 83);
+    assert!(app.world().get::<Intangible>(mole).is_none());
+    assert!(app.world().get::<PhysicsTeleport>(mole).is_none());
+    tick(&mut app);
+    ok(&mut app, "assert.monster_intangible den yes");
+    let teleport = *app.world().get::<PhysicsTeleport>(mole).expect("moved");
+    let size = CharacterSize::default();
+    assert!(teleport.0.distance(mark.0 + Vec3::Y * size.height / 2.0) < 1e-4);
+    assert_eq!(
+        app.world().get::<MonsterMark>(mole),
+        Some(&mark),
+        "still locked"
+    );
+    // The physics is the engine's: put the body where the teleport asked.
+    app.world_mut()
+        .entity_mut(mole)
+        .remove::<PhysicsTeleport>()
+        .insert(Transform::from_translation(teleport.0));
+    ok(&mut app, "assert.monster_relocated den 84");
+    // Tick 116 (1.8 s): solid again before the hit.
+    ticks(&mut app, 31);
+    ok(&mut app, "assert.monster_intangible den yes");
+    tick(&mut app);
+    ok(&mut app, "assert.monster_intangible den no");
+    // Tick 128 (2.0 s): the hit, not one tick before; the player 1 m from the mark is inside.
+    ticks(&mut app, 11);
+    assert!(hits(&app).is_empty());
+    assert!(run_command_line(app.world_mut(), "assert.monster_release den 128").is_err());
+    tick(&mut app);
+    assert_eq!(hits(&app), [(ada, 14)]);
+    ok(&mut app, "assert.monster_release den 128");
+    ok(&mut app, "assert.monster_bite den 128");
+    ok(&mut app, "assert.monster_mode den special_recover");
+    assert!(
+        app.world().get::<MonsterMark>(mole).is_none(),
+        "the mark goes at the hit"
+    );
+    let monster_state = app.world().get::<Monster>(mole).unwrap();
+    assert_eq!((monster_state.specials, monster_state.swings), (1, 0));
+}
+
+#[test]
+fn a_player_who_leaves_the_marked_circle_is_safe() {
+    let mut app = burrower_app(burrower());
+    tick(&mut app);
+    let ada = player(&mut app, 506.0);
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den special");
+    // 2.5 m from the mark: beyond its 1.8 m circle.
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_xyz(506.0, 0.9, 2.5));
+    ticks(&mut app, 128);
+    ok(&mut app, "assert.monster_release den 128");
+    assert!(hits(&app).is_empty(), "{:?}", hits(&app));
+}
+
+#[test]
+fn it_recovers_then_swipes_in_reach_and_waits_its_cooldown_before_the_next_special() {
+    let mut app = burrower_app(burrower());
+    tick(&mut app);
+    let ada = player(&mut app, 506.0);
+    tick(&mut app);
+    ticks(&mut app, 128);
+    ok(&mut app, "assert.monster_mode den special_recover");
+    // Recovery 1.2 s (77 ticks).
+    ticks(&mut app, 76);
+    ok(&mut app, "assert.monster_mode den special_recover");
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den chase");
+    // Still in the band but cooling down: it chases instead of burrowing again.
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_xyz(506.0, 0.9, 0.0));
+    ticks(&mut app, 5);
+    assert!(run_command_line(app.world_mut(), "assert.monster_mode den special").is_err());
+    // In reach of its swipe it swings as any monster.
+    let mole = monster(&mut app);
+    let at = app.world().get::<Transform>(mole).unwrap().translation;
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_translation(at + Vec3::X));
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den windup");
+    // The cooldown (8 to 14 s from the hit) over, it burrows again from its band.
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_translation(at + Vec3::X * 6.0));
+    let mut again = false;
+    for _ in 0..(14 * 64) {
+        tick(&mut app);
+        if run_command_line(app.world_mut(), "assert.monster_mode den special").is_ok() {
+            again = true;
+            break;
+        }
+    }
+    assert!(again, "it burrows again once cooled down");
+}
+
+#[test]
+fn the_cracked_telegraph_shows_on_the_mark_from_the_start_to_the_hit() {
+    let mut app = burrower_app(burrower());
+    tick(&mut app);
+    app.world_mut().run_schedule(Update);
+    player(&mut app, 506.0);
+    ok(&mut app, "assert.monster_mark den gone");
+    tick(&mut app);
+    app.world_mut().run_schedule(Update);
+    ok(&mut app, "assert.monster_mark den shown");
+    let circle = find(app.world_mut(), "monster_den_1/mark_circle").expect("circle");
+    let disc = *app.world().get::<DiscVisual>(circle).unwrap();
+    assert_eq!((disc.radius, disc.inner_radius), (1.8, 0.0));
+    let at = app.world().get::<Transform>(circle).unwrap().translation;
+    assert!(
+        at.distance(Vec3::new(506.0, 0.03, 0.0)) < 1e-3,
+        "on the mark: {at}"
+    );
+    let crack = find(app.world_mut(), "monster_den_1/mark_crack_0").expect("a crack");
+    assert!(app.world().get::<BoxVisual>(crack).is_some());
+    assert!(
+        find(app.world_mut(), "monster_den_1/mark_crack_14").is_some(),
+        "5 cracks of 3"
+    );
+    ticks(&mut app, 128);
+    app.world_mut().run_schedule(Update);
+    ok(&mut app, "assert.monster_mark den gone");
+}
+
+#[test]
+fn a_committed_swipe_does_not_turn_through_its_wind_up() {
+    let mut swiper = kind();
+    swiper.attack.commit_aim = true;
+    swiper.attack.windup_seconds = 0.8;
+    let mut app = burrower_app(swiper);
+    tick(&mut app);
+    let ada = player(&mut app, 501.0);
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den windup");
+    let mole = monster(&mut app);
+    let yaw = app.world().get::<LookAngles>(mole).unwrap().yaw;
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_xyz(500.0, 0.9, 1.0));
+    ticks(&mut app, 10);
+    assert_eq!(app.world().get::<LookAngles>(mole).unwrap().yaw, yaw);
+}
+
+#[test]
+fn invalid_special_data_is_reported() {
+    let mut bad = burrower();
+    let mut special = bad.special.unwrap();
+    special.min_range = 1.0;
+    special.cooldown_seconds = [9.0, 8.0];
+    special.relocate = Some(MonsterRelocate {
+        move_at: 1.0,
+        intangible_from: 1.3,
+        intangible_until: 2.5,
+    });
+    bad.special = Some(special);
+    let problems = MonstersConfig {
+        kinds: vec![bad],
+        ..Default::default()
+    }
+    .problems()
+    .join("\n");
+    for expected in [
+        "special.min_range 1 is inside the basic attack's reach 1.5",
+        "special.cooldown_seconds",
+        "special.relocate needs",
+    ] {
+        assert!(problems.contains(expected), "{expected}: {problems}");
+    }
+}

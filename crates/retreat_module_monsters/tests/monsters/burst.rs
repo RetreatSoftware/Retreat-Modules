@@ -23,6 +23,7 @@ fn burster() -> MonsterKind {
             arc_degrees: 0.0,
             windup_seconds: 1.4,
             recover_seconds: 0.9,
+            commit_aim: false,
         },
         area: Some(MonsterArea {
             radius: 2.5,
