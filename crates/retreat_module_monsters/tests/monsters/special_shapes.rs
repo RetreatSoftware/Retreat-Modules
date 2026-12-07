@@ -264,12 +264,19 @@ fn erupting_crystals_rise_from_below_the_ground_then_stand_then_go() {
         glow: 2.0,
     };
     assert!(rising_crystals(&crystals, 0.9, -0.01).is_empty());
-    let top = |pieces: &[RockPiece]| pieces[0].offset.y + pieces[0].size.y / 2.0;
+    // The middle shard's tip: half its height up its own (slightly leaning) axis.
+    let top = |pieces: &[RockPiece]| {
+        (pieces[0].offset + pieces[0].rotation * Vec3::Y * (pieces[0].size.y / 2.0)).y
+    };
     let early = rising_crystals(&crystals, 0.9, 0.02);
     let risen = rising_crystals(&crystals, 0.9, 0.25);
     assert_eq!(risen.len(), 4);
     assert!(top(&early) < top(&risen));
-    assert!((top(&risen) - 1.6).abs() < 1e-4, "{}", top(&risen));
+    assert!(
+        (1.55..=1.6).contains(&top(&risen)),
+        "the tallest shard's tip near the full height, never above it: {}",
+        top(&risen)
+    );
     assert_eq!(rising_crystals(&crystals, 0.9, 1.05).len(), 0);
 }
 

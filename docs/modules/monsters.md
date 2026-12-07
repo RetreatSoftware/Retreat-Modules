@@ -228,7 +228,9 @@ Leap reuse as data.
   hit. `MonsterSpecial::last_hit_seconds` (the last spot's hit, or the shockwave reaching its radius)
   must fall inside the recovery (validated); the shared marks last until then.
 - **Crystals** (`MonsterMarkTelegraph::crystals`, `MonsterCrystals { count, height, width,
-  rise_seconds, rest_seconds, color, glow }`, render only): at each spot's hit `count` glowing prisms
+  rise_seconds, rest_seconds, color, glow }`, render only): at each spot's hit a cluster of `count` glowing,
+  pointed, faceted shards (`CrystalVisual`, 2026-12-07: boxes read as flat-topped slabs; the middle
+  one tallest at `height`, the others shorter, leaning outward at their own angles in a tight ring)
   burst up from below the ground (fast start, full height at `rise_seconds`), stand `rest_seconds`,
   then go (pure `rising_crystals`). `assert.monster_crystals <spot> <count>` counts them.
 - **Releases:** `Brain::releases` holds every damage tick of the special (each staggered spot, and for

@@ -36,7 +36,8 @@ use std::time::Duration;
 use bevy::math::ops;
 use bevy::prelude::*;
 use retreat_engine_api::{
-    BoxVisual, DiscVisual, GroundRectVisual, Intangible, NetState, PhysicsTeleport, RetiredEntity,
+    BoxVisual, CrystalVisual, DiscVisual, GroundRectVisual, Intangible, NetState, PhysicsTeleport,
+    RetiredEntity,
 };
 use retreat_gameplay_api::{CharacterSize, Health, ticks_from_seconds};
 use serde::{Deserialize, Serialize};
@@ -80,8 +81,10 @@ const DEBRIS_PER_SPOT: u32 = 6;
 const DEBRIS_SIZE_SHARE: f32 = 0.16;
 const DEBRIS_REACH_SHARE: f32 = 1.5;
 const DEBRIS_ARC: f32 = 0.7;
-/// How far a ring crystal leans out from upright (radians).
-const CRYSTAL_LEAN: f32 = 0.38;
+/// How far a ring crystal leans out from upright at most (radians); each leans 60 to 120% of it.
+const CRYSTAL_LEAN: f32 = 0.42;
+/// The middle crystal's small lean (radians): a perfectly upright shard looks placed, not grown.
+const CRYSTAL_MIDDLE_LEAN: f32 = 0.1;
 /// A box area's impact: the box flashes this much more solid at the hit and fades over these
 /// seconds (the slam landing).
 const BOX_FLASH_SECONDS: f32 = 0.35;
@@ -315,10 +318,13 @@ pub fn shockwave_reaches(wave: &MonsterShockwave, centre: Vec3, front: f32, feet
 }
 
 /// The crystals of one spot `since_hit` seconds after that spot's hit, pure: none before it or
-/// after `rise_seconds + rest_seconds`; `count` prisms (the first tall in the middle, the others in
-/// a ring a third of `radius` out, leaning outward, shorter), rising from below the ground with a
-/// fast start (`1 - (1 - share)^2`) to full height at `rise_seconds`, then standing. Each piece's
-/// offset is its middle relative to the spot's ground; `main` marks every prism.
+/// after `rise_seconds + rest_seconds`; a cluster of `count` pointed shards (drawn as
+/// `CrystalVisual`): the first the tallest, nearly upright in the middle, the others shorter in a
+/// tight ring around it (a quarter of `radius` out, alternating nearer and farther), each leaning
+/// outward by its own angle and turned its own way, so the cluster reads as grown crystal, not a
+/// wall. They rise from below the ground with a fast start (`1 - (1 - share)^2`) to full height at
+/// `rise_seconds`, then stand. Each piece's offset is its middle relative to the spot's ground;
+/// `main` marks every shard.
 pub fn rising_crystals(crystals: &MonsterCrystals, radius: f32, since_hit: f32) -> Vec<RockPiece> {
     if since_hit < 0.0 || since_hit >= crystals.after_hit_seconds() {
         return Vec::new();
@@ -328,20 +334,23 @@ pub fn rising_crystals(crystals: &MonsterCrystals, radius: f32, since_hit: f32) 
     (0..crystals.count)
         .map(|index| {
             let (out, lean, size) = if index == 0 {
-                (0.0, 0.0, 1.0)
+                (0.0, CRYSTAL_MIDDLE_LEAN, 1.0)
             } else {
-                (radius / 3.0, CRYSTAL_LEAN, 0.6 + 0.15 * (index % 3) as f32)
+                let reach = radius * (0.2 + 0.08 * (index % 2) as f32);
+                let lean = CRYSTAL_LEAN * (0.6 + 0.3 * (index % 3) as f32);
+                (reach, lean, 0.45 + 0.17 * (index % 3) as f32)
             };
             let angle = std::f32::consts::TAU * index.saturating_sub(1) as f32
                 / crystals.count.saturating_sub(1).max(1) as f32
                 + 0.4;
             let height = crystals.height * size;
-            let width = crystals.width * size;
+            let width = crystals.width * (0.6 + 0.4 * size);
             let outward = Vec3::new(ops::sin(angle), 0.0, ops::cos(angle));
+            // Lean outward, then spin the shard about its own axis so no two show the same facet.
             let rotation = Quat::from_rotation_y(angle)
                 * Quat::from_rotation_x(lean)
-                * Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
-            // The prism's middle: half its height up its own axis from its base, which rises from
+                * Quat::from_rotation_y(1.1 * index as f32);
+            // The shard's middle: half its height up its own axis from its base, which rises from
             // a full height under the ground.
             let base = outward * out + Vec3::Y * (-height * (1.0 - grown));
             let axis = rotation * Vec3::Y;
@@ -700,7 +709,7 @@ enum PartVisual {
     Area(GroundRectVisual),
     /// A box area's rim strip or growing fill (not counted).
     Strip(GroundRectVisual),
-    Crystal(BoxVisual),
+    Crystal(CrystalVisual),
     Ring(DiscVisual),
 }
 
@@ -990,7 +999,7 @@ fn mark_parts(special: &MonsterSpecial, feet: Vec3, spots: &[Vec3], seconds: f32
                     name: format!("mark_{index}_crystal_{crystal}"),
                     transform: Transform::from_translation(*spot + piece.offset)
                         .with_rotation(piece.rotation),
-                    visual: PartVisual::Crystal(BoxVisual {
+                    visual: PartVisual::Crystal(CrystalVisual {
                         size: piece.size,
                         color: rgb(crystals.color),
                         glow: crystals.glow,
@@ -1100,6 +1109,16 @@ pub(crate) fn show_marks(
             Without<BoxVisual>,
         ),
     >,
+    mut crystals: Query<
+        (&mut Transform, &mut CrystalVisual),
+        (
+            With<MonsterMarkOf>,
+            Without<Monster>,
+            Without<DiscVisual>,
+            Without<BoxVisual>,
+            Without<GroundRectVisual>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     let frame_seconds = time.delta_secs();
@@ -1194,14 +1213,23 @@ pub(crate) fn show_marks(
                 }
                 PartVisual::Crack(wanted_box)
                 | PartVisual::Rock(wanted_box)
-                | PartVisual::Chip(wanted_box)
-                | PartVisual::Crystal(wanted_box) => {
+                | PartVisual::Chip(wanted_box) => {
                     if let Ok((mut at, mut visual)) = boxes.get_mut(*part) {
                         if *at != wanted_part.transform {
                             *at = wanted_part.transform;
                         }
                         if *visual != *wanted_box {
                             *visual = *wanted_box;
+                        }
+                    }
+                }
+                PartVisual::Crystal(wanted_crystal) => {
+                    if let Ok((mut at, mut visual)) = crystals.get_mut(*part) {
+                        if *at != wanted_part.transform {
+                            *at = wanted_part.transform;
+                        }
+                        if *visual != *wanted_crystal {
+                            *visual = *wanted_crystal;
                         }
                     }
                 }
@@ -1675,5 +1703,58 @@ mod tests {
         assert_eq!(count(2.3), 6);
         assert_eq!(count(2.9), 3, "the first spot's are gone");
         assert!((special_drawn_until(&special, 2) - 3.05).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_spots_crystals_are_a_cluster_of_shards_at_different_heights_and_tilts() {
+        let crystals = MonsterCrystals {
+            count: 6,
+            height: 1.4,
+            width: 0.3,
+            rise_seconds: 0.2,
+            rest_seconds: 0.9,
+            color: [0.2, 0.7, 1.0],
+            glow: 1.0,
+        };
+        let pieces = rising_crystals(&crystals, 1.4, 0.5);
+        assert_eq!(pieces.len(), 6);
+        let tip =
+            |piece: &RockPiece| piece.offset + piece.rotation * Vec3::Y * (piece.size.y / 2.0);
+        let base =
+            |piece: &RockPiece| piece.offset - piece.rotation * Vec3::Y * (piece.size.y / 2.0);
+        let tallest = pieces
+            .iter()
+            .map(|piece| tip(piece).y)
+            .fold(f32::MIN, f32::max);
+        assert!(
+            tallest <= crystals.height + 1e-4,
+            "no tip above {}",
+            crystals.height
+        );
+        assert!(
+            (tip(&pieces[0]).y - tallest).abs() < 1e-4,
+            "the middle shard is the tallest"
+        );
+        let mut heights: Vec<i32> = pieces.iter().map(|p| (p.size.y * 100.0) as i32).collect();
+        heights.sort();
+        heights.dedup();
+        assert!(heights.len() >= 3, "several heights: {heights:?}");
+        let mut leans: Vec<i32> = pieces
+            .iter()
+            .map(|p| ((p.rotation * Vec3::Y).angle_between(Vec3::Y) * 100.0) as i32)
+            .collect();
+        leans.sort();
+        leans.dedup();
+        assert!(leans.len() >= 3, "several tilts: {leans:?}");
+        for piece in &pieces[1..] {
+            let out = Vec2::new(base(piece).x, base(piece).z).length();
+            assert!(out <= 1.4 * 0.3, "a tight cluster: {out}");
+            let lean_out = Vec2::new(tip(piece).x, tip(piece).z).length();
+            assert!(lean_out > out, "each ring shard leans outward");
+            assert!(
+                base(piece).y.abs() < 1e-4,
+                "standing on the ground once grown"
+            );
+        }
     }
 }
