@@ -112,6 +112,17 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   shockwave hurts once when its band passes under grounded feet; a jump above `clear_height`, a wall or distance saves
   (no dodge immunity exists in the game). The box telegraph uses the engine's `GroundRectVisual` (added for it). Rules
   and commands in `docs/modules/monsters.md`.
+- **Map pieces only where needed (decided 2026-12-07, scaling plan S1; engine map zones).** `areas` with
+  `AreasConfig::unload_unneeded_areas` (default off: every piece always present) tags every fixed `PhysicsBody`
+  whose middle lies in an area with the engine's `MapZone(<area id>)` when it appears (pieces outside every area
+  stay untagged, always present) and sets `ActiveMapZones` each tick in `MapZoneSystems` (configured after
+  `GameplaySystems::Respawned`, so the tick's arrivals, deaths and returns are written) by the pure `needed_areas`:
+  where the game is decided the home area, every character's area (a pending `PhysicsTeleport` counts, so an
+  arrival's floor is there in the teleport's tick) and the area of every other moving body
+  (monsters of a dungeon with an open gate keep their floor while nobody is there; bodyless chests, portals and
+  markers do not count, or every closed dungeon stayed in); on a network client only its own
+  character's area, the home area without one (other areas' bodies are not sent to it). Rules in `src/zones.rs`,
+  tests in `tests/areas/main.rs`.
 - **Manifest v2 (decided 2026-11-28):** adds the optional key `conflicts` (module ids a game must not select with this one); everything else is v1, and v1 manifests stay valid. The checker reads 1 and 2; `conflicts` in a v1 manifest is an error. The resolver refuses a selection that holds both sides of a conflict (declared on either side).
 - **Looks are not shared state:** a render-only module derives them from synced components every frame (an entity a replay respawns gets them again) and never changes the simulation. Assets belong to the game (paths in the module's config, credits in the game's `assets/CREDITS.md`).
 - **Tuning values** (decided 2026-11-25): a module with numbers exposes a `<Name>Config` resource whose `Default` holds the numbers; a game overrides it by inserting the resource before adding the plugin. Manifest v1 `config` stays empty; declaring config in the manifest needs v2.

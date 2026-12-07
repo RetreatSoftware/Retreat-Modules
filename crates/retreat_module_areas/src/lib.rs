@@ -20,23 +20,32 @@
 //!   "Travel (test)" panel moves this machine's character with `areas.travel_test <area>`, a player
 //!   request clients may send.
 //!
+//! - **Map pieces only where needed** (scaling plan S1, 2026-12-07; on with
+//!   [`AreasConfig::unload_unneeded_areas`]): fixed map pieces inside an area are tagged with the
+//!   engine's `MapZone` of that area, and the engine's `ActiveMapZones` is the areas this machine
+//!   needs ([`needed_areas`]): where the game is decided the home area, every character's area and
+//!   every moving body's area; on a network client its own character's area (home without one).
+//!   The engine keeps the other areas' pieces out of physics and drawing. Rules in `src/zones.rs`.
+//!
 //! The city and the dungeons are areas of one physics world for now; this module is the seam where
 //! areas later move to servers of their own.
 
 mod commands;
 mod hud;
 mod interest;
+mod zones;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    AppCommandExt, AppHudExt, AppNetExt, AppUiExt, HudAnchor, HudKind, HudWidget,
-    NetInterestRadius, PanelAnchor, PanelDirection, PhysicsTeleport, UiPanel,
+    ActiveMapZones, AppCommandExt, AppHudExt, AppNetExt, AppUiExt, HudAnchor, HudKind, HudWidget,
+    MapZoneSystems, NetInterestRadius, PanelAnchor, PanelDirection, PhysicsTeleport, UiPanel,
 };
 use retreat_gameplay_api::{
     Area, AreaId, CharacterSize, GameplaySystems, InArea, MapAreas, PlayerId, add_gameplay_contract,
 };
 
 pub use hud::AREA_NAME_WIDGET;
+pub use zones::{ZoneRole, needed_areas};
 
 /// Insert before adding the plugin to change it.
 #[derive(Resource, Debug, Clone, PartialEq)]
@@ -47,6 +56,9 @@ pub struct AreasConfig {
     pub interest_radius: Option<f32>,
     /// Test travel buttons: (label, area id). Empty: no panel, and clients cannot travel.
     pub test_travel: Vec<(String, String)>,
+    /// Keep map pieces of areas nobody needs out of physics and drawing (engine map zones; rules
+    /// in `src/zones.rs`). Off: every piece is always present.
+    pub unload_unneeded_areas: bool,
 }
 
 impl Default for AreasConfig {
@@ -55,6 +67,7 @@ impl Default for AreasConfig {
             show_area_name: true,
             interest_radius: Some(60.0),
             test_travel: Vec::new(),
+            unload_unneeded_areas: false,
         }
     }
 }
@@ -117,6 +130,21 @@ impl Plugin for AreasModulePlugin {
                 visible: false,
             })
             .add_systems(Update, interest::show_travel_panel);
+        }
+        if config.unload_unneeded_areas {
+            app.init_resource::<ActiveMapZones>()
+                .configure_sets(
+                    FixedUpdate,
+                    // Teleports of the tick (arrivals, deaths, returns) are written by then.
+                    MapZoneSystems.after(GameplaySystems::Respawned),
+                )
+                .add_systems(
+                    FixedUpdate,
+                    (zones::tag_map_pieces, zones::decide_map_zones)
+                        .chain()
+                        .after(keep_characters_in_areas)
+                        .in_set(MapZoneSystems),
+                );
         }
         if config.show_area_name {
             app.add_systems(Update, hud::show_area_name);

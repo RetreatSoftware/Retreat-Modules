@@ -190,3 +190,142 @@ fn everything_in_the_world_gets_its_area_as_interest_zone_and_players_are_viewer
         Some(60.0)
     );
 }
+
+fn zones_app() -> App {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(AreasConfig {
+            unload_unneeded_areas: true,
+            ..AreasConfig::default()
+        })
+        .add_plugins(AreasModulePlugin);
+    app.insert_resource(areas());
+    app
+}
+
+fn floor(app: &mut App, name: &str, at: Vec3) -> Entity {
+    app.world_mut()
+        .spawn((
+            Name::new(name.to_string()),
+            Transform::from_translation(at),
+            retreat_engine_api::PhysicsBody {
+                kind: retreat_engine_api::PhysicsBodyKind::Fixed,
+                shape: retreat_engine_api::PhysicsShape::Cuboid {
+                    half_extents: Vec3::new(10.0, 0.5, 10.0),
+                },
+                shape_offset: Vec3::ZERO,
+            },
+        ))
+        .id()
+}
+
+fn zone_of(app: &App, entity: Entity) -> Option<String> {
+    app.world()
+        .get::<retreat_engine_api::MapZone>(entity)
+        .map(|zone| zone.0.clone())
+}
+
+fn active(app: &App) -> retreat_engine_api::ActiveMapZones {
+    app.world()
+        .resource::<retreat_engine_api::ActiveMapZones>()
+        .clone()
+}
+
+#[test]
+fn fixed_pieces_inside_an_area_get_its_zone_and_pieces_outside_stay_untagged() {
+    let mut app = zones_app();
+    let city_floor = floor(&mut app, "city_floor", Vec3::new(0.0, -0.5, 0.0));
+    let cave_floor = floor(&mut app, "cave_floor", Vec3::new(100.0, -0.5, 0.0));
+    let road = floor(&mut app, "road", Vec3::new(50.0, -0.5, 0.0));
+    tick(&mut app);
+    assert_eq!(zone_of(&app, city_floor).as_deref(), Some("city"));
+    assert_eq!(zone_of(&app, cave_floor).as_deref(), Some("cave"));
+    assert_eq!(zone_of(&app, road), None);
+}
+
+#[test]
+fn where_the_game_is_decided_home_and_every_characters_area_are_needed() {
+    let mut app = zones_app();
+    tick(&mut app);
+    assert_eq!(
+        active(&app),
+        retreat_engine_api::ActiveMapZones::only(["city"])
+    );
+    let hero = character(&mut app, 1, Vec3::new(0.0, 0.0, 0.0));
+    tick(&mut app);
+    assert_eq!(
+        active(&app),
+        retreat_engine_api::ActiveMapZones::only(["city"])
+    );
+    // A pending teleport into the cave needs the cave in the same tick (its floor is there for
+    // the arrival).
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(PhysicsTeleport(Vec3::new(100.0, 0.9, 0.0)));
+    tick(&mut app);
+    assert_eq!(
+        active(&app),
+        retreat_engine_api::ActiveMapZones::only(["cave", "city"])
+    );
+}
+
+#[test]
+fn turning_zones_off_leaves_every_piece_present() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .add_plugins(AreasModulePlugin);
+    app.insert_resource(areas());
+    let cave_floor = floor(&mut app, "cave_floor", Vec3::new(100.0, -0.5, 0.0));
+    tick(&mut app);
+    assert_eq!(zone_of(&app, cave_floor), None);
+}
+
+// The pure rule of which areas a machine needs (`src/zones.rs`).
+
+fn set_of(names: &[&str]) -> std::collections::BTreeSet<String> {
+    names.iter().map(|name| name.to_string()).collect()
+}
+
+#[test]
+fn needed_areas_the_authority_needs_home_every_character_and_every_moving_body() {
+    let needed = needed_areas(
+        ZoneRole::Authority,
+        Some("city"),
+        None,
+        ["dungeon_e1", "city", "dungeon_e1"],
+        ["dungeon_d2"],
+    );
+    assert_eq!(needed, set_of(&["city", "dungeon_d2", "dungeon_e1"]));
+}
+
+#[test]
+fn needed_areas_an_empty_world_still_keeps_the_home_area_where_everyone_arrives() {
+    let needed = needed_areas(ZoneRole::Authority, Some("city"), None, [], []);
+    assert_eq!(needed, set_of(&["city"]));
+}
+
+#[test]
+fn needed_areas_a_client_needs_only_its_own_characters_area() {
+    let needed = needed_areas(
+        ZoneRole::Client,
+        Some("city"),
+        Some("dungeon_e1"),
+        ["city", "dungeon_e1", "dungeon_d1"],
+        ["dungeon_s2"],
+    );
+    assert_eq!(needed, set_of(&["dungeon_e1"]));
+}
+
+#[test]
+fn needed_areas_a_client_without_a_character_needs_the_home_area() {
+    let needed = needed_areas(ZoneRole::Client, Some("city"), None, [], []);
+    assert_eq!(needed, set_of(&["city"]));
+}
+
+#[test]
+fn needed_areas_a_map_without_a_home_and_nobody_in_it_needs_nothing() {
+    assert!(needed_areas(ZoneRole::Client, None, None, [], []).is_empty());
+    assert!(needed_areas(ZoneRole::Authority, None, None, [], []).is_empty());
+}
