@@ -5,7 +5,8 @@
 use bevy::prelude::*;
 use retreat_engine_api::{
     CastHit, CommandRegistry, LagCaster, NetServerDriven, PhysicsCaster, PhysicsVelocitySet,
-    RayCast, RemovePhysicsBody, RetiredEntity, ShapeCast, SimulationRng, run_command_line,
+    RayCast, RemovePhysicsBody, RetiredEntity, ShapeCast, SimulationRng, SimulationSeed,
+    run_command_line,
 };
 use retreat_gameplay_api::*;
 use retreat_module_monsters::*;
@@ -152,6 +153,7 @@ fn app() -> App {
     app.add_plugins(MinimalPlugins)
         .init_resource::<CommandRegistry>()
         .insert_resource(SimulationRng::from_seed(3))
+        .insert_resource(SimulationSeed(3))
         .insert_resource(LagCaster {
             ray: no_ray,
             shape: meets_ada,
@@ -386,6 +388,61 @@ fn a_far_player_is_not_noticed() {
     player(&mut app, 520.0);
     ticks(&mut app, 5);
     ok(&mut app, "assert.monster_mode den idle");
+}
+
+/// Kills the den's rat in a fresh app after `draws` numbers were drawn from the shared
+/// `SimulationRng` (as extraction portals or chests do) and returns its drop's gold.
+fn den_drop_after_shared_draws(draws: u32) -> u32 {
+    let mut app = app();
+    app.world_mut().resource_mut::<LootTables>().tables[0].gold = (1, 90);
+    tick(&mut app);
+    for _ in 0..draws {
+        app.world_mut().resource_mut::<SimulationRng>().0.next_u64();
+    }
+    let ada = player(&mut app, 520.0);
+    let rat = find(app.world_mut(), "monster_den_1").unwrap();
+    app.world_mut().write_message(HitApplied {
+        target: rat,
+        attacker: Some(ada),
+        amount: 20,
+        kind: HitKind::Melee,
+        blocked: false,
+        remaining: 0,
+    });
+    app.world_mut().write_message(CombatantDied {
+        victim: rat,
+        faction: CombatFaction::Monster,
+        killer: Some(ada),
+        position: Vec3::new(500.0, 0.9, 0.0),
+    });
+    tick(&mut app);
+    let drop = find(app.world_mut(), "loot_drop_den_1").expect("a drop");
+    let contents = app
+        .world()
+        .get::<retreat_gameplay_api::LootPileContents>(drop)
+        .expect("its items");
+    contents.0.iter().map(|item| item.quantity).sum()
+}
+
+#[test]
+fn a_kills_drop_does_not_move_when_other_systems_drew_from_the_shared_rng_first() {
+    // The drop's own stream (seed, spot, life): portal and chest rolls before the kill change
+    // nothing, so a slow browser page and a native run get the same drop.
+    let quiet = den_drop_after_shared_draws(0);
+    for draws in [1, 2, 7, 30] {
+        assert_eq!(
+            den_drop_after_shared_draws(draws),
+            quiet,
+            "{draws} draws first"
+        );
+    }
+    assert!((1..=90).contains(&quiet));
+    // And it is the stream's own roll, not a constant: another life or seed may differ.
+    let stream = SimulationSeed(3).stream(
+        retreat_module_monsters::DROP_STREAM,
+        &retreat_module_monsters::drop_stream_key("den", 1),
+    );
+    assert_ne!(stream, SimulationSeed(4).stream("monsters.drop", "den/1"));
 }
 
 #[test]

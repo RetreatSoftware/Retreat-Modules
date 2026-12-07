@@ -87,6 +87,12 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   Built as reusable parts for the later Cave-In and Crushing Leap; clips are timed parts on one clock
   (`MonsterSpecialClips`). `MonsterAttack::commit_aim` lets an arc swing commit its aim. Rules in
   `src/special.rs` and `docs/modules/monsters.md`.
+- **Monster drops roll from their own stream (decided 2026-12-07, after Dungeon-Crawler's browser full loop: on a slow
+  page extraction portals rolled more often before the giant rat died and its drop changed with the frame rate).**
+  `monsters` rolls a kill's drop from the engine's derived stream `SimulationSeed::stream(DROP_STREAM, "<spot>/<life>")`
+  (`life.rs`), not the shared `SimulationRng`: the same seed, spot and life give the same drop on every machine, whatever
+  other systems drew first (test `a_kills_drop_does_not_move_when_other_systems_drew_from_the_shared_rng_first`). A test
+  app inserts `SimulationSeed` next to `SimulationRng`; without it a drop is skipped with an error naming the fix.
 - **Several spots, falling rocks and sweeps (decided 2026-12-07, Dungeon-Crawler's Lost Foreman, create-character
   phase 4; the user allowed the change in chat).** `MonsterSpecial::spots` (`MonsterSpecialSpots`) marks up to
   `max_marked` players in range at the special's start; only those marks are replicated, the extra spots lie on the

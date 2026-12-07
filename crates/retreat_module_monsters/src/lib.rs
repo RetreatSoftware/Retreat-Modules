@@ -112,7 +112,7 @@ pub use animate::{
 };
 pub use brain::{Decision, Mode, Senses, SpecialSenses, SwingShape, decide, swing_shape};
 pub use burst::{BurstFragment, MonsterTelegraphOf, fragment_flights, in_burst};
-pub use life::split_xp;
+pub use life::{DROP_STREAM, drop_stream_key, split_xp};
 pub use looks::monster_glow;
 pub use shots::{muzzle, projectile_name};
 pub use sounds::{

@@ -6,7 +6,7 @@ use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 use retreat_engine_api::{
     CharacterStepping, Intangible, NetServerDriven, PhysicsBody, PhysicsVelocitySet,
-    RemoveNetEntity, RemovePhysicsBody, RetiredEntity, SimulationRng,
+    RemoveNetEntity, RemovePhysicsBody, RetiredEntity, SimulationRng, SimulationSeed,
 };
 use retreat_gameplay_api::{
     BossDefeated, CharacterSize, ClosedDungeons, CombatFaction, CombatantDied, DungeonReset,
@@ -312,6 +312,18 @@ pub(crate) fn reward_deaths(
     }
 }
 
+/// The derived RNG stream every monster drop is rolled from (`SimulationSeed::stream`, keyed by
+/// [`drop_stream_key`]; decided 2026-12-07): a drop depends only on the seed, the spot and the
+/// life, never on how many numbers other systems drew from the shared `SimulationRng` first (on a
+/// slow browser page extraction portals rolled more often before a kill, and the giant rat's drop
+/// changed with the page's frame rate).
+pub const DROP_STREAM: &str = "monsters.drop";
+
+/// The key of one monster's drop in [`DROP_STREAM`]: its spot and its life (`den/1`).
+pub fn drop_stream_key(spot: &str, life: u32) -> String {
+    format!("{spot}/{life}")
+}
+
 fn drop_loot(
     world: &mut World,
     config: &MonstersConfig,
@@ -330,15 +342,21 @@ fn drop_loot(
         return;
     };
     let catalog = world.resource::<GridItemCatalog>().clone();
-    let items = world.resource_scope(|_, mut rng: Mut<SimulationRng>| {
-        roll_loot(
-            &catalog,
-            &tables,
-            &table,
-            kind.item_level,
-            &mut SimulationDice(&mut rng),
-        )
-    });
+    let Some(seed) = world.get_resource::<SimulationSeed>().copied() else {
+        error!(
+            "monsters: no `SimulationSeed` resource, so `{spot}` drops nothing; the engine's \
+             RetreatCommandsPlugin inserts it, a test app inserts it next to `SimulationRng`"
+        );
+        return;
+    };
+    let mut rng = SimulationRng(seed.stream(DROP_STREAM, &drop_stream_key(spot, life)));
+    let items = roll_loot(
+        &catalog,
+        &tables,
+        &table,
+        kind.item_level,
+        &mut SimulationDice(&mut rng),
+    );
     if items.is_empty() {
         return;
     }
