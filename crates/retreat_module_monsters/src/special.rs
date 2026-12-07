@@ -36,7 +36,7 @@ use std::time::Duration;
 use bevy::math::ops;
 use bevy::prelude::*;
 use retreat_engine_api::{
-    BoxVisual, DiscVisual, Intangible, NetState, PhysicsTeleport, RetiredEntity,
+    BoxVisual, DiscVisual, GroundRectVisual, Intangible, NetState, PhysicsTeleport, RetiredEntity,
 };
 use retreat_gameplay_api::{CharacterSize, Health, ticks_from_seconds};
 use serde::{Deserialize, Serialize};
@@ -44,8 +44,8 @@ use serde::{Deserialize, Serialize};
 use crate::animate::MonsterAnimator;
 use crate::brain::{Brain, Mode};
 use crate::{
-    Monster, MonsterMarkTelegraph, MonsterRockfall, MonsterSpecial, MonsterSpecialSpots,
-    MonstersConfig,
+    Monster, MonsterCrystals, MonsterMarkTelegraph, MonsterRockfall, MonsterShockwave,
+    MonsterSpecial, MonsterSpecialAim, MonsterSpecialArea, MonsterSpecialSpots, MonstersConfig,
 };
 
 /// Metres the telegraph lies above the floor (no flicker against it); the cracks a little above.
@@ -80,6 +80,14 @@ const DEBRIS_PER_SPOT: u32 = 6;
 const DEBRIS_SIZE_SHARE: f32 = 0.16;
 const DEBRIS_REACH_SHARE: f32 = 1.5;
 const DEBRIS_ARC: f32 = 0.7;
+/// How far a ring crystal leans out from upright (radians).
+const CRYSTAL_LEAN: f32 = 0.38;
+/// A box area's impact: the box flashes this much more solid at the hit and fades over these
+/// seconds (the slam landing).
+const BOX_FLASH_SECONDS: f32 = 0.35;
+const BOX_FLASH_OPACITY_FACTOR: f32 = 2.5;
+/// How much more solid a box's growing fill is than the box.
+const BOX_GROWING_OPACITY_FACTOR: f32 = 1.6;
 
 /// The spots a monster's special marked (shared; on the monster from the special's start to its
 /// hit): the players' feet in the start tick, the target's first.
@@ -106,6 +114,14 @@ pub struct MonsterRock;
 /// Marks the impact dust burst of one spot (`assert.monster_dust` counts them).
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct MonsterDust;
+
+/// Marks a crystal rising out of a spot (`assert.monster_crystals` counts them).
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct MonsterCrystal;
+
+/// Marks a shockwave's ring (`assert.monster_shockwave`).
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct MonsterShockwaveRing;
 
 /// One straight piece of a crack: its middle (relative to the mark, on the ground plane), its
 /// direction as a yaw about the up axis (0 runs along +Z) and its length.
@@ -213,6 +229,130 @@ pub fn special_spots(
         }
     }
     all
+}
+
+/// The marks a special locks at its start where the monster's feet are `feet`, pure: with aim
+/// `Feet` the target's feet and the nearest other players' (`players_feet`, [`marked_players`]);
+/// `Ahead` one spot `distance` ahead of `feet` towards the target (along +Z if it stands on the
+/// monster's spot); `Itself` its own feet.
+pub fn special_marks(
+    special: &MonsterSpecial,
+    feet: Vec3,
+    target_feet: Vec3,
+    players_feet: &[Vec3],
+) -> Vec<Vec3> {
+    match special.aim {
+        MonsterSpecialAim::Feet => marked_players(
+            special.spots.as_ref(),
+            special.max_range,
+            feet,
+            target_feet,
+            players_feet,
+        ),
+        MonsterSpecialAim::Ahead { distance } => {
+            let line = (flat(target_feet) - flat(feet))
+                .try_normalize()
+                .unwrap_or(Vec2::Y);
+            vec![feet + Vec3::new(line.x, 0.0, line.y) * distance]
+        }
+        MonsterSpecialAim::Itself => vec![feet],
+    }
+}
+
+/// Every spot of a special in the order they are hit, pure: [`special_spots`], nearest the
+/// monster's `feet` first when the special staggers its spots (a stable order otherwise kept).
+pub fn spots_in_order(special: &MonsterSpecial, feet: Vec3, marks: &[Vec3]) -> Vec<Vec3> {
+    let mut spots = special_spots(special.spots.as_ref(), feet, marks);
+    if special.stagger_seconds > 0.0 {
+        spots.sort_by(|a, b| {
+            flat(*a)
+                .distance(flat(feet))
+                .total_cmp(&flat(*b).distance(flat(feet)))
+        });
+    }
+    spots
+}
+
+/// Seconds from a special's start to the hit of its `index`-th spot (in [`spots_in_order`]). Pure.
+pub fn spot_hit_seconds(special: &MonsterSpecial, index: usize) -> f32 {
+    special.hit_seconds + special.stagger_seconds * index as f32
+}
+
+/// Whether `point` lies inside the box of a special's `Box` area on the ground plane: centred on
+/// `spot`, `length` along the line from `feet` through `spot`, `width` across. Pure.
+pub fn in_special_box(feet: Vec3, spot: Vec3, length: f32, width: f32, point: Vec3) -> bool {
+    let along = (flat(spot) - flat(feet)).try_normalize().unwrap_or(Vec2::Y);
+    let across = Vec2::new(-along.y, along.x);
+    let offset = flat(point) - flat(spot);
+    offset.dot(along).abs() <= length / 2.0 && offset.dot(across).abs() <= width / 2.0
+}
+
+/// The yaw (about the up axis, 0 along +Z) of a special box's length: from `feet` towards `spot`.
+/// Pure.
+pub fn special_box_yaw(feet: Vec3, spot: Vec3) -> f32 {
+    let along = (flat(spot) - flat(feet)).try_normalize().unwrap_or(Vec2::Y);
+    ops::atan2(along.x, along.y)
+}
+
+/// Where a shockwave's front is `since_hit` seconds after its hit, pure: `speed * since_hit`
+/// metres from its spot, `None` before the hit and once it has passed `radius`.
+pub fn shockwave_front(wave: &MonsterShockwave, radius: f32, since_hit: f32) -> Option<f32> {
+    if since_hit < 0.0 {
+        return None;
+    }
+    let front = wave.speed * since_hit;
+    (front <= radius + 1e-4).then_some(front.min(radius))
+}
+
+/// Whether a shockwave whose front is `front` metres from its spot `centre` (its ground) hurts a
+/// body whose feet are at `feet` now, pure: the feet lie in the band from `front - width` to
+/// `front` on the ground plane and are at most `clear_height` above the spot's ground (higher:
+/// it jumped over the wave). Walls are the caller's.
+pub fn shockwave_reaches(wave: &MonsterShockwave, centre: Vec3, front: f32, feet: Vec3) -> bool {
+    let distance = flat(feet).distance(flat(centre));
+    let in_band = distance <= front && distance >= front - wave.width;
+    in_band && feet.y - centre.y <= wave.clear_height
+}
+
+/// The crystals of one spot `since_hit` seconds after that spot's hit, pure: none before it or
+/// after `rise_seconds + rest_seconds`; `count` prisms (the first tall in the middle, the others in
+/// a ring a third of `radius` out, leaning outward, shorter), rising from below the ground with a
+/// fast start (`1 - (1 - share)^2`) to full height at `rise_seconds`, then standing. Each piece's
+/// offset is its middle relative to the spot's ground; `main` marks every prism.
+pub fn rising_crystals(crystals: &MonsterCrystals, radius: f32, since_hit: f32) -> Vec<RockPiece> {
+    if since_hit < 0.0 || since_hit >= crystals.after_hit_seconds() {
+        return Vec::new();
+    }
+    let share = (since_hit / crystals.rise_seconds).min(1.0);
+    let grown = 1.0 - (1.0 - share) * (1.0 - share);
+    (0..crystals.count)
+        .map(|index| {
+            let (out, lean, size) = if index == 0 {
+                (0.0, 0.0, 1.0)
+            } else {
+                (radius / 3.0, CRYSTAL_LEAN, 0.6 + 0.15 * (index % 3) as f32)
+            };
+            let angle = std::f32::consts::TAU * index.saturating_sub(1) as f32
+                / crystals.count.saturating_sub(1).max(1) as f32
+                + 0.4;
+            let height = crystals.height * size;
+            let width = crystals.width * size;
+            let outward = Vec3::new(ops::sin(angle), 0.0, ops::cos(angle));
+            let rotation = Quat::from_rotation_y(angle)
+                * Quat::from_rotation_x(lean)
+                * Quat::from_rotation_y(std::f32::consts::FRAC_PI_4);
+            // The prism's middle: half its height up its own axis from its base, which rises from
+            // a full height under the ground.
+            let base = outward * out + Vec3::Y * (-height * (1.0 - grown));
+            let axis = rotation * Vec3::Y;
+            RockPiece {
+                offset: base + axis * (height / 2.0),
+                rotation,
+                size: Vec3::new(width, height, width),
+                main: true,
+            }
+        })
+        .collect()
 }
 
 /// How far a player standing at `from` must walk (on the ground plane) to stand outside every spot
@@ -409,16 +549,18 @@ pub fn impact_debris(
         .collect()
 }
 
-/// What the special does this tick where the game is decided (after `think` wrote the brain):
-/// the marks shared, the relocation and, at `hit`, the damage on every spot. `body` is the
-/// monster's size, `mode` its mode after this tick's decision.
+/// What the special does this tick where the game is decided (after `think` wrote the brain and
+/// the mode): before its hit the marks are shared and a relocation runs; from the hit on, every
+/// spot's damage lands in its own tick (`spot_hit_seconds`; a box at the hit, a shockwave every
+/// tick its front travels), each combatant hurt at most once per special; after its last damage
+/// (or when it stops being in its special) the marks go. `body` is the monster's size, `mode` its
+/// mode after this tick's decision.
 pub(crate) fn special_tick(
     world: &mut World,
     entity: Entity,
     special: &MonsterSpecial,
     body: CharacterSize,
     mode: Mode,
-    hit: bool,
     timestep: Duration,
 ) {
     let Some(brain) = world.get::<Brain>(entity).cloned() else {
@@ -428,14 +570,14 @@ pub(crate) fn special_tick(
         return;
     }
     let age = brain.windup_age;
+    let ticks = |seconds: f32| ticks_from_seconds(seconds, timestep);
+    let shared = MonsterMark(brain.marks.clone());
+    if world.get::<MonsterMark>(entity) != Some(&shared) {
+        world.entity_mut(entity).insert(shared);
+    }
     if mode == Mode::Special {
-        let shared = MonsterMark(brain.marks.clone());
-        if world.get::<MonsterMark>(entity) != Some(&shared) {
-            world.entity_mut(entity).insert(shared);
-        }
         if let Some(relocate) = special.relocate {
             let mark = brain.marks[0];
-            let ticks = |seconds: f32| ticks_from_seconds(seconds, timestep);
             if age == ticks(relocate.intangible_from) {
                 world.entity_mut(entity).insert(Intangible);
             }
@@ -452,32 +594,89 @@ pub(crate) fn special_tick(
         }
         return;
     }
-    if !hit {
-        return;
-    }
-    if let Some(mut brain) = world.get_mut::<Brain>(entity) {
-        brain.releases.push(age);
-        brain.marks.clear();
+    let hit_ticks = ticks(special.hit_seconds);
+    if age == hit_ticks && special.relocate.is_some() {
+        world.entity_mut(entity).remove::<Intangible>();
     }
     let feet = world
         .get::<Transform>(entity)
         .map_or(Vec3::ZERO, |transform| body.feet(transform.translation));
-    let mut entity_mut = world.entity_mut(entity);
-    entity_mut.remove::<MonsterMark>();
-    if special.relocate.is_some() {
-        entity_mut.remove::<Intangible>();
-    }
     let damage = crate::scaled(
         special.damage,
         world
             .get::<crate::life::Strength>(entity)
             .map_or(1.0, |strength| strength.0),
     );
-    let circles: Vec<(Vec3, Vec3)> = special_spots(special.spots.as_ref(), feet, &brain.marks)
-        .into_iter()
-        .map(|spot| (spot + Vec3::Y * (body.height / 2.0), spot))
-        .collect();
-    crate::burst::area_hits(world, entity, &circles, special.radius, damage);
+    let middle_of = |spot: Vec3| spot + Vec3::Y * (body.height / 2.0);
+    let mut struck = brain.special_struck.clone();
+    let mut released = false;
+    match special.area {
+        MonsterSpecialArea::Circles => {
+            let spots = spots_in_order(special, feet, &brain.marks);
+            let due: Vec<(Vec3, Vec3)> = spots
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| age == ticks(spot_hit_seconds(special, *index)))
+                .map(|(_, spot)| (middle_of(*spot), *spot))
+                .collect();
+            if !due.is_empty() {
+                released = true;
+                let radius = special.radius;
+                let hit = crate::burst::area_hits_where(world, entity, damage, &struck, |at| {
+                    due.iter()
+                        .filter(|(_, spot)| crate::burst::in_burst(*spot, radius, at))
+                        .map(|(middle, _)| *middle)
+                        .collect()
+                });
+                struck.extend(hit);
+            }
+        }
+        MonsterSpecialArea::Box { length, width } => {
+            if age == hit_ticks {
+                released = true;
+                let spot = brain.marks[0];
+                let from = middle_of(feet);
+                let hit = crate::burst::area_hits_where(world, entity, damage, &struck, |at| {
+                    in_special_box(feet, spot, length, width, at)
+                        .then_some(from)
+                        .into_iter()
+                        .collect()
+                });
+                struck.extend(hit);
+            }
+        }
+        MonsterSpecialArea::Shockwave(wave) => {
+            // Its releases: the hit (the wave starts) and every tick it reached someone.
+            released = age == hit_ticks;
+            let since_hit = (age as f32 - hit_ticks as f32) * timestep.as_secs_f32();
+            if let Some(front) = shockwave_front(&wave, special.radius, since_hit) {
+                let centre = brain.marks[0];
+                let from = middle_of(centre);
+                let players = *world.resource::<CharacterSize>();
+                let hit = crate::burst::area_hits_where(world, entity, damage, &struck, |at| {
+                    shockwave_reaches(&wave, centre, front, players.feet(at))
+                        .then_some(from)
+                        .into_iter()
+                        .collect()
+                });
+                released |= !hit.is_empty();
+                struck.extend(hit);
+            }
+        }
+    }
+    let over = age >= ticks(special.last_hit_seconds()) || mode != Mode::SpecialRecover;
+    if let Some(mut brain) = world.get_mut::<Brain>(entity) {
+        if released {
+            brain.releases.push(age);
+        }
+        brain.special_struck = struck;
+        if over {
+            brain.marks.clear();
+        }
+    }
+    if over {
+        world.entity_mut(entity).remove::<MonsterMark>();
+    }
 }
 
 /// One telegraph part to draw: its name's last part, where, what, and its markers.
@@ -497,6 +696,12 @@ enum PartVisual {
     /// A boulder's fused block or a piece of debris (not counted).
     Chip(BoxVisual),
     Dust(DiscVisual),
+    /// A box area's fill (counted like a circle: the area of its one spot).
+    Area(GroundRectVisual),
+    /// A box area's rim strip or growing fill (not counted).
+    Strip(GroundRectVisual),
+    Crystal(BoxVisual),
+    Ring(DiscVisual),
 }
 
 /// The parts of one monster's mark telegraph (local, render only), in [`mark_parts`]' order, and
@@ -505,8 +710,18 @@ enum PartVisual {
 pub(crate) struct MarkParts {
     entities: Vec<Entity>,
     names: Vec<String>,
-    /// The spots they were drawn on, kept to draw the impact after the shared marks go.
+    /// The spots they were drawn on (in hit order) and the monster's feet, kept to draw what
+    /// follows a hit after the shared marks go.
     spots: Vec<Vec3>,
+    feet: Vec3,
+    /// Which special and which use of it (`Monster::special`, the special count at its start).
+    special: (u32, u32),
+    /// Seconds since that special began on this machine: the animator's special clock while it
+    /// runs, then counted on by frame time (the effects may outlast the clips).
+    seconds: f32,
+    /// Whether an animator's clock ever timed it. Without one (no model: tests, placeholders)
+    /// nothing is drawn after the shared marks go, since nothing says how far the effects are.
+    clocked: bool,
 }
 
 fn rgb(color: [f32; 3]) -> Color {
@@ -519,44 +734,237 @@ fn special_seconds(animator: Option<&MonsterAnimator>) -> Option<f32> {
     animator.and_then(|animator| animator.special_seconds)
 }
 
-/// Every part of a special's telegraph at `seconds` after its start: per spot, before the hit, its
-/// circle, rim and crack pieces; with a rockfall its boulders (falling, then lying), and from the hit
-/// its dust burst and debris. Pure.
-fn mark_parts(special: &MonsterSpecial, spots: &[Vec3], seconds: f32) -> Vec<MarkPart> {
-    let telegraph = special.telegraph;
+/// Seconds from a special's start until nothing of it is drawn any more with `spots` spots: the
+/// last spot's hit plus what follows a hit (boulders and dust, crystals, a box's flash, the
+/// shockwave's travel). Pure.
+pub fn special_drawn_until(special: &MonsterSpecial, spots: usize) -> f32 {
+    let last_hit = spot_hit_seconds(special, spots.saturating_sub(1));
+    let telegraph = &special.telegraph;
+    let after = [
+        telegraph
+            .rockfall
+            .map_or(0.0, |rockfall| rockfall.after_hit_seconds()),
+        telegraph
+            .crystals
+            .map_or(0.0, |crystals| crystals.after_hit_seconds()),
+        match special.area {
+            MonsterSpecialArea::Box { .. } => BOX_FLASH_SECONDS,
+            MonsterSpecialArea::Shockwave(wave) => wave.travel_seconds(special.radius),
+            MonsterSpecialArea::Circles => 0.0,
+        },
+    ]
+    .into_iter()
+    .fold(0.0_f32, f32::max);
+    last_hit + after
+}
+
+/// The circle, rim and cracks of a round area of `radius` at `ground` (`progress` 0 at the start,
+/// 1 at its hit), named `mark_<index>_*`.
+fn circle_parts(
+    telegraph: &MonsterMarkTelegraph,
+    index: usize,
+    spot: Vec3,
+    radius: f32,
+    progress: f32,
+) -> Vec<MarkPart> {
     let color = rgb(telegraph.color);
-    let progress = (seconds / special.hit_seconds).clamp(0.0, 1.0);
-    let cracks = mark_cracks(&telegraph, special.radius, progress);
-    let before_hit = seconds < special.hit_seconds;
-    let rocks = telegraph.rockfall.map_or(Vec::new(), |rockfall| {
-        let mut rocks = falling_rocks(&rockfall, special.radius, seconds, special.hit_seconds);
-        rocks.extend(impact_debris(
-            &rockfall,
-            special.radius,
-            seconds,
-            special.hit_seconds,
-        ));
-        rocks
-    });
-    let dust = telegraph
-        .rockfall
-        .and_then(|rockfall| impact_dust(&rockfall, special.radius, seconds, special.hit_seconds));
+    let ground = Transform::from_translation(spot + Vec3::Y * MARK_LIFT);
+    let mut parts = vec![
+        MarkPart {
+            name: format!("mark_{index}_circle"),
+            transform: ground,
+            visual: PartVisual::Circle(DiscVisual {
+                radius,
+                inner_radius: 0.0,
+                color,
+                opacity: telegraph.opacity,
+            }),
+        },
+        MarkPart {
+            name: format!("mark_{index}_rim"),
+            transform: ground,
+            visual: PartVisual::Rim(DiscVisual {
+                radius,
+                inner_radius: radius - telegraph.rim,
+                color,
+                opacity: (telegraph.opacity * RIM_OPACITY_FACTOR).min(1.0),
+            }),
+        },
+    ];
+    for (crack, piece) in mark_cracks(telegraph, radius, progress).iter().enumerate() {
+        parts.push(MarkPart {
+            name: format!("mark_{index}_crack_{crack}"),
+            transform: Transform::from_translation(spot + Vec3::Y * CRACK_LIFT + piece.middle)
+                .with_rotation(Quat::from_rotation_y(piece.yaw)),
+            visual: PartVisual::Crack(BoxVisual {
+                size: Vec3::new(telegraph.crack_width, CRACK_HEIGHT, piece.length),
+                color: rgb(telegraph.crack_color),
+                glow: telegraph.crack_glow,
+            }),
+        });
+    }
+    parts
+}
+
+/// The fill, rim strips and growing fill of a box area of `length` x `width` on `spot`, its length
+/// along `yaw` (`progress` 0 at the start, 1 at the hit; after the hit only the fading flash,
+/// `flash` 1 at the hit to 0), named `mark_0_*`.
+fn box_parts(
+    telegraph: &MonsterMarkTelegraph,
+    spot: Vec3,
+    yaw: f32,
+    (length, width): (f32, f32),
+    progress: f32,
+    flash: Option<f32>,
+) -> Vec<MarkPart> {
+    let color = rgb(telegraph.color);
+    let turn = Quat::from_rotation_y(yaw);
+    let at = |offset: Vec3, lift: f32| {
+        Transform::from_translation(spot + turn * offset + Vec3::Y * lift).with_rotation(turn)
+    };
+    let rect = |size: Vec2, opacity: f32| GroundRectVisual {
+        size,
+        color,
+        opacity: opacity.min(1.0),
+    };
+    if let Some(flash) = flash {
+        return vec![MarkPart {
+            name: "mark_0_flash".to_string(),
+            transform: at(Vec3::ZERO, MARK_LIFT),
+            visual: PartVisual::Strip(rect(
+                Vec2::new(width, length),
+                telegraph.opacity * BOX_FLASH_OPACITY_FACTOR * flash,
+            )),
+        }];
+    }
+    let rim = telegraph.rim;
+    let solid = telegraph.opacity * RIM_OPACITY_FACTOR;
+    let grown = length * progress.clamp(0.0, 1.0);
+    let mut parts = vec![
+        MarkPart {
+            name: "mark_0_area".to_string(),
+            transform: at(Vec3::ZERO, MARK_LIFT),
+            visual: PartVisual::Area(rect(Vec2::new(width, length), telegraph.opacity)),
+        },
+        MarkPart {
+            name: "mark_0_rim_near".to_string(),
+            transform: at(Vec3::Z * -(length - rim) / 2.0, MARK_LIFT + 0.005),
+            visual: PartVisual::Strip(rect(Vec2::new(width, rim), solid)),
+        },
+        MarkPart {
+            name: "mark_0_rim_far".to_string(),
+            transform: at(Vec3::Z * (length - rim) / 2.0, MARK_LIFT + 0.005),
+            visual: PartVisual::Strip(rect(Vec2::new(width, rim), solid)),
+        },
+        MarkPart {
+            name: "mark_0_rim_left".to_string(),
+            transform: at(Vec3::X * (width - rim) / 2.0, MARK_LIFT + 0.005),
+            visual: PartVisual::Strip(rect(Vec2::new(rim, length), solid)),
+        },
+        MarkPart {
+            name: "mark_0_rim_right".to_string(),
+            transform: at(Vec3::X * -(width - rim) / 2.0, MARK_LIFT + 0.005),
+            visual: PartVisual::Strip(rect(Vec2::new(rim, length), solid)),
+        },
+    ];
+    if grown > 0.01 {
+        // From the near edge (the monster's side) out towards the far edge as the hit nears.
+        parts.push(MarkPart {
+            name: "mark_0_growing".to_string(),
+            transform: at(Vec3::Z * (grown - length) / 2.0, MARK_LIFT + 0.0025),
+            visual: PartVisual::Strip(rect(
+                Vec2::new(width, grown),
+                telegraph.opacity * BOX_GROWING_OPACITY_FACTOR,
+            )),
+        });
+    }
+    parts
+}
+
+/// Every part of a special's telegraph and what follows its hits at `seconds` after its start,
+/// pure: `spots` in hit order ([`spots_in_order`]), `feet` the monster's. Circles: before each
+/// spot's own hit its circle, rim and cracks; with a rockfall its boulders, dust and debris; with
+/// crystals the prisms rising at its hit. A box: its fill, rim strips and a fill growing from the
+/// monster's side until the hit, then a short fading flash. A shockwave: the circle it will reach
+/// until the hit, then its ring travelling out.
+fn mark_parts(special: &MonsterSpecial, feet: Vec3, spots: &[Vec3], seconds: f32) -> Vec<MarkPart> {
+    let telegraph = special.telegraph;
     let mut parts = Vec::new();
-    for (index, spot) in spots.iter().enumerate() {
-        let ground = Transform::from_translation(*spot + Vec3::Y * MARK_LIFT);
-        if let (Some(rockfall), Some(dust)) = (telegraph.rockfall, dust) {
-            parts.push(MarkPart {
-                name: format!("mark_{index}_dust"),
-                transform: ground,
-                visual: PartVisual::Dust(DiscVisual {
-                    radius: dust.radius,
-                    inner_radius: 0.0,
-                    color: rgb(rockfall.dust_color),
-                    opacity: dust.opacity,
-                }),
-            });
+    match special.area {
+        MonsterSpecialArea::Box { length, width } => {
+            let Some(spot) = spots.first() else {
+                return parts;
+            };
+            let yaw = special_box_yaw(feet, *spot);
+            let since = seconds - special.hit_seconds;
+            if since < 0.0 {
+                let progress = seconds / special.hit_seconds;
+                parts.extend(box_parts(
+                    &telegraph,
+                    *spot,
+                    yaw,
+                    (length, width),
+                    progress,
+                    None,
+                ));
+            } else if since < BOX_FLASH_SECONDS {
+                let flash = Some(1.0 - since / BOX_FLASH_SECONDS);
+                parts.extend(box_parts(
+                    &telegraph,
+                    *spot,
+                    yaw,
+                    (length, width),
+                    1.0,
+                    flash,
+                ));
+            }
+            return parts;
         }
+        MonsterSpecialArea::Shockwave(wave) => {
+            let Some(spot) = spots.first() else {
+                return parts;
+            };
+            let since = seconds - special.hit_seconds;
+            if since < 0.0 {
+                let progress = seconds / special.hit_seconds;
+                parts.extend(circle_parts(&telegraph, 0, *spot, special.radius, progress));
+            } else if let Some(front) = shockwave_front(&wave, special.radius, since)
+                && front > wave.width * 0.25
+            {
+                let fade = 1.0 - 0.6 * front / special.radius;
+                parts.push(MarkPart {
+                    name: "mark_0_shockwave".to_string(),
+                    transform: Transform::from_translation(*spot + Vec3::Y * CRACK_LIFT),
+                    visual: PartVisual::Ring(DiscVisual {
+                        radius: front,
+                        inner_radius: (front - wave.width).max(front * 0.05),
+                        color: rgb(wave.color),
+                        opacity: (wave.opacity * fade).clamp(0.0, 1.0),
+                    }),
+                });
+            }
+            return parts;
+        }
+        MonsterSpecialArea::Circles => {}
+    }
+    for (index, spot) in spots.iter().enumerate() {
+        let hit = spot_hit_seconds(special, index);
+        let ground = Transform::from_translation(*spot + Vec3::Y * MARK_LIFT);
         if let Some(rockfall) = telegraph.rockfall {
+            if let Some(dust) = impact_dust(&rockfall, special.radius, seconds, hit) {
+                parts.push(MarkPart {
+                    name: format!("mark_{index}_dust"),
+                    transform: ground,
+                    visual: PartVisual::Dust(DiscVisual {
+                        radius: dust.radius,
+                        inner_radius: 0.0,
+                        color: rgb(rockfall.dust_color),
+                        opacity: dust.opacity,
+                    }),
+                });
+            }
+            let mut rocks = falling_rocks(&rockfall, special.radius, seconds, hit);
+            rocks.extend(impact_debris(&rockfall, special.radius, seconds, hit));
             for (rock, piece) in rocks.iter().enumerate() {
                 let visual = BoxVisual {
                     size: piece.size,
@@ -575,50 +983,92 @@ fn mark_parts(special: &MonsterSpecial, spots: &[Vec3], seconds: f32) -> Vec<Mar
                 });
             }
         }
-        if !before_hit {
-            continue;
+        if let Some(crystals) = telegraph.crystals {
+            let pieces = rising_crystals(&crystals, special.radius, seconds - hit);
+            for (crystal, piece) in pieces.iter().enumerate() {
+                parts.push(MarkPart {
+                    name: format!("mark_{index}_crystal_{crystal}"),
+                    transform: Transform::from_translation(*spot + piece.offset)
+                        .with_rotation(piece.rotation),
+                    visual: PartVisual::Crystal(BoxVisual {
+                        size: piece.size,
+                        color: rgb(crystals.color),
+                        glow: crystals.glow,
+                    }),
+                });
+            }
         }
-        parts.push(MarkPart {
-            name: format!("mark_{index}_circle"),
-            transform: ground,
-            visual: PartVisual::Circle(DiscVisual {
-                radius: special.radius,
-                inner_radius: 0.0,
-                color,
-                opacity: telegraph.opacity,
-            }),
-        });
-        parts.push(MarkPart {
-            name: format!("mark_{index}_rim"),
-            transform: ground,
-            visual: PartVisual::Rim(DiscVisual {
-                radius: special.radius,
-                inner_radius: special.radius - telegraph.rim,
-                color,
-                opacity: (telegraph.opacity * RIM_OPACITY_FACTOR).min(1.0),
-            }),
-        });
-        for (crack, piece) in cracks.iter().enumerate() {
-            parts.push(MarkPart {
-                name: format!("mark_{index}_crack_{crack}"),
-                transform: Transform::from_translation(*spot + Vec3::Y * CRACK_LIFT + piece.middle)
-                    .with_rotation(Quat::from_rotation_y(piece.yaw)),
-                visual: PartVisual::Crack(BoxVisual {
-                    size: Vec3::new(telegraph.crack_width, CRACK_HEIGHT, piece.length),
-                    color: rgb(telegraph.crack_color),
-                    glow: telegraph.crack_glow,
-                }),
-            });
+        if seconds < hit {
+            let progress = seconds / hit;
+            parts.extend(circle_parts(
+                &telegraph,
+                index,
+                *spot,
+                special.radius,
+                progress,
+            ));
         }
     }
     parts
 }
 
-/// Draws each special's telegraph on every spot from its start to its hit, and a rockfall's
-/// impact until it is over (from the spots kept here: the shared marks go at the hit), then takes
-/// it away (every machine).
+/// The special a monster shows now on this machine and where (`None`: none), from its shared
+/// marks while they last, else from what this machine kept until everything after the last hit
+/// is drawn.
+fn shown_special(
+    kept: Option<&MarkParts>,
+    monster: &Monster,
+    special: &MonsterSpecial,
+    marks: Option<&MonsterMark>,
+    feet: Vec3,
+    clock: Option<f32>,
+    frame_seconds: f32,
+) -> Option<MarkParts> {
+    let use_now = (monster.special, monster.specials);
+    let running = matches!(monster.mode, Mode::Special | Mode::SpecialRecover);
+    // Which use of the special: the count reached at its hit names the same use as before it.
+    let same_use = |kept: &MarkParts| {
+        kept.special.0 == use_now.0
+            && (kept.special.1 == use_now.1 || kept.special.1 + 1 == use_now.1)
+    };
+    let seconds = match (clock, kept) {
+        (Some(seconds), _) => seconds,
+        (None, Some(kept)) if same_use(kept) => kept.seconds + frame_seconds,
+        (None, _) => 0.0,
+    };
+    let use_id = match kept {
+        Some(kept) if same_use(kept) => kept.special,
+        _ => use_now,
+    };
+    let clocked = clock.is_some() || kept.is_some_and(|kept| same_use(kept) && kept.clocked);
+    match marks {
+        Some(MonsterMark(marks)) if running => Some(MarkParts {
+            spots: spots_in_order(special, feet, marks),
+            feet,
+            special: use_id,
+            seconds,
+            clocked,
+            ..Default::default()
+        }),
+        _ => {
+            let kept = kept.filter(|kept| same_use(kept) && clocked)?;
+            (seconds < special_drawn_until(special, kept.spots.len())).then(|| MarkParts {
+                spots: kept.spots.clone(),
+                feet: kept.feet,
+                special: kept.special,
+                seconds,
+                clocked,
+                ..Default::default()
+            })
+        }
+    }
+}
+
+/// Draws each special's telegraph on every spot from its start to that spot's hit, and what
+/// follows the hits (boulders, dust, crystals, a box's flash, a shockwave's ring) until it is over
+/// (from the spots kept here once the shared marks go), then takes it away (every machine).
 // A system: its queries are its input.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn show_marks(
     monsters: Query<
         (
@@ -634,44 +1084,49 @@ pub(crate) fn show_marks(
     >,
     config: Res<MonstersConfig>,
     players: Res<CharacterSize>,
+    time: Res<Time>,
     mut shown: Local<BTreeMap<Entity, MarkParts>>,
     mut discs: Query<(&mut Transform, &mut DiscVisual), (With<MonsterMarkOf>, Without<Monster>)>,
     mut boxes: Query<
         (&mut Transform, &mut BoxVisual),
         (With<MonsterMarkOf>, Without<Monster>, Without<DiscVisual>),
     >,
+    mut rects: Query<
+        (&mut Transform, &mut GroundRectVisual),
+        (
+            With<MonsterMarkOf>,
+            Without<Monster>,
+            Without<DiscVisual>,
+            Without<BoxVisual>,
+        ),
+    >,
     mut commands: Commands,
 ) {
+    let frame_seconds = time.delta_secs();
     let mut wanted = BTreeMap::new();
     for (entity, name, monster, transform, mark, health, animator) in &monsters {
         let Some(kind) = config.kind(&monster.kind) else {
             continue;
         };
-        let Some(special) = kind.special else {
+        let Some(special) = kind.specials.get(monster.special as usize) else {
             continue;
         };
-        let alive = health.is_none_or(|health| health.is_alive());
-        let seconds = special_seconds(animator);
-        let spots = match mark {
-            Some(MonsterMark(marks)) if monster.mode == Mode::Special && alive => {
-                let feet = kind.body(*players).feet(transform.translation);
-                special_spots(special.spots.as_ref(), feet, marks)
-            }
-            // The marks went at the hit: the rockfall's impact plays on where it fell, by this
-            // machine's own special clock (which may also still be a little before the hit).
-            _ => {
-                let lasting = special.telegraph.rockfall.is_some_and(|rockfall| {
-                    seconds.is_some_and(|seconds| {
-                        seconds < special.hit_seconds + rockfall.after_hit_seconds()
-                    })
-                });
-                match shown.get(&entity) {
-                    Some(kept) if lasting && alive => kept.spots.clone(),
-                    _ => continue,
-                }
-            }
+        if !health.is_none_or(|health| health.is_alive()) {
+            continue;
+        }
+        let feet = kind.body(*players).feet(transform.translation);
+        let Some(mut now) = shown_special(
+            shown.get(&entity),
+            monster,
+            special,
+            mark,
+            feet,
+            special_seconds(animator),
+            frame_seconds,
+        ) else {
+            continue;
         };
-        let parts = mark_parts(&special, &spots, seconds.unwrap_or(0.0));
+        let parts = mark_parts(special, now.feet, &now.spots, now.seconds);
         let names: Vec<String> = parts.iter().map(|part| part.name.clone()).collect();
         let entities = match shown.remove(&entity) {
             Some(kept) if kept.names == names => kept.entities,
@@ -695,17 +1150,26 @@ pub(crate) fn show_marks(
                             PartVisual::Rim(disc) => {
                                 spawned.insert(*disc);
                             }
-                            PartVisual::Crack(visual) => {
+                            PartVisual::Crack(visual) | PartVisual::Chip(visual) => {
                                 spawned.insert(*visual);
                             }
                             PartVisual::Rock(visual) => {
                                 spawned.insert((*visual, MonsterRock));
                             }
-                            PartVisual::Chip(visual) => {
-                                spawned.insert(*visual);
-                            }
                             PartVisual::Dust(disc) => {
                                 spawned.insert((*disc, MonsterDust));
+                            }
+                            PartVisual::Area(rect) => {
+                                spawned.insert((*rect, MonsterMarkCircle));
+                            }
+                            PartVisual::Strip(rect) => {
+                                spawned.insert(*rect);
+                            }
+                            PartVisual::Crystal(visual) => {
+                                spawned.insert((*visual, MonsterCrystal));
+                            }
+                            PartVisual::Ring(disc) => {
+                                spawned.insert((*disc, MonsterShockwaveRing));
                             }
                         }
                         spawned.id()
@@ -715,7 +1179,10 @@ pub(crate) fn show_marks(
         };
         for (part, wanted_part) in entities.iter().zip(&parts) {
             match &wanted_part.visual {
-                PartVisual::Circle(disc) | PartVisual::Rim(disc) | PartVisual::Dust(disc) => {
+                PartVisual::Circle(disc)
+                | PartVisual::Rim(disc)
+                | PartVisual::Dust(disc)
+                | PartVisual::Ring(disc) => {
                     if let Ok((mut at, mut visual)) = discs.get_mut(*part) {
                         if *at != wanted_part.transform {
                             *at = wanted_part.transform;
@@ -727,7 +1194,8 @@ pub(crate) fn show_marks(
                 }
                 PartVisual::Crack(wanted_box)
                 | PartVisual::Rock(wanted_box)
-                | PartVisual::Chip(wanted_box) => {
+                | PartVisual::Chip(wanted_box)
+                | PartVisual::Crystal(wanted_box) => {
                     if let Ok((mut at, mut visual)) = boxes.get_mut(*part) {
                         if *at != wanted_part.transform {
                             *at = wanted_part.transform;
@@ -737,16 +1205,21 @@ pub(crate) fn show_marks(
                         }
                     }
                 }
+                PartVisual::Area(rect) | PartVisual::Strip(rect) => {
+                    if let Ok((mut at, mut visual)) = rects.get_mut(*part) {
+                        if *at != wanted_part.transform {
+                            *at = wanted_part.transform;
+                        }
+                        if *visual != *rect {
+                            *visual = *rect;
+                        }
+                    }
+                }
             }
         }
-        wanted.insert(
-            entity,
-            MarkParts {
-                entities,
-                names,
-                spots,
-            },
-        );
+        now.entities = entities;
+        now.names = names;
+        wanted.insert(entity, now);
     }
     for (monster, parts) in shown.iter() {
         if !wanted.contains_key(monster) {
@@ -772,6 +1245,7 @@ mod tests {
             crack_glow: 1.5,
             crack_width: 0.06,
             rockfall: None,
+            crystals: None,
         }
     }
 
@@ -816,6 +1290,9 @@ mod tests {
             telegraph: telegraph(),
             relocate: None,
             spots: None,
+            aim: MonsterSpecialAim::Feet,
+            area: MonsterSpecialArea::Circles,
+            stagger_seconds: 0.0,
         };
         let picks: Vec<f32> = (0..20)
             .map(|count| special_cooldown_seconds(&special, "monster_mole_1", count))
@@ -1040,12 +1517,15 @@ mod tests {
             },
             relocate: None,
             spots: Some(cave_in_spots()),
+            aim: MonsterSpecialAim::Feet,
+            area: MonsterSpecialArea::Circles,
+            stagger_seconds: 0.0,
         };
         let spots = [Vec3::ZERO, Vec3::X * 3.0];
         let count = |parts: &[MarkPart], what: fn(&PartVisual) -> bool| {
             parts.iter().filter(|part| what(&part.visual)).count()
         };
-        let early = mark_parts(&special, &spots, 0.5);
+        let early = mark_parts(&special, Vec3::ZERO, &spots, 0.5);
         assert_eq!(count(&early, |v| matches!(v, PartVisual::Circle(_))), 2);
         assert_eq!(count(&early, |v| matches!(v, PartVisual::Rim(_))), 2);
         assert_eq!(
@@ -1053,12 +1533,12 @@ mod tests {
             2 * 6 * 3
         );
         assert_eq!(count(&early, |v| matches!(v, PartVisual::Rock(_))), 0);
-        let falling = mark_parts(&special, &spots, 1.8);
+        let falling = mark_parts(&special, Vec3::ZERO, &spots, 1.8);
         assert_eq!(count(&falling, |v| matches!(v, PartVisual::Rock(_))), 4);
         assert_eq!(count(&falling, |v| matches!(v, PartVisual::Chip(_))), 4);
         assert_eq!(count(&falling, |v| matches!(v, PartVisual::Dust(_))), 0);
         // At the impact: no circle any more, the boulders down, dust and debris on every spot.
-        let impact = mark_parts(&special, &spots, 2.1);
+        let impact = mark_parts(&special, Vec3::ZERO, &spots, 2.1);
         assert_eq!(count(&impact, |v| matches!(v, PartVisual::Circle(_))), 0);
         assert_eq!(count(&impact, |v| matches!(v, PartVisual::Crack(_))), 0);
         assert_eq!(count(&impact, |v| matches!(v, PartVisual::Rock(_))), 4);
@@ -1068,8 +1548,132 @@ mod tests {
             4 + 2 * DEBRIS_PER_SPOT as usize
         );
         assert!(
-            mark_parts(&special, &spots, 2.5).is_empty(),
+            mark_parts(&special, Vec3::ZERO, &spots, 2.5).is_empty(),
             "cleared quickly"
         );
+    }
+
+    fn shaped(area: MonsterSpecialArea, crystals: Option<MonsterCrystals>) -> MonsterSpecial {
+        MonsterSpecial {
+            damage: 10,
+            min_range: 2.0,
+            max_range: 7.0,
+            hit_seconds: 2.0,
+            recover_seconds: 1.5,
+            cooldown_seconds: [12.0, 18.0],
+            radius: 7.0,
+            telegraph: MonsterMarkTelegraph {
+                crystals,
+                ..telegraph()
+            },
+            relocate: None,
+            spots: None,
+            aim: MonsterSpecialAim::Itself,
+            area,
+            stagger_seconds: 0.0,
+        }
+    }
+
+    fn kinds(parts: &[MarkPart]) -> Vec<&'static str> {
+        parts
+            .iter()
+            .map(|part| match part.visual {
+                PartVisual::Area(_) => "area",
+                PartVisual::Strip(_) => "strip",
+                PartVisual::Crystal(_) => "crystal",
+                PartVisual::Ring(_) => "ring",
+                PartVisual::Circle(_) => "circle",
+                _ => "other",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_box_shows_its_area_until_the_hit_then_a_short_flash_then_nothing() {
+        let special = MonsterSpecial {
+            aim: MonsterSpecialAim::Ahead { distance: 2.0 },
+            ..shaped(
+                MonsterSpecialArea::Box {
+                    length: 3.0,
+                    width: 3.0,
+                },
+                None,
+            )
+        };
+        let spots = [Vec3::new(2.0, 0.0, 0.0)];
+        let before = mark_parts(&special, Vec3::ZERO, &spots, 1.0);
+        assert_eq!(
+            kinds(&before)
+                .iter()
+                .filter(|kind| **kind == "area")
+                .count(),
+            1
+        );
+        assert!(kinds(&before).contains(&"strip"));
+        assert!(
+            !mark_parts(&special, Vec3::ZERO, &spots, 2.1).is_empty(),
+            "the flash"
+        );
+        assert!(mark_parts(&special, Vec3::ZERO, &spots, 2.01 + BOX_FLASH_SECONDS).is_empty());
+    }
+
+    #[test]
+    fn a_shockwave_shows_its_reach_until_the_hit_then_only_its_travelling_ring() {
+        let special = shaped(
+            MonsterSpecialArea::Shockwave(MonsterShockwave {
+                speed: 7.0,
+                width: 0.6,
+                clear_height: 0.35,
+                color: [0.4, 0.9, 1.0],
+                opacity: 0.7,
+            }),
+            None,
+        );
+        let spots = [Vec3::ZERO];
+        assert!(kinds(&mark_parts(&special, Vec3::ZERO, &spots, 1.0)).contains(&"circle"));
+        let ring = mark_parts(&special, Vec3::ZERO, &spots, 2.5);
+        assert_eq!(kinds(&ring), ["ring"]);
+        let PartVisual::Ring(disc) = ring[0].visual else {
+            unreachable!()
+        };
+        assert!((disc.radius - 3.5).abs() < 1e-4);
+        assert!(mark_parts(&special, Vec3::ZERO, &spots, 3.1).is_empty());
+    }
+
+    #[test]
+    fn staggered_crystals_rise_on_each_spot_at_its_own_hit() {
+        let special = MonsterSpecial {
+            radius: 0.9,
+            stagger_seconds: 0.25,
+            aim: MonsterSpecialAim::Feet,
+            ..shaped(
+                MonsterSpecialArea::Circles,
+                Some(MonsterCrystals {
+                    count: 3,
+                    height: 1.5,
+                    width: 0.4,
+                    rise_seconds: 0.2,
+                    rest_seconds: 0.6,
+                    color: [0.4, 0.9, 1.0],
+                    glow: 2.0,
+                }),
+            )
+        };
+        let spots = [Vec3::ZERO, Vec3::X * 2.0];
+        let count = |seconds| {
+            kinds(&mark_parts(&special, Vec3::ZERO, &spots, seconds))
+                .iter()
+                .filter(|kind| **kind == "crystal")
+                .count()
+        };
+        assert_eq!(count(1.9), 0);
+        assert_eq!(
+            count(2.1),
+            3,
+            "the first spot's crystals, the second still marked"
+        );
+        assert_eq!(count(2.3), 6);
+        assert_eq!(count(2.9), 3, "the first spot's are gone");
+        assert!((special_drawn_until(&special, 2) - 3.05).abs() < 1e-5);
     }
 }

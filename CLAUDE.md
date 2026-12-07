@@ -103,6 +103,15 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   `MonsterSounds::special_cue` plays at a time of the special's clock. `MonsterKind::sweep` (`MonsterSweep`) is a
   committed asymmetric arc between two bearings measured from the clip, out to the weapon's tip. Rules in
   `src/special.rs`, `src/brain.rs` and `docs/modules/monsters.md`.
+- **Several specials and their shapes (decided 2026-12-07, Dungeon-Crawler's Crystal Behemoth, create-character phase 4;
+  the user allowed the change in chat).** `MonsterKind::special` became `specials` (a list in priority order, each with
+  its own clips and `MonsterSpecialSounds` by index; `special_gap_seconds` between any two); the shared `Monster::special`
+  index tells every machine which runs. A special aims at players' feet, ahead of the monster or at itself
+  (`MonsterSpecialAim`) and covers circles, a frontal box or a growing shockwave ring (`MonsterSpecialArea`); circle spots
+  may hit one after another (`stagger_seconds`) with crystals rising per spot (`MonsterMarkTelegraph::crystals`). The
+  shockwave hurts once when its band passes under grounded feet; a jump above `clear_height`, a wall or distance saves
+  (no dodge immunity exists in the game). The box telegraph uses the engine's `GroundRectVisual` (added for it). Rules
+  and commands in `docs/modules/monsters.md`.
 - **Manifest v2 (decided 2026-11-28):** adds the optional key `conflicts` (module ids a game must not select with this one); everything else is v1, and v1 manifests stay valid. The checker reads 1 and 2; `conflicts` in a v1 manifest is an error. The resolver refuses a selection that holds both sides of a conflict (declared on either side).
 - **Looks are not shared state:** a render-only module derives them from synced components every frame (an entity a replay respawns gets them again) and never changes the simulation. Assets belong to the game (paths in the module's config, credits in the game's `assets/CREDITS.md`).
 - **Tuning values** (decided 2026-11-25): a module with numbers exposes a `<Name>Config` resource whose `Default` holds the numbers; a game overrides it by inserting the resource before adding the plugin. Manifest v1 `config` stays empty; declaring config in the manifest needs v2.

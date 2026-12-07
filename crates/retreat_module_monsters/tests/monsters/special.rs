@@ -26,16 +26,17 @@ fn telegraph() -> MonsterMarkTelegraph {
         crack_glow: 1.5,
         crack_width: 0.06,
         rockfall: None,
+        crystals: None,
     }
 }
 
 /// A burrower: swipes within 1.5 m; from 3 to 10 m it burrows (2 s to the hit, hidden and moved at
 /// 1.3 s, solid again at 1.8 s), hits 1.8 m round the mark for 14, recovers 1.2 s, waits 8 to 14 s.
-fn burrower() -> MonsterKind {
+pub(crate) fn burrower() -> MonsterKind {
     MonsterKind {
         id: "rat".to_string(),
         notice_radius: 12.0,
-        special: Some(MonsterSpecial {
+        specials: vec![MonsterSpecial {
             damage: 14,
             min_range: 3.0,
             max_range: 10.0,
@@ -50,12 +51,15 @@ fn burrower() -> MonsterKind {
                 intangible_until: 1.8,
             }),
             spots: None,
-        }),
+            aim: MonsterSpecialAim::Feet,
+            area: MonsterSpecialArea::Circles,
+            stagger_seconds: 0.0,
+        }],
         ..kind()
     }
 }
 
-fn burrower_app(kind: MonsterKind) -> App {
+pub(crate) fn burrower_app(kind: MonsterKind) -> App {
     let mut app = super::app();
     app.insert_resource(MonstersConfig {
         kinds: vec![kind],
@@ -65,7 +69,7 @@ fn burrower_app(kind: MonsterKind) -> App {
     app
 }
 
-fn hits(app: &App) -> Vec<(Entity, u32)> {
+pub(crate) fn hits(app: &App) -> Vec<(Entity, u32)> {
     app.world().resource::<super::Seen>().hits.clone()
 }
 
@@ -248,7 +252,7 @@ fn a_committed_swipe_does_not_turn_through_its_wind_up() {
 /// circles 2 m apart; rocks fall from 1.3 s; the hit at 2.0 s.
 fn caver() -> MonsterKind {
     let mut kind = burrower();
-    let mut special = kind.special.unwrap();
+    let mut special = kind.specials[0];
     special.relocate = None;
     special.radius = 1.2;
     special.spots = Some(MonsterSpecialSpots {
@@ -267,11 +271,11 @@ fn caver() -> MonsterKind {
         dust_color: [0.5, 0.45, 0.4],
         dust_opacity: 0.6,
     });
-    kind.special = Some(special);
+    kind.specials = vec![special];
     kind
 }
 
-fn named_player(app: &mut App, name: &str, at: Vec3) -> Entity {
+pub(crate) fn named_player(app: &mut App, name: &str, at: Vec3) -> Entity {
     app.world_mut()
         .spawn((
             Name::new(name.to_string()),
@@ -333,7 +337,7 @@ fn a_cave_in_marks_the_players_in_range_hits_every_spot_once_and_a_side_step_dod
 #[test]
 fn invalid_special_data_is_reported() {
     let mut bad = burrower();
-    let mut special = bad.special.unwrap();
+    let mut special = bad.specials[0];
     special.min_range = 1.0;
     special.cooldown_seconds = [9.0, 8.0];
     special.relocate = Some(MonsterRelocate {
@@ -341,7 +345,7 @@ fn invalid_special_data_is_reported() {
         intangible_from: 1.3,
         intangible_until: 2.5,
     });
-    bad.special = Some(special);
+    bad.specials = vec![special];
     let problems = MonstersConfig {
         kinds: vec![bad],
         ..Default::default()
@@ -373,7 +377,7 @@ fn rock_beyond_ray(world: &mut World, ray: &RayCast) -> Option<CastHit> {
     })
 }
 
-fn no_shape(_: &mut World, _: &ShapeCast) -> Option<CastHit> {
+pub(crate) fn no_shape(_: &mut World, _: &ShapeCast) -> Option<CastHit> {
     None
 }
 

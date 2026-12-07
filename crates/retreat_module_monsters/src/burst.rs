@@ -90,6 +90,27 @@ pub(crate) fn area_hits(
     radius: f32,
     damage: u32,
 ) -> Vec<Entity> {
+    area_hits_where(world, attacker, damage, &[], |at| {
+        circles
+            .iter()
+            .filter(|(_, feet)| in_burst(*feet, radius, at))
+            .map(|(middle, _)| *middle)
+            .collect()
+    })
+}
+
+/// The hit of an area of any shape (a special's circles, box or shockwave, `special.rs`): `reach`
+/// gives, for a combatant's middle, the points its hit may come from (empty: outside every part);
+/// it is hurt from the first of them no wall hides it from, unless it is in `already` (each
+/// combatant once per special). Returns
+/// those hurt, sorted by name. Where the game is decided.
+pub(crate) fn area_hits_where(
+    world: &mut World,
+    attacker: Entity,
+    damage: u32,
+    already: &[Entity],
+    reach: impl Fn(Vec3) -> Vec<Vec3>,
+) -> Vec<Entity> {
     let mut query = world.query_filtered::<(Entity, &Name, &Transform), (
         With<CombatFaction>,
         Without<RetiredEntity>,
@@ -100,18 +121,22 @@ pub(crate) fn area_hits(
         .map(|(entity, name, transform)| (name.to_string(), entity, transform.translation))
         .collect();
     combatants.sort_by(|a, b| a.0.cmp(&b.0));
-    // Combatants never shield each other: only walls (any other body) stop the burst.
+    // Combatants never shield each other: only walls (any other body) stop the hit.
     let mut exclude: Vec<Entity> = combatants.iter().map(|(_, entity, _)| *entity).collect();
     exclude.extend(dead_combatants(world));
     let mut hit = Vec::new();
     for (_, target, at) in combatants {
-        if target == attacker || !may_harm(world, Some(attacker), target) {
+        if target == attacker
+            || already.contains(&target)
+            || !may_harm(world, Some(attacker), target)
+        {
             continue;
         }
-        let reached_from = circles.iter().find(|(middle, feet)| {
-            in_burst(*feet, radius, at) && !behind_a_wall(world, *middle, at, &exclude)
-        });
-        let Some((middle, _)) = reached_from.copied() else {
+        let sources = reach(at);
+        let Some(from) = sources
+            .into_iter()
+            .find(|from| !behind_a_wall(world, *from, at, &exclude))
+        else {
             continue;
         };
         world.write_message(HitRequested {
@@ -119,7 +144,7 @@ pub(crate) fn area_hits(
             attacker: Some(attacker),
             amount: damage,
             kind: HitKind::Melee,
-            from: middle,
+            from,
         });
         hit.push(target);
     }

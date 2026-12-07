@@ -134,6 +134,25 @@ fn flat_distance(a: Vec3, b: Vec3) -> f32 {
     a.xz().distance(b.xz())
 }
 
+/// Which of `specials` starts now against a target `distance` metres away (on the ground plane),
+/// pure: none while `gap` ticks are left since the last special; otherwise the first whose
+/// cooldown is over (`cooldowns`, missing entries ready) and whose band holds the distance.
+pub fn pick_special(
+    specials: &[crate::MonsterSpecial],
+    cooldowns: &[u32],
+    gap: u32,
+    distance: f32,
+) -> Option<usize> {
+    if gap > 0 {
+        return None;
+    }
+    specials.iter().enumerate().position(|(index, special)| {
+        cooldowns.get(index).copied().unwrap_or(0) == 0
+            && special.min_range <= distance
+            && distance <= special.max_range
+    })
+}
+
 /// The behaviour rule (pure; see the module docs).
 pub fn decide(senses: Senses) -> Decision {
     let stand = |mode, timer| Decision {
@@ -286,11 +305,17 @@ pub(crate) struct Brain {
     pub releases: Vec<u32>,
     /// Ticks until an area kind may burst again (counted from its last burst).
     pub cooldown: u32,
-    /// Ticks until its special may start again (counted from its last special's hit).
-    pub special_cooldown: u32,
-    /// The spots its current special marked (players' feet at the start, the target's first),
-    /// until the hit; empty otherwise.
+    /// Ticks until each of its specials may start again (counted from that special's hit), in the
+    /// order of `MonsterKind::specials` (missing entries count 0: ready).
+    pub special_cooldowns: Vec<u32>,
+    /// Ticks until any special may start again (`MonsterKind::special_gap_seconds` after the last
+    /// special's last damage).
+    pub special_gap: u32,
+    /// The spots its current special marked (players' feet at the start, the target's first, or
+    /// the one spot ahead or at its feet), until its last damage; empty otherwise.
     pub marks: Vec<Vec3>,
+    /// Who the current special has hurt (each at most once per special).
+    pub special_struck: Vec<Entity>,
     /// The wind-up age at which its last special moved it to the mark, and its feet there
     /// (`assert.monster_relocated`).
     pub relocated: Option<(u32, Vec3)>,
@@ -410,7 +435,25 @@ pub(crate) fn think(world: &mut World) {
             .map(|(_, at)| at);
         let mut brain = world.get::<Brain>(entity).cloned().expect("queried");
         brain.cooldown = brain.cooldown.saturating_sub(1);
-        brain.special_cooldown = brain.special_cooldown.saturating_sub(1);
+        for cooldown in &mut brain.special_cooldowns {
+            *cooldown = cooldown.saturating_sub(1);
+        }
+        brain.special_gap = brain.special_gap.saturating_sub(1);
+        // The special that runs, or the one that would start now (its target in its band).
+        let running = matches!(monster.mode, Mode::Special | Mode::SpecialRecover);
+        let chosen = if running {
+            Some(monster.special as usize)
+        } else {
+            target.and_then(|target| {
+                pick_special(
+                    &kind.specials,
+                    &brain.special_cooldowns,
+                    brain.special_gap,
+                    flat_distance(position, target),
+                )
+            })
+        };
+        let chosen_special = chosen.and_then(|index| kind.specials.get(index).copied());
         let decision = decide(Senses {
             mode: monster.mode,
             timer: brain.timer,
@@ -429,12 +472,13 @@ pub(crate) fn think(world: &mut World) {
                 || kind.strike.is_some()
                 || kind.area.is_some(),
             cooling: brain.cooldown > 0,
-            special: kind.special.as_ref().map(|special| SpecialSenses {
+            special: chosen_special.map(|special| SpecialSenses {
                 min_range: special.min_range,
                 max_range: special.max_range,
                 hit_ticks: ticks_from_seconds(special.hit_seconds, timestep),
                 recover_ticks: ticks_from_seconds(special.recover_seconds, timestep),
-                ready: brain.special_cooldown == 0,
+                // Chosen only when ready (or already running).
+                ready: true,
             }),
         });
         brain.timer = decision.timer;
@@ -451,29 +495,31 @@ pub(crate) fn think(world: &mut World) {
         }
         // The special's start: the target's feet (and with `spots` the nearest other players' in
         // range) are marked, locked until the hit.
-        if starts(Mode::Special) {
+        if starts(Mode::Special)
+            && let Some(special) = chosen_special
+        {
             let players_size = *world.resource::<CharacterSize>();
             let in_area: Vec<Vec3> = players
                 .iter()
                 .filter(|(_, at)| areas.at(*at).map(|a| a.id.0.clone()) == area)
                 .map(|(_, at)| *at)
                 .collect();
-            let special = kind.special.as_ref();
+            let feet = kind.body(*world.resource::<CharacterSize>()).feet(position);
             brain.marks = target
                 .map(|target| {
-                    crate::special::marked_players(
-                        special.and_then(|special| special.spots.as_ref()),
-                        special.map_or(0.0, |special| special.max_range),
-                        position,
-                        target,
-                        &in_area,
+                    crate::special::special_marks(
+                        &special,
+                        feet,
+                        players_size.feet(target),
+                        &in_area
+                            .iter()
+                            .map(|at| players_size.feet(*at))
+                            .collect::<Vec<_>>(),
                     )
-                    .into_iter()
-                    .map(|at| players_size.feet(at))
-                    .collect()
                 })
                 .unwrap_or_default();
             brain.relocated = None;
+            brain.special_struck.clear();
         }
         // Chasing runs; walking home and backing away each go at their own pace.
         let speed = match decision.mode {
@@ -505,6 +551,11 @@ pub(crate) fn think(world: &mut World) {
         if decision.special_hit {
             next.specials += 1;
         }
+        if starts(Mode::Special)
+            && let Some(index) = chosen
+        {
+            next.special = index as u32;
+        }
         let look = world.get::<LookAngles>(entity).copied().unwrap_or_default();
         let yaw = face
             .and_then(|face| yaw_towards(position, face))
@@ -527,22 +578,21 @@ pub(crate) fn think(world: &mut World) {
                 .insert(health)
                 .remove::<crate::life::DamageTally>();
         }
-        if let Some(special) = kind.special {
+        if let Some(special) = kind.specials.get(next.special as usize).copied() {
             let body = kind.body(*world.resource::<CharacterSize>());
-            crate::special::special_tick(
-                world,
-                entity,
-                &special,
-                body,
-                decision.mode,
-                decision.special_hit,
-                timestep,
-            );
+            crate::special::special_tick(world, entity, &special, body, decision.mode, timestep);
             if decision.special_hit {
                 let cooldown =
                     crate::special::special_cooldown_seconds(&special, &name, next.specials);
+                let after_hit = special.last_hit_seconds() - special.hit_seconds;
                 if let Some(mut brain) = world.get_mut::<Brain>(entity) {
-                    brain.special_cooldown = ticks_from_seconds(cooldown, timestep);
+                    let index = next.special as usize;
+                    if brain.special_cooldowns.len() <= index {
+                        brain.special_cooldowns.resize(index + 1, 0);
+                    }
+                    brain.special_cooldowns[index] = ticks_from_seconds(cooldown, timestep);
+                    brain.special_gap =
+                        ticks_from_seconds(after_hit + kind.special_gap_seconds, timestep);
                 }
             }
         }

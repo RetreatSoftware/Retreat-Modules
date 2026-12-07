@@ -61,6 +61,8 @@ pub struct MonsterAnimInput {
     pub windup_seconds: f32,
     /// Its kind's notice time (the notice clip fills it).
     pub notice_seconds: f32,
+    /// Which of its kind's specials runs or ran last (`Monster::special`).
+    pub special: u32,
 }
 
 /// One clip of a layer with its weight and own time.
@@ -170,12 +172,12 @@ pub fn attack_phase_progress(clips: &MonsterClips, animator: &MonsterAnimator) -
     Some((action.time / attack.hit_seconds).clamp(0.0, 1.0))
 }
 
-/// Whether a special's sequence at `seconds` is before its hit (`Windup`) or at and after it
-/// (`Recovery`). Pure.
-fn special_phase(clips: &MonsterClips, seconds: f32) -> AttackPhase {
+/// Whether the sequence of special `index` at `seconds` is before its hit (`Windup`) or at and
+/// after it (`Recovery`). Pure.
+fn special_phase(clips: &MonsterClips, index: usize, seconds: f32) -> AttackPhase {
     let hit = clips
-        .special
-        .as_ref()
+        .specials
+        .get(index)
         .map_or(0.0, |special| special.hit_seconds);
     if seconds + 1e-4 < hit {
         AttackPhase::Windup
@@ -206,6 +208,8 @@ pub struct MonsterAnimator {
     /// Seconds since the special began (its clips play one after the other on the whole body from
     /// it), `None` when no special plays.
     pub special_seconds: Option<f32>,
+    /// Which special's sequence `special_seconds` counts (an index into `MonsterClips::specials`).
+    pub special_index: usize,
 }
 
 fn clip_seconds(clips: &MonsterClips, name: &str) -> f32 {
@@ -216,7 +220,7 @@ fn clip_seconds(clips: &MonsterClips, name: &str) -> f32 {
     all.extend(clips.hit.as_ref().map(|hit| &hit.clip));
     all.extend(clips.notice.as_ref());
     all.extend(clips.death.as_ref());
-    if let Some(special) = &clips.special {
+    for special in &clips.specials {
         all.extend(special.parts.iter().map(|part| &part.clip));
     }
     all.into_iter()
@@ -277,8 +281,8 @@ impl MonsterAnimator {
         if let Some(seconds) = self.special_seconds.as_mut() {
             *seconds += dt;
             let showing = clips
-                .special
-                .as_ref()
+                .specials
+                .get(self.special_index)
                 .and_then(|special| special.at(*seconds))
                 .map(|(clip, time)| MonsterAction {
                     clip: clip.name.clone(),
@@ -308,13 +312,15 @@ impl MonsterAnimator {
             let mode_changed = self.seen.is_some() && seen_mode != input.mode;
             let hurt =
                 matches!((seen_health, input.health), (Some(before), Some(now)) if now < before);
+            let index = self.special_index;
             let special_phase_now = self
                 .special_seconds
-                .map(|seconds| special_phase(clips, seconds));
+                .map(|seconds| special_phase(clips, index, seconds));
             if mode_changed
                 && input.mode == Mode::Special
-                && let Some(special) = &clips.special
+                && let Some(special) = clips.specials.get(input.special as usize)
             {
+                self.special_index = input.special as usize;
                 self.special_seconds = Some(0.0);
                 self.action = special.at(0.0).map(|(clip, time)| MonsterAction {
                     clip: clip.name.clone(),
@@ -365,9 +371,10 @@ impl MonsterAnimator {
             }
             // A flinch that waited through the wind-up plays once the attack passes its hit time
             // (or at once if the attack ended some other way).
+            let index = self.special_index;
             let phase_now = self
                 .special_seconds
-                .map(|seconds| special_phase(clips, seconds))
+                .map(|seconds| special_phase(clips, index, seconds))
                 .or(attack_phase(clips, self.action.as_ref()));
             if self.flinch_waiting && phase_now != Some(AttackPhase::Windup) {
                 self.flinch_waiting = false;
@@ -587,6 +594,7 @@ pub(crate) fn animate_monsters(
             health: health.map(Health::current),
             windup_seconds: kind.attack.windup_seconds,
             notice_seconds: kind.notice_seconds,
+            special: monster.special,
         };
         match animator {
             Some(mut animator) => animator.step(&model.clips, &input, dt),
@@ -626,7 +634,7 @@ mod tests {
             walk_back: None,
             walk_from: 0.3,
             run_from: 3.0,
-            special: None,
+            specials: Vec::new(),
             attack: Some(MonsterAttackClip {
                 clip: clip("bite", 1.1),
                 hit_seconds: 0.5,
@@ -648,6 +656,7 @@ mod tests {
             health: Some(health),
             windup_seconds: 0.5,
             notice_seconds: 0.6,
+            special: 0,
         }
     }
 
@@ -818,7 +827,7 @@ mod tests {
     /// The ironclaw mole's ambush: burrow (1.3 s) from the start, emerge (1.6 s) from 1.6 s, hit 2.0 s.
     fn burrower() -> MonsterClips {
         let mut clips = rat();
-        clips.special = Some(crate::MonsterSpecialClips {
+        clips.specials = vec![crate::MonsterSpecialClips {
             parts: vec![
                 crate::MonsterSpecialPart {
                     clip: clip("burrow", 1.3),
@@ -830,7 +839,7 @@ mod tests {
                 },
             ],
             hit_seconds: 2.0,
-        });
+        }];
         clips
     }
 

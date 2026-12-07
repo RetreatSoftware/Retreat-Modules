@@ -137,7 +137,8 @@ never with `ranged` or `strike`) bursts around itself: the design's Crystal Burs
 
 ## Specials on a marked spot (2026-12-06, the Ironclaw Mole; `src/special.rs`)
 
-A kind with `MonsterKind::special` (`MonsterSpecial`, opt-in) has a second, slower attack besides its
+A kind with `MonsterKind::specials` (a list of `MonsterSpecial`, opt-in; one entry until 2026-12-07, see
+"Several specials" below) has a slower attack besides its
 usual one: the design's Burrowing Ambush, built from parts the next mini-bosses' Cave-In and Crushing
 Leap reuse as data.
 
@@ -159,12 +160,12 @@ Leap reuse as data.
 - **Telegraph** (render only, every machine, from the shared mode and mark): a circle of the hit's
   radius, its rim and `cracks` cracks from the middle that grow to the rim as the hit nears
   (`mark_cracks`), from the start to the hit. `assert.monster_mark <spot> <shown|gone>`.
-- **Clips** (`MonsterClips::special`, `MonsterSpecialClips`): parts that each start at a time of the
+- **Clips** (`MonsterClips::specials[i]`, `MonsterSpecialClips`): parts that each start at a time of the
   special's clock (`burrow` at 0, `emerge` at 1.6 s); a part that ends before the next starts holds
   its last frame (the hidden pose). The clock starts at the mode's first tick on every machine. A hit
   meanwhile flinches the head only after the hit time, like the attack.
-- **Sounds:** `special_start` on the first tick seen in `Mode::Special` (id `specials + 1`) and
-  `special_hit` when `specials` rises (the hit tick).
+- **Sounds** (`MonsterSounds::specials[i]`, `MonsterSpecialSounds`): `start` on the first tick seen in
+  `Mode::Special` (id `specials + 1`) and `hit` when `specials` rises (the first damage tick).
 - **Committed swing** (`MonsterAttack::commit_aim`): an arc swing may commit its aim at the wind-up's
   first tick like a strike, so a slow claw is dodged by stepping round it.
 
@@ -194,8 +195,48 @@ Leap reuse as data.
   special clock. Parts are named `mark_<i>_circle`, `_rim`, `_crack_<n>`, `_rock_<n>`, `_dust`;
   `assert.monster_marks`, `assert.monster_rocks` (main boulder blocks, falling or lying) and
   `assert.monster_dust <spot> <count>` count them on this machine.
-- **Strike cue** (`MonsterSounds::special_cue`, `special_cue_seconds`): a sound at a time of the
+- **Strike cue** (`MonsterSpecialSounds::cue`, `cue_seconds`): a sound at a time of the
   special's clock (the pick strikes the ground), heard once per special, the first sight silent.
+
+### Several specials and their shapes (2026-12-07, the Crystal Behemoth)
+
+- **Several specials:** `MonsterKind::specials` lists them in priority order, each with its own clips
+  (`MonsterClips::specials`, same count, validated) and sounds (`MonsterSounds::specials`, by index).
+  Pure `pick_special`: none while `Brain::special_gap` is left (`MonsterKind::special_gap_seconds`
+  after the last special's last damage), else the first whose own cooldown is over and whose band
+  holds the target. The shared `Monster::special` (u32) says which runs or ran last, so every machine
+  plays its clips, telegraph and sounds. `monsters.special_cooldown <spot> <index> <seconds>` (where
+  the game is decided) sets one special's cooldown, so a check chooses the next;
+  `assert.monster_special <spot> <index>` on any machine.
+- **Aim** (`MonsterSpecial::aim`, `MonsterSpecialAim`): `Feet` (the marks above), `Ahead { distance }`
+  (one spot that far ahead of the feet towards the target, locked at the start), `Itself` (its own
+  feet). `spots` and `relocate` need `Feet`.
+- **Area** (`MonsterSpecial::area`, `MonsterSpecialArea`): `Circles` (above); `Box { length, width }`
+  (a rectangle centred on the one `Ahead` spot along the monster-to-spot line, pure `in_special_box`,
+  hit once at `hit_seconds` from the monster's middle, so a wall between shields; drawn with the
+  engine's `GroundRectVisual`: a fill counted by `assert.monster_marks`, four rim strips, a fill
+  growing from the monster's side to the far edge by the hit, then a short bright flash);
+  `Shockwave(MonsterShockwave { speed, width, clear_height, color, opacity })` (a ring growing from
+  the spot from the hit to `radius`; pure `shockwave_front`, `shockwave_reaches`: hurt once when the
+  band, `width` behind the front, passes under the feet while they are at most `clear_height` above
+  the ground, so a jump at the right moment clears it; a wall between the spot and the target
+  shields; standing beyond `radius` is safe. Before the hit its circle of `radius` is drawn, after it
+  the ring, `assert.monster_shockwave <spot> <shown|gone>`). No dodge immunity exists in the game: a
+  dash only moves.
+- **Stagger** (`MonsterSpecial::stagger_seconds`): circle spots hit one after another, nearest the
+  monster first (pure `spots_in_order`, `spot_hit_seconds`); each spot's telegraph runs to its own
+  hit. `MonsterSpecial::last_hit_seconds` (the last spot's hit, or the shockwave reaching its radius)
+  must fall inside the recovery (validated); the shared marks last until then.
+- **Crystals** (`MonsterMarkTelegraph::crystals`, `MonsterCrystals { count, height, width,
+  rise_seconds, rest_seconds, color, glow }`, render only): at each spot's hit `count` glowing prisms
+  burst up from below the ground (fast start, full height at `rise_seconds`), stand `rest_seconds`,
+  then go (pure `rising_crystals`). `assert.monster_crystals <spot> <count>` counts them.
+- **Releases:** `Brain::releases` holds every damage tick of the special (each staggered spot, and for
+  a shockwave the hit and each tick it reached someone); `assert.monster_releases <spot> <ticks...>`
+  checks the whole list where the game is decided.
+- **Effects after the marks go** use this machine's own clock (the animator's special clock, then frame
+  time) until `special_drawn_until`; a monster without an animator (no model) draws nothing after its
+  marks go.
 
 ## Sweeps (2026-12-07, the Lost Foreman's Pickaxe Cleave; `src/brain.rs`)
 
@@ -254,7 +295,8 @@ then gone), `assert.monster_mode <spot> <idle|notice|chase|back|windup|recover|s
 `assert.monster_release <spot> <ticks>` and `assert.monster_projectiles <spot> <count>` (ranged
 kinds, above), `assert.monster_telegraph`, `assert.monster_fragments`, `assert.monster_glow` (area
 kinds and glow curves, above), `assert.monster_mark`, `assert.monster_intangible`,
-`assert.monster_relocated` (specials, above).
+`assert.monster_relocated`, `assert.monster_releases`, `assert.monster_crystals`,
+`assert.monster_shockwave`, `assert.monster_special`, `monsters.special_cooldown` (specials, above).
 
 Animation runs in `Update` (per frame, render only). A test harness that runs ticks without frames
 (Dungeon-Crawler's `NetHarness`) steps a `MonsterAnimator` itself from the client's replicated state.

@@ -14,6 +14,7 @@ use retreat_module_monsters::*;
 mod burst;
 mod sounds;
 mod special;
+mod special_shapes;
 
 fn kind() -> MonsterKind {
     MonsterKind {
@@ -46,7 +47,8 @@ fn kind() -> MonsterKind {
         strike: None,
         sweep: None,
         area: None,
-        special: None,
+        specials: Vec::new(),
+        special_gap_seconds: 0.0,
         boss: false,
         sounds: MonsterSounds::default(),
     }
@@ -743,7 +745,7 @@ fn giant_rat() -> MonsterKind {
                 walk_back: None,
                 walk_from: 0.3,
                 run_from: 3.0,
-                special: None,
+                specials: Vec::new(),
                 attack: Some(MonsterAttackClip {
                     clip: clip("bite", 1.1),
                     hit_seconds: 0.5,

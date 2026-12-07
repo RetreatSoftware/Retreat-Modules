@@ -141,6 +141,7 @@ fn spawn_monster(world: &mut World, spot: &MonsterSpot, life: u32) -> Option<Str
             hurts: 0,
             chitters: 0,
             specials: 0,
+            special: 0,
         },
         Brain {
             home: center,

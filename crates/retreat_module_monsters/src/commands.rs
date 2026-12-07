@@ -495,3 +495,105 @@ pub(crate) fn assert_relocated_command(world: &mut World, args: &CommandArgs) ->
     }
     Ok(CommandOutcome::Continue)
 }
+
+/// `assert.monster_releases <spot> <ticks...>` (where the game is decided): every tick, counted
+/// from the start of its wind-up or special, at which its last attack dealt damage or threw, in
+/// order. A special whose spots hit one after another (`stagger_seconds`) lists each spot's tick;
+/// a shockwave lists the ticks it reached someone.
+pub(crate) fn assert_releases_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    let count = args.rest(0).len();
+    if count < 2 {
+        return Err(args.failure("expected <spot> <ticks...> (at least one tick)"));
+    }
+    let expected = (1..count)
+        .map(|index| args.parse::<u32>(index, "ticks"))
+        .collect::<Result<Vec<u32>, _>>()?;
+    let monster = spot_monster(world, args)?.ok_or_else(|| args.failure("its monster is dead"))?;
+    let brain = world
+        .get::<Brain>(monster)
+        .ok_or_else(|| args.failure("only the machine that decides the game knows its releases"))?;
+    if brain.releases != expected {
+        return Err(args.failure(format!(
+            "its last attack released at ticks {:?}, expected {expected:?} (began {} ticks ago)",
+            brain.releases, brain.windup_age
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// `assert.monster_crystals <spot> <count>`: how many erupting crystals of the spot's monster's
+/// special this machine draws now (rising at each spot's hit, standing `rest_seconds` after it).
+pub(crate) fn assert_crystals_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: usize = args.parse(1, "count")?;
+    let spot: String = args.parse(0, "spot")?;
+    let drawn = count_mark_parts::<crate::special::MonsterCrystal>(world, &spot);
+    if drawn != expected {
+        return Err(args.failure(format!(
+            "this machine draws {drawn} erupting crystals of that spot's monster, expected {expected}"
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// `assert.monster_shockwave <spot> <shown|gone>`: whether this machine draws the expanding
+/// shockwave ring of the spot's monster's special now.
+pub(crate) fn assert_shockwave_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let spot: String = args.parse(0, "spot")?;
+    let shown = count_mark_parts::<crate::special::MonsterShockwaveRing>(world, &spot) > 0;
+    shown_or_gone(args, shown, "shockwave ring")
+}
+
+/// `assert.monster_special <spot> <index>`: which of its kind's specials the spot's monster runs or
+/// ran last (the shared `Monster::special`, so a client proves it too).
+pub(crate) fn assert_special_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: u32 = args.parse(1, "index")?;
+    let entity = shown_or_fail(world, args)?[0];
+    let monster = world
+        .get::<Monster>(entity)
+        .ok_or_else(|| args.failure("the spot's entity is not a monster"))?;
+    if monster.special != expected {
+        return Err(args.failure(format!(
+            "its special is number {} (from 0), expected {expected}",
+            monster.special
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// `monsters.special_cooldown <spot> <index> <seconds>` (where the game is decided): sets how long
+/// until special `index` of the spot's monster may start again, as if it had just been used. The
+/// real cooldown rule, so a check can choose which special comes next.
+pub(crate) fn special_cooldown_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(3)?;
+    let index: usize = args.parse(1, "index")?;
+    let seconds: f32 = args.parse(2, "seconds")?;
+    if !(seconds.is_finite() && seconds >= 0.0) {
+        return Err(args.failure(format!("seconds must be 0 or more, got {seconds}")));
+    }
+    let monster = spot_monster(world, args)?.ok_or_else(|| args.failure("its monster is dead"))?;
+    let kind_id = world
+        .get::<Monster>(monster)
+        .map(|monster| monster.kind.clone())
+        .ok_or_else(|| args.failure("the spot's entity is not a monster"))?;
+    let specials = world
+        .resource::<crate::MonstersConfig>()
+        .kind(&kind_id)
+        .map_or(0, |kind| kind.specials.len());
+    if index >= specials {
+        return Err(args.failure(format!(
+            "kind `{kind_id}` has {specials} specials (numbered from 0), not number {index}"
+        )));
+    }
+    let timestep = world.resource::<Time<Fixed>>().timestep();
+    let mut brain = world
+        .get_mut::<Brain>(monster)
+        .ok_or_else(|| args.failure("only the machine that decides the game has its brain"))?;
+    if brain.special_cooldowns.len() < specials {
+        brain.special_cooldowns.resize(specials, 0);
+    }
+    brain.special_cooldowns[index] = retreat_gameplay_api::ticks_from_seconds(seconds, timestep);
+    Ok(CommandOutcome::Continue)
+}

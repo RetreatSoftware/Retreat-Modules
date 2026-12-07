@@ -23,10 +23,12 @@
 //!   [`chitter_variant`] of the same name and count, the same on every machine. Heard only within
 //!   `idle_reach` metres.
 //!
-//! - **Special** (`special_start`, `special_hit`): the start while the monster is in
-//!   `Mode::Special`, under the number of the special it leads to (`specials + 1`), and the hit
-//!   when `Monster::specials` rises (the tick the server applies its damage), the same two-cue rule
-//!   as the bite (2026-12-06, the Ironclaw Mole's burrow and eruption).
+//! - **Special** (`MonsterSounds::specials[Monster::special]`: `start`, `hit`, `cue`): the start
+//!   while the monster is in `Mode::Special`, under the number of the special it leads to
+//!   (`specials + 1`), and the hit when `Monster::specials` rises (the tick the server applies its
+//!   first damage), the same two-cue rule as the bite (2026-12-06, the Ironclaw Mole's burrow and
+//!   eruption). Each special of a kind has its own cues, picked by the shared `Monster::special`
+//!   index (2026-12-07, the Crystal Behemoth's three specials).
 //!
 //! The first sight of a monster is silent (its counts may be old). Ids:
 //! `monster_<what>/<entity name>/<count>`.
@@ -310,10 +312,14 @@ pub(crate) fn play_monster_sounds(
             continue;
         };
         let cues = &kind.sounds;
-        let cue_ticks = cues
-            .special_cue
-            .as_ref()
-            .map(|_| ticks_from_seconds(cues.special_cue_seconds, timestep));
+        // The running (or last) special's own cues: each special of a kind sounds its own.
+        let special_cues = cues.specials.get(monster.special as usize);
+        let cue_ticks = special_cues.and_then(|special| {
+            special
+                .cue
+                .as_ref()
+                .map(|_| ticks_from_seconds(special.cue_seconds, timestep))
+        });
         let (due, memory) = monster_sounds(heard.get(&entity).copied(), monster, alive, cue_ticks);
         heard.insert(entity, memory);
         for sound in due {
@@ -321,9 +327,9 @@ pub(crate) fn play_monster_sounds(
                 MonsterSound::BiteWindup(_) => cues.bite_windup.as_ref(),
                 MonsterSound::Bite(_) => cues.bite.as_ref(),
                 MonsterSound::Hurt(_) => cues.hurt.as_ref(),
-                MonsterSound::SpecialStart(_) => cues.special_start.as_ref(),
-                MonsterSound::SpecialHit(_) => cues.special_hit.as_ref(),
-                MonsterSound::SpecialCue(_) => cues.special_cue.as_ref(),
+                MonsterSound::SpecialStart(_) => special_cues.and_then(|it| it.start.as_ref()),
+                MonsterSound::SpecialHit(_) => special_cues.and_then(|it| it.hit.as_ref()),
+                MonsterSound::SpecialCue(_) => special_cues.and_then(|it| it.cue.as_ref()),
                 MonsterSound::Chitter(count) => {
                     cues.idle
                         .get(chitter_variant(cues.idle.len(), name.as_str(), count))
@@ -359,6 +365,7 @@ mod tests {
             hurts,
             chitters,
             specials: 0,
+            special: 0,
         }
     }
 
