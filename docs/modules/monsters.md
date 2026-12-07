@@ -168,6 +168,39 @@ Leap reuse as data.
 - **Committed swing** (`MonsterAttack::commit_aim`): an arc swing may commit its aim at the wind-up's
   first tick like a strike, so a slow claw is dodged by stepping round it.
 
+### Several spots and falling rocks (2026-12-07, the Lost Foreman's Cave-In)
+
+- **Spots** (`MonsterSpecial::spots`, `MonsterSpecialSpots { max_marked, extra_per_mark, spacing }`;
+  never with `relocate`): at the start the server marks the feet of the target and of up to
+  `max_marked - 1` other living players in its area within `max_range` (nearest first, pure
+  `marked_players`). Only these marks are shared (`MonsterMark`, a list). Every machine derives
+  `extra_per_mark` more spots per mark on the line from the monster's feet through the mark
+  (beyond, before, two beyond, ... `spacing` apart; pure `special_spots`), since the monster stands
+  still through the special. Extras on that line mean a side-step always leaves every circle
+  (`escape_distance`, tested: within 2 m for the foreman's numbers). At most `MAX_SPECIAL_SPOTS` (12)
+  in all, validated.
+- **Hit:** at `hit_seconds` everyone within `radius` of any spot is hurt **once** (the first circle
+  that reaches it with no wall between; `burst::area_hits`, shared with the area burst).
+- **Rocks** (`MonsterMarkTelegraph::rockfall`, `MonsterRockfall { from_seconds, height, rocks, size,
+  color }`, render only): from `from_seconds` (before the hit) `rocks` boxes per spot fall from
+  `height` and land on the hit (pure `falling_rocks`, a sunflower spread inside the circle, slightly
+  staggered). Parts are named `mark_<i>_circle`, `_rim`, `_crack_<n>`, `_rock_<n>`;
+  `assert.monster_marks <spot> <count>` and `assert.monster_rocks <spot> <count>` count them on this
+  machine.
+- **Strike cue** (`MonsterSounds::special_cue`, `special_cue_seconds`): a sound at a time of the
+  special's clock (the pick strikes the ground), heard once per special, the first sight silent.
+
+## Sweeps (2026-12-07, the Lost Foreman's Pickaxe Cleave; `src/brain.rs`)
+
+A melee kind with `MonsterKind::sweep` (`MonsterSweep { from_degrees, to_degrees, reach }`; never with
+`ranged`, `strike` or `area`; `MonsterAttack::reach` at most `sweep.reach`) hits the arc its weapon's
+tip sweeps in the clip: bearings from the front, + to its left, from where the swing starts to where
+it ends, out to the tip. The aim is committed at the wind-up's first tick. At the hit the pure
+`swing_shape` casts the combat kit's `ArcCast` centred between the two bearings (`MonsterSweep::aim`),
+as wide as they are apart, with a 0.3 m ball (`SWEEP_BALL_RADIUS`) out to the tip less the ball, one
+ray every 12 degrees or less. A side-step out of the arc or a step back beyond the tip dodges it; a
+wall stops it.
+
 ## Glow curves (2026-12-06, the Crystal Crawler; `src/looks.rs`)
 
 `MonsterModel::glow` (`MonsterGlow`, `None`: materials keep their own glow): each clip may carry a

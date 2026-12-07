@@ -43,6 +43,7 @@ fn kind() -> MonsterKind {
         model: None,
         ranged: None,
         strike: None,
+        sweep: None,
         area: None,
         special: None,
         boss: false,
@@ -1008,4 +1009,70 @@ fn a_striker_keeps_the_aim_it_wound_up_with_while_the_player_steps_aside() {
     ticks(&mut app, 11);
     ok(&mut app, "assert.monster_mode den recover");
     assert_eq!(app.world().get::<LookAngles>(miner).unwrap().yaw, aimed);
+}
+
+#[test]
+fn a_sweep_crosses_its_own_arc_out_to_the_tip_and_commits_its_aim() {
+    let mut cleaver = kind();
+    cleaver.sweep = Some(MonsterSweep {
+        from_degrees: 115.0,
+        to_degrees: -31.0,
+        reach: 1.25,
+    });
+    cleaver.attack.reach = 1.2;
+    // Facing -Z, its left is -X.
+    let shape = swing_shape(&cleaver, Vec3::NEG_Z, Vec3::NEG_X);
+    assert!((shape.arc_degrees - 146.0).abs() < 1e-4);
+    // The arc's middle is 42 degrees to its left.
+    let middle = 42.0_f32.to_radians();
+    let want = Vec3::NEG_Z * middle.cos() + Vec3::NEG_X * middle.sin();
+    assert!(shape.forward.distance(want) < 1e-5, "{}", shape.forward);
+    assert!(
+        (shape.reach + shape.radius - 1.25).abs() < 1e-5,
+        "the ball's edge at the tip"
+    );
+    assert!(
+        shape.rays >= 13,
+        "a ball every 12 degrees or less: {}",
+        shape.rays
+    );
+    let config = MonstersConfig {
+        kinds: vec![cleaver.clone()],
+        ..Default::default()
+    };
+    assert_eq!(config.problems(), Vec::<String>::new());
+    // It commits its aim like a strike: it does not turn through the wind-up.
+    let mut app = app();
+    app.insert_resource(config);
+    tick(&mut app);
+    let ada = player(&mut app, 501.0);
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den windup");
+    let rat = find(app.world_mut(), "monster_den_1").expect("the monster");
+    let yaw = app.world().get::<LookAngles>(rat).unwrap().yaw;
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_xyz(500.0, 0.9, 1.0));
+    ticks(&mut app, 10);
+    assert_eq!(app.world().get::<LookAngles>(rat).unwrap().yaw, yaw);
+    // Bad data is named.
+    let mut bad = cleaver;
+    bad.attack.reach = 2.0;
+    bad.sweep = Some(MonsterSweep {
+        from_degrees: -10.0,
+        to_degrees: 20.0,
+        reach: 1.25,
+    });
+    let problems = MonstersConfig {
+        kinds: vec![bad],
+        ..Default::default()
+    }
+    .problems()
+    .join(
+        "
+",
+    );
+    for expected in ["sweep needs from_degrees above", "beyond sweep.reach"] {
+        assert!(problems.contains(expected), "{expected}: {problems}");
+    }
 }

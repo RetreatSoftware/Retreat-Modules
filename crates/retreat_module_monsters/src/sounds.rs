@@ -52,6 +52,10 @@ pub struct MonsterSoundMemory {
     pub specials: u32,
     /// The special number whose start was heard (or would have been: the first sight).
     pub special_of: u32,
+    /// Ticks this machine has seen the special `special_of` running (0 on its first tick seen).
+    pub special_ticks: u32,
+    /// The special number whose inner cue was heard (or would have been: the first sight).
+    pub special_cue_of: u32,
 }
 
 /// One sound of a monster, with the count its id carries.
@@ -65,6 +69,8 @@ pub enum MonsterSound {
     SpecialStart(u32),
     /// A special landing.
     SpecialHit(u32),
+    /// The cue inside a special (`MonsterSounds::special_cue`), under the special's number.
+    SpecialCue(u32),
 }
 
 impl MonsterSound {
@@ -77,6 +83,7 @@ impl MonsterSound {
             MonsterSound::Chitter(_) => "monster_idle",
             MonsterSound::SpecialStart(_) => "monster_special_start",
             MonsterSound::SpecialHit(_) => "monster_special_hit",
+            MonsterSound::SpecialCue(_) => "monster_special_cue",
         }
     }
 
@@ -87,21 +94,37 @@ impl MonsterSound {
             | MonsterSound::Hurt(count)
             | MonsterSound::Chitter(count)
             | MonsterSound::SpecialStart(count)
-            | MonsterSound::SpecialHit(count) => count,
+            | MonsterSound::SpecialHit(count)
+            | MonsterSound::SpecialCue(count) => count,
         }
     }
 }
 
 /// The sounds due for `monster` given what was heard before (`None`: the first sight, silent),
-/// and the new memory. A dead monster's telegraph is not heard. Pure.
+/// and the new memory. A dead monster's telegraph is not heard. `special_cue_ticks`: the kind's
+/// cue inside its special, that many ticks after the special's first tick seen here (`None`: no
+/// cue). Pure; called once per tick.
 pub fn monster_sounds(
     heard: Option<MonsterSoundMemory>,
     monster: &Monster,
     alive: bool,
+    special_cue_ticks: Option<u32>,
 ) -> (Vec<MonsterSound>, MonsterSoundMemory) {
     let winding_up = alive && monster.mode == Mode::Windup;
     let in_special = alive && monster.mode == Mode::Special;
+    let special_of = if in_special {
+        monster.specials + 1
+    } else {
+        monster.specials
+    };
+    let special_ticks = match heard {
+        Some(before) if in_special && before.special_of == special_of => before.special_ticks + 1,
+        _ => 0,
+    };
     let now = MonsterSoundMemory {
+        special_ticks,
+        // The first sight is silent: a cue of a special seen mid-way counts as heard.
+        special_cue_of: if heard.is_none() { special_of } else { 0 },
         specials: monster.specials,
         special_of: if in_special {
             monster.specials + 1
@@ -120,6 +143,7 @@ pub fn monster_sounds(
     let Some(before) = heard else {
         return (Vec::new(), now);
     };
+    let mut special_cue_of = before.special_cue_of;
     let mut sounds = Vec::new();
     if winding_up && now.windup_of > before.windup_of {
         sounds.push(MonsterSound::BiteWindup(now.windup_of));
@@ -139,6 +163,13 @@ pub fn monster_sounds(
     if now.specials > before.specials {
         sounds.push(MonsterSound::SpecialHit(now.specials));
     }
+    if in_special
+        && special_cue_ticks.is_some_and(|cue| special_ticks >= cue)
+        && special_cue_of < special_of
+    {
+        sounds.push(MonsterSound::SpecialCue(special_of));
+        special_cue_of = special_of;
+    }
     // A rewound count is not heard again: keep the highest seen.
     let memory = MonsterSoundMemory {
         swings: now.swings.max(before.swings),
@@ -147,6 +178,8 @@ pub fn monster_sounds(
         windup_of: now.windup_of.max(before.windup_of),
         specials: now.specials.max(before.specials),
         special_of: now.special_of.max(before.special_of),
+        special_ticks,
+        special_cue_of,
     };
     (sounds, memory)
 }
@@ -257,12 +290,14 @@ pub(crate) fn play_monster_sounds(
     config: Res<MonstersConfig>,
     client: Res<NetLocalClient>,
     replaying: Res<NetReplaying>,
+    time_fixed: Res<Time<Fixed>>,
     mut heard: Local<HashMap<Entity, MonsterSoundMemory>>,
     mut sounds: ResMut<SoundEvents>,
 ) {
     if replaying.0 {
         return;
     }
+    let timestep = time_fixed.timestep();
     // Monsters are drawn in the server's past on a client.
     let time = if client.0.is_some() {
         EffectTime::RemoteView
@@ -271,12 +306,16 @@ pub(crate) fn play_monster_sounds(
     };
     for (entity, name, monster, transform, health) in &monsters {
         let alive = health.is_none_or(Health::is_alive);
-        let (due, memory) = monster_sounds(heard.get(&entity).copied(), monster, alive);
-        heard.insert(entity, memory);
         let Some(kind) = config.kind(&monster.kind) else {
             continue;
         };
         let cues = &kind.sounds;
+        let cue_ticks = cues
+            .special_cue
+            .as_ref()
+            .map(|_| ticks_from_seconds(cues.special_cue_seconds, timestep));
+        let (due, memory) = monster_sounds(heard.get(&entity).copied(), monster, alive, cue_ticks);
+        heard.insert(entity, memory);
         for sound in due {
             let cue = match sound {
                 MonsterSound::BiteWindup(_) => cues.bite_windup.as_ref(),
@@ -284,6 +323,7 @@ pub(crate) fn play_monster_sounds(
                 MonsterSound::Hurt(_) => cues.hurt.as_ref(),
                 MonsterSound::SpecialStart(_) => cues.special_start.as_ref(),
                 MonsterSound::SpecialHit(_) => cues.special_hit.as_ref(),
+                MonsterSound::SpecialCue(_) => cues.special_cue.as_ref(),
                 MonsterSound::Chitter(count) => {
                     cues.idle
                         .get(chitter_variant(cues.idle.len(), name.as_str(), count))
@@ -324,45 +364,97 @@ mod tests {
 
     #[test]
     fn the_first_sight_is_silent_even_mid_windup() {
-        let (sounds, memory) = monster_sounds(None, &rat(Mode::Windup, 3, 2, 5), true);
+        let (sounds, memory) = monster_sounds(None, &rat(Mode::Windup, 3, 2, 5), true, None);
         assert!(sounds.is_empty());
         assert_eq!(memory.windup_of, 4);
-        let (again, _) = monster_sounds(Some(memory), &rat(Mode::Windup, 3, 2, 5), true);
+        let (again, _) = monster_sounds(Some(memory), &rat(Mode::Windup, 3, 2, 5), true, None);
         assert!(again.is_empty(), "the same wind-up is not heard late");
     }
 
     #[test]
     fn the_bite_is_a_telegraph_at_the_windup_and_a_snap_at_the_hit() {
-        let (_, chasing) = monster_sounds(None, &rat(Mode::Chase, 0, 0, 0), true);
-        let (start, winding) = monster_sounds(Some(chasing), &rat(Mode::Windup, 0, 0, 0), true);
+        let (_, chasing) = monster_sounds(None, &rat(Mode::Chase, 0, 0, 0), true, None);
+        let (start, winding) =
+            monster_sounds(Some(chasing), &rat(Mode::Windup, 0, 0, 0), true, None);
         assert_eq!(start, vec![MonsterSound::BiteWindup(1)]);
-        let (during, winding) = monster_sounds(Some(winding), &rat(Mode::Windup, 0, 0, 0), true);
+        let (during, winding) =
+            monster_sounds(Some(winding), &rat(Mode::Windup, 0, 0, 0), true, None);
         assert!(during.is_empty(), "once per wind-up");
-        let (hit, recovering) = monster_sounds(Some(winding), &rat(Mode::Recover, 1, 0, 0), true);
+        let (hit, recovering) =
+            monster_sounds(Some(winding), &rat(Mode::Recover, 1, 0, 0), true, None);
         assert_eq!(hit, vec![MonsterSound::Bite(1)]);
-        let (next, _) = monster_sounds(Some(recovering), &rat(Mode::Windup, 1, 0, 0), true);
+        let (next, _) = monster_sounds(Some(recovering), &rat(Mode::Windup, 1, 0, 0), true, None);
         assert_eq!(next, vec![MonsterSound::BiteWindup(2)]);
     }
 
     #[test]
     fn hurts_and_chitters_are_heard_on_each_rise_never_on_a_rewind() {
-        let (_, seen) = monster_sounds(None, &rat(Mode::Idle, 0, 0, 0), true);
-        let (sounds, seen) = monster_sounds(Some(seen), &rat(Mode::Idle, 0, 1, 1), true);
+        let (_, seen) = monster_sounds(None, &rat(Mode::Idle, 0, 0, 0), true, None);
+        let (sounds, seen) = monster_sounds(Some(seen), &rat(Mode::Idle, 0, 1, 1), true, None);
         assert_eq!(
             sounds,
             vec![MonsterSound::Hurt(1), MonsterSound::Chitter(1)]
         );
-        let (rewound, seen) = monster_sounds(Some(seen), &rat(Mode::Idle, 0, 0, 0), true);
+        let (rewound, seen) = monster_sounds(Some(seen), &rat(Mode::Idle, 0, 0, 0), true, None);
         assert!(rewound.is_empty());
-        let (again, _) = monster_sounds(Some(seen), &rat(Mode::Idle, 0, 1, 1), true);
+        let (again, _) = monster_sounds(Some(seen), &rat(Mode::Idle, 0, 1, 1), true, None);
         assert!(again.is_empty(), "a count already heard is not heard again");
     }
 
     #[test]
     fn a_dead_monster_does_not_telegraph() {
-        let (_, seen) = monster_sounds(None, &rat(Mode::Chase, 0, 0, 0), true);
-        let (sounds, _) = monster_sounds(Some(seen), &rat(Mode::Windup, 0, 0, 0), false);
+        let (_, seen) = monster_sounds(None, &rat(Mode::Chase, 0, 0, 0), true, None);
+        let (sounds, _) = monster_sounds(Some(seen), &rat(Mode::Windup, 0, 0, 0), false, None);
         assert!(sounds.is_empty());
+    }
+
+    #[test]
+    fn the_special_cue_plays_its_ticks_after_the_start_once_and_never_on_a_late_first_sight() {
+        let special = |specials| Monster {
+            specials,
+            ..rat(Mode::Special, 0, 0, 0)
+        };
+        let (_, mut memory) = monster_sounds(None, &rat(Mode::Chase, 0, 0, 0), true, Some(3));
+        let mut heard = Vec::new();
+        for _ in 0..6 {
+            let (sounds, next) = monster_sounds(Some(memory), &special(0), true, Some(3));
+            heard.push(sounds);
+            memory = next;
+        }
+        assert_eq!(heard[0], vec![MonsterSound::SpecialStart(1)]);
+        assert!(heard[1].is_empty() && heard[2].is_empty());
+        assert_eq!(
+            heard[3],
+            vec![MonsterSound::SpecialCue(1)],
+            "3 ticks after the start"
+        );
+        assert!(heard[4].is_empty() && heard[5].is_empty(), "once");
+        // The next special counts again from its own start.
+        let (landed, memory) = monster_sounds(
+            Some(memory),
+            &rat(Mode::SpecialRecover, 0, 0, 0),
+            true,
+            Some(3),
+        );
+        assert!(landed.is_empty());
+        let mut memory = memory;
+        let mut cues = 0;
+        for tick in 0..5 {
+            let (sounds, next) = monster_sounds(Some(memory), &special(1), true, Some(3));
+            if sounds.contains(&MonsterSound::SpecialCue(2)) {
+                assert_eq!(tick, 3);
+                cues += 1;
+            }
+            memory = next;
+        }
+        assert_eq!(cues, 1);
+        // A first sight mid-special stays silent for that special.
+        let (_, mut late) = monster_sounds(None, &special(4), true, Some(3));
+        for _ in 0..6 {
+            let (sounds, next) = monster_sounds(Some(late), &special(4), true, Some(3));
+            assert!(sounds.is_empty(), "{sounds:?}");
+            late = next;
+        }
     }
 
     #[test]

@@ -391,6 +391,46 @@ pub(crate) fn assert_mark_command(world: &mut World, args: &CommandArgs) -> Comm
     shown_or_gone(args, shown, "special mark")
 }
 
+/// How many telegraph parts with marker `M` of the spot's monster this machine draws.
+fn count_mark_parts<M: Component>(world: &mut World, spot: &str) -> usize {
+    let monsters = shown_at(world, spot);
+    world
+        .query_filtered::<&crate::special::MonsterMarkOf, With<M>>()
+        .iter(world)
+        .filter(|of| monsters.contains(&of.0))
+        .count()
+}
+
+/// `assert.monster_marks <spot> <count>`: how many marked spots (circles) of the spot's monster's
+/// special this machine draws.
+pub(crate) fn assert_marks_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: usize = args.parse(1, "count")?;
+    let spot: String = args.parse(0, "spot")?;
+    let drawn = count_mark_parts::<crate::special::MonsterMarkCircle>(world, &spot);
+    if drawn != expected {
+        return Err(args.failure(format!(
+            "this machine draws {drawn} marked spots of that spot's monster, expected {expected}"
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// `assert.monster_rocks <spot> <count>`: how many falling rocks of the spot's monster's special
+/// this machine draws now.
+pub(crate) fn assert_rocks_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: usize = args.parse(1, "count")?;
+    let spot: String = args.parse(0, "spot")?;
+    let drawn = count_mark_parts::<crate::special::MonsterRock>(world, &spot);
+    if drawn != expected {
+        return Err(args.failure(format!(
+            "this machine draws {drawn} falling rocks of that spot's monster, expected {expected}"
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
 /// `assert.monster_intangible <spot> <yes|no>`: whether the spot's monster cannot be hit on this
 /// machine now (a special hiding it; the engine's shared `Intangible`).
 pub(crate) fn assert_intangible_command(world: &mut World, args: &CommandArgs) -> CommandResult {

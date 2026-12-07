@@ -77,6 +77,16 @@
 //! `MaterialGlow`). Asserts `assert.monster_telegraph`, `assert.monster_fragments`,
 //! `assert.monster_glow`; the burst's tick is `assert.monster_release` (and `assert.monster_bite`
 //! when it hurt someone).
+//!
+//! **Specials on marked spots** (`special.rs`, 2026-12-06 the Ironclaw Mole, 2026-12-07 the Lost
+//! Foreman's Cave-In): a kind with [`MonsterKind::special`] has a second attack between two ranges:
+//! the server locks marks at its start ([`MonsterMark`]: one on the target, or with
+//! [`MonsterSpecial::spots`] up to `max_marked` players in range plus extra spots derived on every
+//! machine from the marks and its feet), every machine draws a cracked-ground telegraph per spot
+//! (and falling rocks with [`MonsterMarkTelegraph::rockfall`]), and at the hit everyone on a spot
+//! is hurt once (walls shield). **Sweeps** (2026-12-07, the Pickaxe Cleave): a kind with
+//! [`MonsterKind::sweep`] commits its aim and hits an asymmetric arc between two bearings out to its
+//! weapon's tip ([`MonsterSweep`]).
 
 mod animate;
 mod brain;
@@ -109,7 +119,11 @@ pub use sounds::{
     MonsterSound, MonsterSoundMemory, chitter_gap_ticks, chitter_variant, chitters_while,
     monster_sounds,
 };
-pub use special::{CrackPiece, MonsterMark, MonsterMarkOf, mark_cracks, special_cooldown_seconds};
+pub use special::{
+    CrackPiece, MonsterMark, MonsterMarkCircle, MonsterMarkOf, MonsterRock, RockPiece,
+    escape_distance, falling_rocks, mark_cracks, marked_players, special_cooldown_seconds,
+    special_spots,
+};
 
 /// A kind's own sounds (game data; rules in `src/sounds.rs`). The default is silent: a kind
 /// without sounds behaves as before.
@@ -126,6 +140,10 @@ pub struct MonsterSounds {
     pub special_start: Option<SoundCue>,
     /// The special landing: the tick the server applies its damage (the mole erupting).
     pub special_hit: Option<SoundCue>,
+    /// A cue inside the special, `special_cue_seconds` after its start on this machine's clock
+    /// (the foreman's pick striking the ground and the rocks starting to fall, 2026-12-07).
+    pub special_cue: Option<SoundCue>,
+    pub special_cue_seconds: f32,
     /// Idle chitters (one variant per chitter; empty: none), now and then while idle or walking
     /// home.
     pub idle: Vec<SoundCue>,
@@ -143,6 +161,8 @@ impl Default for MonsterSounds {
             hurt: None,
             special_start: None,
             special_hit: None,
+            special_cue: None,
+            special_cue_seconds: 0.0,
             idle: Vec::new(),
             idle_every_seconds: 8.0,
             idle_reach: 15.0,
@@ -160,10 +180,19 @@ impl MonsterSounds {
             ("hurt", &self.hurt),
             ("special_start", &self.special_start),
             ("special_hit", &self.special_hit),
+            ("special_cue", &self.special_cue),
         ] {
             if let Err(problem) = validate_cues([cue]) {
                 problems.push(format!("{owner}: sounds.{field}: {problem}"));
             }
+        }
+        if self.special_cue.is_some()
+            && !(self.special_cue_seconds.is_finite() && self.special_cue_seconds > 0.0)
+        {
+            problems.push(format!(
+                "{owner}: sounds.special_cue_seconds must be more than 0 with a special_cue, got {}",
+                self.special_cue_seconds
+            ));
         }
         for (index, cue) in self.idle.iter().enumerate() {
             if let Err(problem) = cue.validate() {
@@ -348,6 +377,57 @@ impl MonsterStrike {
     }
 }
 
+/// Radius (metres) of the balls a [`MonsterSweep`] sweeps: their outer edge reaches the tip.
+pub const SWEEP_BALL_RADIUS: f32 = 0.3;
+
+/// A melee kind's committed sweep across a frontal arc (game data, `None`: the plain arc swing;
+/// 2026-12-07, the Lost Foreman's Pickaxe Cleave, "wide frontal swing"). The arc is the one its
+/// weapon's tip sweeps in the attack clip: from `from_degrees` to `to_degrees` (bearings off its
+/// front, to its left positive; the arc need not be centred on the front), out to `reach` metres
+/// from the body's middle (the tip's distance). The aim is committed when the wind-up begins; at the
+/// hit (the wind-up's end) balls of [`SWEEP_BALL_RADIUS`] are swept from the body's middle across
+/// the arc, their outer edge at the tip, through the combat kit's `swing_hits`: a player beyond the
+/// tip (a step back) or past the arc's side the sweep never reaches (a side-step) is not hit, and a
+/// wall between stops a ball. One source: the bearings and the reach are measured from the clip at
+/// export (Dungeon-Crawler: `cleave_arc` in the clips' json).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterSweep {
+    pub from_degrees: f32,
+    pub to_degrees: f32,
+    pub reach: f32,
+}
+
+impl MonsterSweep {
+    /// Every problem of the sweep data (empty when valid), naming `owner`.
+    pub fn problems(&self, owner: &str) -> Vec<String> {
+        let mut problems = Vec::new();
+        if !(self.reach.is_finite() && self.reach > SWEEP_BALL_RADIUS) {
+            problems.push(format!(
+                "{owner}: sweep.reach must be more than the ball radius {SWEEP_BALL_RADIUS}, got {}",
+                self.reach
+            ));
+        }
+        let arc = self.from_degrees - self.to_degrees;
+        if !(self.from_degrees.is_finite() && self.to_degrees.is_finite() && arc > 0.0)
+            || arc > 360.0
+        {
+            problems.push(format!(
+                "{owner}: sweep needs from_degrees above to_degrees, at most 360 apart, got {} and {}",
+                self.from_degrees, self.to_degrees
+            ));
+        }
+        problems
+    }
+
+    /// The arc's middle as a horizontal direction for a body facing `forward` (unit, horizontal)
+    /// with `left` its left, and the arc's width in degrees (pure).
+    pub fn aim(&self, forward: Vec3, left: Vec3) -> (Vec3, f32) {
+        let middle = ((self.from_degrees + self.to_degrees) / 2.0).to_radians();
+        let direction = forward * middle.cos() + left * middle.sin();
+        (direction, self.from_degrees - self.to_degrees)
+    }
+}
+
 /// The ground circle every client sees while an area attack winds up (render only; a full disc, its
 /// rim and a disc growing from the middle to the rim as the hit time comes).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -478,6 +558,41 @@ pub struct MonsterMarkTelegraph {
     pub crack_glow: f32,
     /// Metres: a crack's width.
     pub crack_width: f32,
+    /// Rocks seen falling onto each spot before the hit (`None`: none; 2026-12-07, the Lost
+    /// Foreman's Cave-In).
+    pub rockfall: Option<MonsterRockfall>,
+}
+
+/// Rocks falling onto every spot of a special (render only, every machine, from the special's own
+/// clock): from `from_seconds` after the start they drop from `height` metres above the spot with
+/// a quickening fall and touch the ground at the hit, then go. `rocks` per spot, each a box
+/// `size` metres wide, spread inside the spot's circle (pure `special::falling_rocks`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterRockfall {
+    pub from_seconds: f32,
+    pub height: f32,
+    pub rocks: u32,
+    pub size: f32,
+    /// Colour (sRGB) of the rocks.
+    pub color: [f32; 3],
+}
+
+/// The most spots one special may mark (a guard: every spot is a telegraph on every client).
+pub const MAX_SPECIAL_SPOTS: u32 = 12;
+
+/// A special that marks several spots (game data, `None`: one mark on the target's feet; 2026-12-07,
+/// the Lost Foreman's Cave-In, "rocks fall on marked tiles"). At the start the server marks the feet
+/// of up to `max_marked` living players within `max_range` in the monster's area (the nearest
+/// first; the target is always among them), and every machine adds `extra_per_mark` spots on the
+/// line from the monster through each mark, alternately beyond it and before it, `spacing` metres
+/// apart (pure `special::special_spots`). The extras lie along that line, so a step to the side
+/// always leaves them: never more than can be dodged. Only the marks are shared; the extras are
+/// derived from them and the monster's place (it stands still through the special).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MonsterSpecialSpots {
+    pub max_marked: u32,
+    pub extra_per_mark: u32,
+    pub spacing: f32,
 }
 
 /// A special that takes the monster somewhere else (game data; 2026-12-06, the Ironclaw Mole's
@@ -514,6 +629,8 @@ pub struct MonsterSpecial {
     pub radius: f32,
     pub telegraph: MonsterMarkTelegraph,
     pub relocate: Option<MonsterRelocate>,
+    /// Several marked spots (`None`: one, on the target's feet).
+    pub spots: Option<MonsterSpecialSpots>,
 }
 
 impl MonsterSpecial {
@@ -581,6 +698,37 @@ impl MonsterSpecial {
                 "{owner}: special.telegraph.crack_width must be more than 0 with cracks, got {}",
                 telegraph.crack_width
             ));
+        }
+        if let Some(spots) = &self.spots {
+            let total = spots.max_marked * (1 + spots.extra_per_mark);
+            if spots.max_marked == 0 || total > MAX_SPECIAL_SPOTS {
+                problems.push(format!(
+                    "{owner}: special.spots needs 1 to {MAX_SPECIAL_SPOTS} spots in all \
+                     (max_marked x (1 + extra_per_mark)), got {spots:?}"
+                ));
+            }
+            if spots.extra_per_mark > 0 && !(spots.spacing.is_finite() && spots.spacing > 0.0) {
+                problems.push(format!(
+                    "{owner}: special.spots.spacing must be more than 0 with extra spots, got {}",
+                    spots.spacing
+                ));
+            }
+            if self.relocate.is_some() {
+                problems.push(format!(
+                    "{owner}: special has `spots` and `relocate`: it cannot move to several marks"
+                ));
+            }
+        }
+        if let Some(rocks) = &telegraph.rockfall {
+            let ordered = rocks.from_seconds >= 0.0 && rocks.from_seconds < self.hit_seconds;
+            let sized = rocks.height > 0.0 && rocks.size > 0.0 && rocks.rocks > 0;
+            if !(ordered && sized && rocks.height.is_finite() && rocks.size.is_finite()) {
+                problems.push(format!(
+                    "{owner}: special.telegraph.rockfall needs 0 <= from_seconds < hit_seconds {}, \
+                     a height, a size and at least one rock, got {rocks:?}",
+                    self.hit_seconds
+                ));
+            }
         }
         if let Some(relocate) = &self.relocate {
             let times = [
@@ -733,6 +881,9 @@ pub struct MonsterKind {
     pub ranged: Option<MonsterRanged>,
     /// A melee kind's committed strike on a spot (`None`: the arc swing; never with `ranged`).
     pub strike: Option<MonsterStrike>,
+    /// A melee kind's committed sweep across the arc its weapon's tip sweeps (`None`: the arc
+    /// swing; never with `ranged`, `strike` or `area`).
+    pub sweep: Option<MonsterSweep>,
     /// An area attack around it (`None`: it swings, strikes or shoots; never with `ranged` or
     /// `strike`).
     pub area: Option<MonsterArea>,
@@ -1051,6 +1202,22 @@ impl MonstersConfig {
                     ));
                 }
             }
+            if let Some(sweep) = &kind.sweep {
+                let owner = format!("monster kind `{}`", kind.id);
+                problems.extend(sweep.problems(&owner));
+                if kind.ranged.is_some() || kind.strike.is_some() || kind.area.is_some() {
+                    problems.push(format!(
+                        "{owner} has `sweep` with `ranged`, `strike` or `area`: a kind attacks one way"
+                    ));
+                }
+                if kind.attack.reach > sweep.reach {
+                    problems.push(format!(
+                        "{owner}: attack.reach {} is beyond sweep.reach {}: it would wind up at a \
+                         player its sweep cannot reach",
+                        kind.attack.reach, sweep.reach
+                    ));
+                }
+            }
             if let Some(area) = &kind.area {
                 problems.extend(
                     area.problems(&format!("monster kind `{}`", kind.id), kind.attack.reach),
@@ -1250,6 +1417,16 @@ impl Plugin for MonstersModulePlugin {
                 "assert.monster_mark",
                 "assert.monster_mark <spot> <shown|gone>",
                 commands::assert_mark_command,
+            )
+            .register_command(
+                "assert.monster_marks",
+                "assert.monster_marks <spot> <count>",
+                commands::assert_marks_command,
+            )
+            .register_command(
+                "assert.monster_rocks",
+                "assert.monster_rocks <spot> <count>",
+                commands::assert_rocks_command,
             )
             .register_command(
                 "assert.monster_intangible",

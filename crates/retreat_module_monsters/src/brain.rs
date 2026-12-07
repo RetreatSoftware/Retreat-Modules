@@ -288,8 +288,9 @@ pub(crate) struct Brain {
     pub cooldown: u32,
     /// Ticks until its special may start again (counted from its last special's hit).
     pub special_cooldown: u32,
-    /// The spot its current special marked (the target's feet at the start), until the hit.
-    pub mark: Option<Vec3>,
+    /// The spots its current special marked (players' feet at the start, the target's first),
+    /// until the hit; empty otherwise.
+    pub marks: Vec<Vec3>,
     /// The wind-up age at which its last special moved it to the mark, and its feet there
     /// (`assert.monster_relocated`).
     pub relocated: Option<(u32, Vec3)>,
@@ -423,6 +424,7 @@ pub(crate) fn think(world: &mut World) {
             notice_ticks: ticks_from_seconds(kind.notice_seconds, timestep),
             keep_distance: kind.ranged.as_ref().map(|ranged| ranged.keep_distance),
             commit_aim: kind.attack.commit_aim
+                || kind.sweep.is_some()
                 || kind.ranged.is_some()
                 || kind.strike.is_some()
                 || kind.area.is_some(),
@@ -447,10 +449,30 @@ pub(crate) fn think(world: &mut World) {
         ) {
             brain.windup_age += 1;
         }
-        // The special's start: the target's feet are marked, locked until the hit.
+        // The special's start: the target's feet (and with `spots` the nearest other players' in
+        // range) are marked, locked until the hit.
         if starts(Mode::Special) {
-            let players = *world.resource::<CharacterSize>();
-            brain.mark = target.map(|target| players.feet(target));
+            let players_size = *world.resource::<CharacterSize>();
+            let in_area: Vec<Vec3> = players
+                .iter()
+                .filter(|(_, at)| areas.at(*at).map(|a| a.id.0.clone()) == area)
+                .map(|(_, at)| *at)
+                .collect();
+            let special = kind.special.as_ref();
+            brain.marks = target
+                .map(|target| {
+                    crate::special::marked_players(
+                        special.and_then(|special| special.spots.as_ref()),
+                        special.map_or(0.0, |special| special.max_range),
+                        position,
+                        target,
+                        &in_area,
+                    )
+                    .into_iter()
+                    .map(|at| players_size.feet(at))
+                    .collect()
+                })
+                .unwrap_or_default();
             brain.relocated = None;
         }
         // Chasing runs; walking home and backing away each go at their own pace.
@@ -597,9 +619,20 @@ pub struct SwingShape {
 }
 
 /// The melee hit of `kind` facing `forward` (`left` its left), pure: a committed strike sweeps
-/// one ball of its radius from the body to its spot; otherwise the arc swing of the attack's arc,
-/// 0.3 m balls out to its reach plus 0.3 m.
+/// one ball of its radius from the body to its spot; a sweep crosses its own arc (centred between
+/// its two bearings) with balls whose outer edge reaches its tip; otherwise the arc swing of the
+/// attack's arc, 0.3 m balls out to its reach plus 0.3 m.
 pub fn swing_shape(kind: &crate::MonsterKind, forward: Vec3, left: Vec3) -> SwingShape {
+    if let Some(sweep) = &kind.sweep {
+        let (direction, arc) = sweep.aim(forward, left);
+        return SwingShape {
+            forward: direction,
+            arc_degrees: arc,
+            reach: sweep.reach - crate::SWEEP_BALL_RADIUS,
+            radius: crate::SWEEP_BALL_RADIUS,
+            rays: (arc / 12.0).ceil() as u32 + 1,
+        };
+    }
     match &kind.strike {
         Some(strike) => {
             let (direction, distance) = strike.aim(forward, left);

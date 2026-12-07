@@ -2,10 +2,15 @@
 //! its band starts it, the player's feet are marked and stay marked when the player moves, the
 //! monster turns intangible and is moved to the mark while hidden, the hit lands on the mark exactly
 //! at its hit time (not one tick before), then it recovers and waits its cooldown; the cracked
-//! telegraph shows from the start to the hit; a basic swipe commits its aim.
+//! telegraph shows from the start to the hit; a basic swipe commits its aim; a Cave-In marks
+//! several players, hits each spot's players once, and a side-step dodges it; a wall between an
+//! extra spot and a player inside its circle shields the player.
 
 use bevy::prelude::*;
-use retreat_engine_api::{BoxVisual, DiscVisual, Intangible, PhysicsTeleport, run_command_line};
+use retreat_engine_api::{
+    BoxVisual, CastHit, DiscVisual, Intangible, PhysicsCaster, PhysicsTeleport, RayCast, ShapeCast,
+    run_command_line,
+};
 use retreat_gameplay_api::*;
 use retreat_module_monsters::*;
 
@@ -20,6 +25,7 @@ fn telegraph() -> MonsterMarkTelegraph {
         crack_color: [1.0, 0.45, 0.12],
         crack_glow: 1.5,
         crack_width: 0.06,
+        rockfall: None,
     }
 }
 
@@ -43,6 +49,7 @@ fn burrower() -> MonsterKind {
                 intangible_from: 1.3,
                 intangible_until: 1.8,
             }),
+            spots: None,
         }),
         ..kind()
     }
@@ -78,10 +85,11 @@ fn a_player_in_its_band_is_marked_and_the_hit_lands_on_the_mark_at_its_hit_time(
     let mark = app
         .world()
         .get::<MonsterMark>(mole)
-        .copied()
+        .cloned()
         .expect("marked");
+    assert_eq!(mark.0.len(), 1, "one mark without spots");
     assert!(
-        mark.0.distance(Vec3::new(506.0, 0.0, 0.0)) < 1e-4,
+        mark.0[0].distance(Vec3::new(506.0, 0.0, 0.0)) < 1e-4,
         "the player's feet: {mark:?}"
     );
     // The player steps 1 m aside: the mark stays where it was (locked at the start).
@@ -96,7 +104,7 @@ fn a_player_in_its_band_is_marked_and_the_hit_lands_on_the_mark_at_its_hit_time(
     ok(&mut app, "assert.monster_intangible den yes");
     let teleport = *app.world().get::<PhysicsTeleport>(mole).expect("moved");
     let size = CharacterSize::default();
-    assert!(teleport.0.distance(mark.0 + Vec3::Y * size.height / 2.0) < 1e-4);
+    assert!(teleport.0.distance(mark.0[0] + Vec3::Y * size.height / 2.0) < 1e-4);
     assert_eq!(
         app.world().get::<MonsterMark>(mole),
         Some(&mark),
@@ -198,7 +206,7 @@ fn the_cracked_telegraph_shows_on_the_mark_from_the_start_to_the_hit() {
     tick(&mut app);
     app.world_mut().run_schedule(Update);
     ok(&mut app, "assert.monster_mark den shown");
-    let circle = find(app.world_mut(), "monster_den_1/mark_circle").expect("circle");
+    let circle = find(app.world_mut(), "monster_den_1/mark_0_circle").expect("circle");
     let disc = *app.world().get::<DiscVisual>(circle).unwrap();
     assert_eq!((disc.radius, disc.inner_radius), (1.8, 0.0));
     let at = app.world().get::<Transform>(circle).unwrap().translation;
@@ -206,10 +214,10 @@ fn the_cracked_telegraph_shows_on_the_mark_from_the_start_to_the_hit() {
         at.distance(Vec3::new(506.0, 0.03, 0.0)) < 1e-3,
         "on the mark: {at}"
     );
-    let crack = find(app.world_mut(), "monster_den_1/mark_crack_0").expect("a crack");
+    let crack = find(app.world_mut(), "monster_den_1/mark_0_crack_0").expect("a crack");
     assert!(app.world().get::<BoxVisual>(crack).is_some());
     assert!(
-        find(app.world_mut(), "monster_den_1/mark_crack_14").is_some(),
+        find(app.world_mut(), "monster_den_1/mark_0_crack_14").is_some(),
         "5 cracks of 3"
     );
     ticks(&mut app, 128);
@@ -234,6 +242,88 @@ fn a_committed_swipe_does_not_turn_through_its_wind_up() {
         .insert(Transform::from_xyz(500.0, 0.9, 1.0));
     ticks(&mut app, 10);
     assert_eq!(app.world().get::<LookAngles>(mole).unwrap().yaw, yaw);
+}
+
+/// A Cave-In: from 3 to 10 m it marks up to two players and two extra spots on each one's line, 1.2 m
+/// circles 2 m apart; rocks fall from 1.3 s; the hit at 2.0 s.
+fn caver() -> MonsterKind {
+    let mut kind = burrower();
+    let mut special = kind.special.unwrap();
+    special.relocate = None;
+    special.radius = 1.2;
+    special.spots = Some(MonsterSpecialSpots {
+        max_marked: 2,
+        extra_per_mark: 2,
+        spacing: 2.0,
+    });
+    special.telegraph.rockfall = Some(MonsterRockfall {
+        from_seconds: 1.3,
+        height: 4.0,
+        rocks: 3,
+        size: 0.3,
+        color: [0.4, 0.35, 0.3],
+    });
+    kind.special = Some(special);
+    kind
+}
+
+fn named_player(app: &mut App, name: &str, at: Vec3) -> Entity {
+    app.world_mut()
+        .spawn((
+            Name::new(name.to_string()),
+            PlayerId(0),
+            Transform::from_translation(at),
+            Health::full(100),
+            CombatFaction::Player,
+        ))
+        .id()
+}
+
+#[test]
+fn a_cave_in_marks_the_players_in_range_hits_every_spot_once_and_a_side_step_dodges_it() {
+    let mut app = burrower_app(caver());
+    tick(&mut app);
+    // Bea is nearest (5 m: the target), Ada 6 m, Cal 7 m (beyond the two marked).
+    let bea = named_player(&mut app, "bea", Vec3::new(504.0, 0.9, 3.0));
+    let ada = named_player(&mut app, "ada", Vec3::new(506.0, 0.9, 0.0));
+    let cal = named_player(&mut app, "cal", Vec3::new(507.0, 0.9, 0.0));
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den special");
+    let caver = monster(&mut app);
+    let marks = app
+        .world()
+        .get::<MonsterMark>(caver)
+        .cloned()
+        .expect("marked");
+    assert_eq!(marks.0.len(), 2, "the two nearest: {marks:?}");
+    assert!(
+        marks.0[0].distance(Vec3::new(504.0, 0.0, 3.0)) < 1e-4,
+        "the target first"
+    );
+    assert!(marks.0[1].distance(Vec3::new(506.0, 0.0, 0.0)) < 1e-4);
+    app.world_mut().run_schedule(Update);
+    ok(&mut app, "assert.monster_marks den 6");
+    ok(&mut app, "assert.monster_rocks den 0");
+    // Bea steps 1.5 m to the side of her line (from the monster through her): out of all spots.
+    let side = Vec3::new(-0.6, 0.0, 0.8) * 1.5;
+    app.world_mut()
+        .entity_mut(bea)
+        .insert(Transform::from_translation(
+            Vec3::new(504.0, 0.9, 3.0) + side,
+        ));
+    ticks(&mut app, 127);
+    assert!(hits(&app).is_empty(), "not one tick before");
+    tick(&mut app);
+    ok(&mut app, "assert.monster_release den 128");
+    // Ada stands on her mark; Cal on two overlapping spots (Ada's and its extra beyond): once.
+    let mut landed = hits(&app);
+    landed.sort();
+    let mut expected = vec![(ada, 14), (cal, 14)];
+    expected.sort();
+    assert_eq!(landed, expected, "bea {bea:?}");
+    app.world_mut().run_schedule(Update);
+    ok(&mut app, "assert.monster_marks den 0");
+    ok(&mut app, "assert.monster_mark den gone");
 }
 
 #[test]
@@ -261,4 +351,69 @@ fn invalid_special_data_is_reported() {
     ] {
         assert!(problems.contains(expected), "{expected}: {problems}");
     }
+}
+
+/// A `rock` body stands in every ray that starts beyond x 507.5 (the extra spot beyond the mark at
+/// 508): a wall between that spot and anyone near it.
+fn rock_beyond_ray(world: &mut World, ray: &RayCast) -> Option<CastHit> {
+    if ray.origin.x < 507.5 {
+        return None;
+    }
+    let entity = find(world, "rock")?;
+    Some(CastHit {
+        entity,
+        name: "rock".to_string(),
+        distance: 0.3,
+        point: ray.origin,
+        normal: Vec3::X,
+    })
+}
+
+fn no_shape(_: &mut World, _: &ShapeCast) -> Option<CastHit> {
+    None
+}
+
+/// Ada is marked at 506 (extras at 504 and 508); she steps to 507.6, out of her own circle (1.6 m)
+/// and inside the extra spot's at 508 (0.4 m). Without a wall it hits her; with a rock between that
+/// spot and her it does not (the area burst's wall rule).
+fn cave_in_on_an_extra_spot(wall: bool) -> Vec<(Entity, u32)> {
+    let mut app = burrower_app(caver());
+    if wall {
+        app.insert_resource(PhysicsCaster {
+            ray: rock_beyond_ray,
+            shape: no_shape,
+        });
+        app.world_mut()
+            .spawn((Name::new("rock"), Transform::from_xyz(508.0, 0.9, 0.0)));
+    }
+    tick(&mut app);
+    let ada = named_player(&mut app, "ada", Vec3::new(506.0, 0.9, 0.0));
+    tick(&mut app);
+    ok(&mut app, "assert.monster_mode den special");
+    app.world_mut().run_schedule(Update);
+    ok(&mut app, "assert.monster_marks den 3");
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_xyz(507.6, 0.9, 0.0));
+    ticks(&mut app, 128);
+    ok(&mut app, "assert.monster_release den 128");
+    let landed = hits(&app);
+    assert!(
+        landed.iter().all(|(target, _)| *target == ada),
+        "{landed:?}"
+    );
+    landed
+}
+
+#[test]
+fn a_cave_in_extra_spot_hits_a_player_in_its_circle_unless_a_wall_stands_between() {
+    assert_eq!(
+        cave_in_on_an_extra_spot(false).len(),
+        1,
+        "the extra spot hits"
+    );
+    assert!(
+        cave_in_on_an_extra_spot(true).is_empty(),
+        "the rock shields the player from that spot"
+    );
 }

@@ -76,6 +76,20 @@ pub(crate) fn burst_hits(
     radius: f32,
     damage: u32,
 ) -> Vec<Entity> {
+    area_hits(world, attacker, &[(middle, feet)], radius, damage)
+}
+
+/// The hit of several circles at once (a special's marked spots, `special.rs`): each `(middle,
+/// feet)` circle of `radius` hurts the combatants inside it that no wall hides from its middle,
+/// and **a combatant inside several is hit once** (one `HitRequested`, from the first circle that
+/// reaches it). Returns them, sorted by name. Where the game is decided.
+pub(crate) fn area_hits(
+    world: &mut World,
+    attacker: Entity,
+    circles: &[(Vec3, Vec3)],
+    radius: f32,
+    damage: u32,
+) -> Vec<Entity> {
     let mut query = world.query_filtered::<(Entity, &Name, &Transform), (
         With<CombatFaction>,
         Without<RetiredEntity>,
@@ -91,13 +105,15 @@ pub(crate) fn burst_hits(
     exclude.extend(dead_combatants(world));
     let mut hit = Vec::new();
     for (_, target, at) in combatants {
-        if target == attacker
-            || !in_burst(feet, radius, at)
-            || !may_harm(world, Some(attacker), target)
-            || behind_a_wall(world, middle, at, &exclude)
-        {
+        if target == attacker || !may_harm(world, Some(attacker), target) {
             continue;
         }
+        let reached_from = circles.iter().find(|(middle, feet)| {
+            in_burst(*feet, radius, at) && !behind_a_wall(world, *middle, at, &exclude)
+        });
+        let Some((middle, _)) = reached_from.copied() else {
+            continue;
+        };
         world.write_message(HitRequested {
             target,
             attacker: Some(attacker),
