@@ -254,5 +254,9 @@ pub fn monster_glow(
             material: material.clone(),
             factor: dark,
         });
-    MaterialGlow(full_parts.chain(dark_parts).collect())
+    let own_parts = glow
+        .own_factors(&playing)
+        .into_iter()
+        .map(|(material, factor)| MaterialGlowFactor { material, factor });
+    MaterialGlow(full_parts.chain(dark_parts).chain(own_parts).collect())
 }

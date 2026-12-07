@@ -225,6 +225,7 @@ fn glowing_rat() -> MonsterKind {
         full_materials: vec!["crystal".to_string()],
         dark_materials: vec!["eyes".to_string()],
         full_factor: 3.0,
+        own_curves: Vec::new(),
     });
     rat
 }
@@ -263,6 +264,7 @@ fn a_glow_curve_is_sampled_between_frames_and_mixed_by_weight() {
         full_materials: vec!["m".to_string()],
         dark_materials: Vec::new(),
         full_factor: 3.0,
+        own_curves: Vec::new(),
     };
     assert_eq!(glow.sample("a", 0.05), Some(0.5));
     assert_eq!(
@@ -279,4 +281,40 @@ fn a_glow_curve_is_sampled_between_frames_and_mixed_by_weight() {
     assert_eq!(glow.factors(1.0), (3.0, 1.0));
     assert_eq!(glow.factors(0.5), (2.0, 1.0));
     assert_eq!(glow.factors(-0.5), (0.5, 0.5));
+}
+
+#[test]
+fn a_material_with_its_own_curves_follows_them_not_the_shared_one() {
+    let glow = MonsterGlow {
+        fps: 10.0,
+        curves: vec![("a".to_string(), vec![1.0])],
+        full_materials: vec!["shared".to_string()],
+        dark_materials: Vec::new(),
+        full_factor: 3.0,
+        own_curves: vec![
+            MonsterMaterialCurves {
+                material: "gem".to_string(),
+                curves: vec![
+                    ("a".to_string(), vec![0.0, 0.5]),
+                    ("death".to_string(), vec![-1.0]),
+                ],
+            },
+            MonsterMaterialCurves {
+                material: "eyes".to_string(),
+                curves: vec![("a".to_string(), vec![-0.5])],
+            },
+        ],
+    };
+    assert_eq!(glow.problems("glow"), Vec::<String>::new());
+    let playing = [("a".to_string(), 1.0, 0.1)];
+    assert_eq!(glow_curve_value(&glow, &playing), 1.0);
+    assert_eq!(
+        glow.own_factors(&playing),
+        [("gem".to_string(), 2.0), ("eyes".to_string(), 0.5)]
+    );
+    let dying = [("death".to_string(), 1.0, 0.3)];
+    assert_eq!(glow.own_factors(&dying)[0], ("gem".to_string(), 0.0));
+    let mut bad = glow.clone();
+    bad.own_curves[1].curves[0].1 = vec![1.5];
+    assert!(bad.problems("glow").join(" ").contains("eyes"));
 }

@@ -1017,8 +1017,9 @@ impl MonsterSpecial {
 /// frame from -1 to 1: 0 is the material's own glow, 1 full, -1 dark. The curves of the clips the
 /// whole body shows are mixed by their weights (pure [`glow_curve_value`]); `full_materials` follow
 /// the whole curve and `dark_materials` only its dark half (eyes that go out on death but never
-/// flare).
-#[derive(Debug, Clone, PartialEq)]
+/// flare). `own_curves` gives a material its own curves instead (2026-12-07, the Crystal
+/// Behemoth's crystals, gem and eyes each brighten their own way), following the whole curve.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct MonsterGlow {
     /// Frames per second of the curves (the clips' own frame rate).
     pub fps: f32,
@@ -1030,6 +1031,43 @@ pub struct MonsterGlow {
     pub dark_materials: Vec<String>,
     /// The emissive multiple a curve value of 1 means (the material's own glow is 1).
     pub full_factor: f32,
+    /// Materials with curves of their own (whole curve, `full_factor`), each clip's curve by name.
+    pub own_curves: Vec<MonsterMaterialCurves>,
+}
+
+/// One material's own glow curves (clip name and curve, -1 to 1 per frame at `MonsterGlow::fps`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MonsterMaterialCurves {
+    pub material: String,
+    pub curves: Vec<(String, Vec<f32>)>,
+}
+
+/// The curve of `clip` in `curves` at `seconds` and `fps` (linear between frames, held after the
+/// last), `None` when the clip has no curve. Pure.
+fn sample_curves(curves: &[(String, Vec<f32>)], fps: f32, clip: &str, seconds: f32) -> Option<f32> {
+    let (_, curve) = curves.iter().find(|(name, _)| name == clip)?;
+    let last = curve.len().checked_sub(1)?;
+    let frame = (seconds.max(0.0) * fps).min(last as f32);
+    let below = frame.floor() as usize;
+    let above = (below + 1).min(last);
+    let blend = frame - below as f32;
+    Some(curve[below] + (curve[above] - curve[below]) * blend)
+}
+
+/// The curves of `clips` (name, weight, time) in `curves` mixed by weight; clips without a curve
+/// count as 0. Pure.
+fn mixed_curves(curves: &[(String, Vec<f32>)], fps: f32, clips: &[(String, f32, f32)]) -> f32 {
+    let total: f32 = clips.iter().map(|(_, weight, _)| weight.max(0.0)).sum();
+    if total <= 0.0 {
+        return 0.0;
+    }
+    clips
+        .iter()
+        .map(|(clip, weight, time)| {
+            weight.max(0.0) * sample_curves(curves, fps, clip, *time).unwrap_or(0.0)
+        })
+        .sum::<f32>()
+        / total
 }
 
 impl MonsterGlow {
@@ -1048,10 +1086,22 @@ impl MonsterGlow {
                 self.full_factor
             ));
         }
-        if self.full_materials.is_empty() && self.dark_materials.is_empty() {
+        if self.full_materials.is_empty()
+            && self.dark_materials.is_empty()
+            && self.own_curves.is_empty()
+        {
             problems.push(format!("{owner}: glow names no material"));
         }
-        for (clip, curve) in &self.curves {
+        let own = self.own_curves.iter().flat_map(|own| {
+            own.curves
+                .iter()
+                .map(move |(clip, curve)| (format!("{clip}` of `{}", own.material), curve))
+        });
+        let shared = self
+            .curves
+            .iter()
+            .map(|(clip, curve)| (clip.clone(), curve));
+        for (clip, curve) in shared.chain(own) {
             if curve.is_empty() {
                 problems.push(format!("{owner}: glow curve of `{clip}` is empty"));
             }
@@ -1064,16 +1114,22 @@ impl MonsterGlow {
         problems
     }
 
+    /// The emissive multiple of each material with its own curves for the clips the whole body
+    /// shows (name, weight, time). Pure.
+    pub fn own_factors(&self, clips: &[(String, f32, f32)]) -> Vec<(String, f32)> {
+        self.own_curves
+            .iter()
+            .map(|own| {
+                let value = mixed_curves(&own.curves, self.fps, clips);
+                (own.material.clone(), self.factors(value).0)
+            })
+            .collect()
+    }
+
     /// The curve of `clip` at `seconds` (linear between frames, held after the last), `None` when
     /// the clip has no curve. Pure.
     pub fn sample(&self, clip: &str, seconds: f32) -> Option<f32> {
-        let (_, curve) = self.curves.iter().find(|(name, _)| name == clip)?;
-        let last = curve.len().checked_sub(1)?;
-        let frame = (seconds.max(0.0) * self.fps).min(last as f32);
-        let below = frame.floor() as usize;
-        let above = (below + 1).min(last);
-        let blend = frame - below as f32;
-        Some(curve[below] + (curve[above] - curve[below]) * blend)
+        sample_curves(&self.curves, self.fps, clip, seconds)
     }
 
     /// The emissive multiples of the full and the dark materials for a curve value. Pure.
@@ -1091,15 +1147,7 @@ impl MonsterGlow {
 /// The glow curve value of what the whole body shows: the curves of `clips` (name, weight, time;
 /// only whole-body clips) mixed by weight; clips without a curve count as 0. Pure.
 pub fn glow_curve_value(glow: &MonsterGlow, clips: &[(String, f32, f32)]) -> f32 {
-    let total: f32 = clips.iter().map(|(_, weight, _)| weight.max(0.0)).sum();
-    if total <= 0.0 {
-        return 0.0;
-    }
-    clips
-        .iter()
-        .map(|(clip, weight, time)| weight.max(0.0) * glow.sample(clip, *time).unwrap_or(0.0))
-        .sum::<f32>()
-        / total
+    mixed_curves(&glow.curves, glow.fps, clips)
 }
 
 /// A kind of monster (game data; the testbed's are placeholders).

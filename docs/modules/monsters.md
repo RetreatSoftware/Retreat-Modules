@@ -258,6 +258,9 @@ curves of the clips the whole body shows (the animator's base layer, or a pose) 
 (full_factor - 1)` for a positive value and `1 + v` below 0, `dark_materials` only the dark half
 (eyes that go out in death but never flare). Written as the engine's `MaterialGlow` on the monster,
 every machine, render only. `assert.monster_glow <spot> <material> <min> <max>`.
+`MonsterGlow::own_curves` (`MonsterMaterialCurves`, 2026-12-07, the Crystal Behemoth: its crystals,
+gem and eyes each brighten their own way) gives a material curves of its own, mixed the same way and
+following the whole curve (`MonsterGlow::own_factors`).
 
 ## Sounds (2026-12-03, the giant rat; `src/sounds.rs`)
 
