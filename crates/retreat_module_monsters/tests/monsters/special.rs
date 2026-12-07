@@ -257,11 +257,15 @@ fn caver() -> MonsterKind {
         spacing: 2.0,
     });
     special.telegraph.rockfall = Some(MonsterRockfall {
-        from_seconds: 1.3,
-        height: 4.0,
-        rocks: 3,
-        size: 0.3,
+        from_seconds: 1.65,
+        height: 6.0,
+        rocks: 2,
+        size: 0.9,
         color: [0.4, 0.35, 0.3],
+        rest_seconds: 0.4,
+        dust_seconds: 0.5,
+        dust_color: [0.5, 0.45, 0.4],
+        dust_opacity: 0.6,
     });
     kind.special = Some(special);
     kind

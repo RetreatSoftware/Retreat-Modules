@@ -120,7 +120,7 @@ pub use sounds::{
     monster_sounds,
 };
 pub use special::{
-    CrackPiece, MonsterMark, MonsterMarkCircle, MonsterMarkOf, MonsterRock, RockPiece,
+    CrackPiece, MonsterDust, MonsterMark, MonsterMarkCircle, MonsterMarkOf, MonsterRock, RockPiece,
     escape_distance, falling_rocks, mark_cracks, marked_players, special_cooldown_seconds,
     special_spots,
 };
@@ -563,18 +563,37 @@ pub struct MonsterMarkTelegraph {
     pub rockfall: Option<MonsterRockfall>,
 }
 
-/// Rocks falling onto every spot of a special (render only, every machine, from the special's own
-/// clock): from `from_seconds` after the start they drop from `height` metres above the spot with
-/// a quickening fall and touch the ground at the hit, then go. `rocks` per spot, each a box
-/// `size` metres wide, spread inside the spot's circle (pure `special::falling_rocks`).
+/// Boulders falling onto every spot of a special (render only, every machine, from the special's own
+/// clock; 2026-12-07, the Lost Foreman's Cave-In; after the orchestrator's review, "rocks fall on the
+/// marked tiles" must read as a cave-in, not pebbles). From `from_seconds` after the start (shortly
+/// before the hit) `rocks` boulders per spot drop from `height` metres above it (out of view,
+/// through the ceiling) with a quickening fall and land on the spot at the hit; each is a chunk
+/// about `size` metres across (a main block and a smaller one fused to it, tilted). At the hit a
+/// dust burst grows out of every spot and debris flies off it for `dust_seconds`; the boulders lie
+/// `rest_seconds`, then everything goes (not a lasting hazard). Pure rules: `special::falling_rocks`,
+/// `special::impact_dust`, `special::impact_debris`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MonsterRockfall {
     pub from_seconds: f32,
     pub height: f32,
     pub rocks: u32,
     pub size: f32,
-    /// Colour (sRGB) of the rocks.
+    /// Colour (sRGB) of the boulders and the debris.
     pub color: [f32; 3],
+    /// Seconds the boulders lie on the spot after the hit before they go.
+    pub rest_seconds: f32,
+    /// Seconds the dust burst and the debris last after the hit; the dust's colour (sRGB) and its
+    /// opacity at the hit (it fades to nothing).
+    pub dust_seconds: f32,
+    pub dust_color: [f32; 3],
+    pub dust_opacity: f32,
+}
+
+impl MonsterRockfall {
+    /// Seconds after the hit until nothing of the rockfall is drawn any more.
+    pub fn after_hit_seconds(&self) -> f32 {
+        self.rest_seconds.max(self.dust_seconds)
+    }
 }
 
 /// The most spots one special may mark (a guard: every spot is a telegraph on every client).
@@ -722,10 +741,15 @@ impl MonsterSpecial {
         if let Some(rocks) = &telegraph.rockfall {
             let ordered = rocks.from_seconds >= 0.0 && rocks.from_seconds < self.hit_seconds;
             let sized = rocks.height > 0.0 && rocks.size > 0.0 && rocks.rocks > 0;
-            if !(ordered && sized && rocks.height.is_finite() && rocks.size.is_finite()) {
+            let after = [rocks.rest_seconds, rocks.dust_seconds, rocks.dust_opacity];
+            let after_ok = after.iter().all(|value| value.is_finite() && *value >= 0.0)
+                && rocks.dust_opacity <= 1.0;
+            let finite = rocks.height.is_finite() && rocks.size.is_finite();
+            if !(ordered && sized && after_ok && finite) {
                 problems.push(format!(
                     "{owner}: special.telegraph.rockfall needs 0 <= from_seconds < hit_seconds {}, \
-                     a height, a size and at least one rock, got {rocks:?}",
+                     a height, a size, at least one rock, rest and dust seconds >= 0 and a \
+                     dust opacity in 0..=1, got {rocks:?}",
                     self.hit_seconds
                 ));
             }
@@ -1427,6 +1451,11 @@ impl Plugin for MonstersModulePlugin {
                 "assert.monster_rocks",
                 "assert.monster_rocks <spot> <count>",
                 commands::assert_rocks_command,
+            )
+            .register_command(
+                "assert.monster_dust",
+                "assert.monster_dust <spot> <count>",
+                commands::assert_dust_command,
             )
             .register_command(
                 "assert.monster_intangible",

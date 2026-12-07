@@ -24,8 +24,11 @@
 //!   between its two numbers from the monster's name and special count ([`special_cooldown_seconds`]).
 //! - **Telegraph** (render only, every machine, from the shared mode and marks): on every spot a
 //!   circle of the hit's radius, its rim, and cracks from the middle growing to the rim as the hit
-//!   nears ([`mark_cracks`]), from the start to the hit; with a [`MonsterRockfall`] its rocks fall
-//!   onto every spot from `from_seconds` and touch the ground at the hit ([`falling_rocks`]).
+//!   nears ([`mark_cracks`]), from the start to the hit; with a [`MonsterRockfall`] boulders fall
+//!   onto every spot from `from_seconds` and land at the hit ([`falling_rocks`]), a dust burst and
+//!   debris come off every spot at the hit ([`impact_dust`], [`impact_debris`]), and the boulders
+//!   lie a moment, then go. The spots are remembered after the shared marks go at the hit, so the
+//!   impact is drawn where they fell.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -57,8 +60,26 @@ const CRACK_SEGMENTS: u32 = 3;
 const CRACK_BEND_DEGREES: f32 = 22.0;
 /// The share of a crack's full length shown at the start (it grows to 1 at the hit).
 const CRACK_START_SHARE: f32 = 0.3;
-/// How far from a spot's middle the rocks fall, as a share of its radius (inside the circle).
-const ROCK_SPREAD: f32 = 0.6;
+/// How far from a spot's middle the boulders land, as a share of its radius (inside the circle).
+const ROCK_SPREAD: f32 = 0.45;
+/// A boulder's block proportions (width, height, depth as shares of its size) and its tilt
+/// (radians), so it reads as a chunk of rock and not a die; the second, smaller block fused to it
+/// (share of the size, where it sits as shares of the size, its own turn).
+const BOULDER_SHAPE: Vec3 = Vec3::new(1.0, 0.72, 0.86);
+const BOULDER_TILT: f32 = 0.32;
+const BOULDER_CHIP_SHARE: f32 = 0.62;
+const BOULDER_CHIP_OFFSET: Vec3 = Vec3::new(0.28, 0.2, -0.18);
+const BOULDER_CHIP_TURN: f32 = 0.8;
+/// How far the dust burst grows (shares of the spot's radius: at the hit and at its end) and how
+/// high its puff stands above the ground at the hit (share of the boulder size).
+const DUST_START_SHARE: f32 = 0.7;
+const DUST_END_SHARE: f32 = 1.6;
+/// Debris per spot thrown off at the hit: its size (share of the boulder size), how far out it
+/// flies (share of the spot's radius) and how high its arc goes (metres).
+const DEBRIS_PER_SPOT: u32 = 6;
+const DEBRIS_SIZE_SHARE: f32 = 0.16;
+const DEBRIS_REACH_SHARE: f32 = 1.5;
+const DEBRIS_ARC: f32 = 0.7;
 
 /// The spots a monster's special marked (shared; on the monster from the special's start to its
 /// hit): the players' feet in the start tick, the target's first.
@@ -77,9 +98,14 @@ pub struct MonsterMarkOf(pub Entity);
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct MonsterMarkCircle;
 
-/// Marks a falling rock of a special's telegraph (`assert.monster_rocks` counts them).
+/// Marks a boulder of a special's telegraph, falling or lying (`assert.monster_rocks` counts them;
+/// a boulder's fused second block carries no mark).
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct MonsterRock;
+
+/// Marks the impact dust burst of one spot (`assert.monster_dust` counts them).
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct MonsterDust;
 
 /// One straight piece of a crack: its middle (relative to the mark, on the ground plane), its
 /// direction as a yaw about the up axis (0 runs along +Z) and its length.
@@ -90,12 +116,22 @@ pub struct CrackPiece {
     pub length: f32,
 }
 
-/// One falling rock: where its middle is (relative to the spot's ground), its yaw and its size.
+/// One block of a boulder or one piece of debris: where its middle is (relative to the spot's
+/// ground), how it is turned, its box size and whether it is a boulder's main block (counted by
+/// `assert.monster_rocks`) or a fused block or debris.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RockPiece {
     pub offset: Vec3,
-    pub yaw: f32,
-    pub size: f32,
+    pub rotation: Quat,
+    pub size: Vec3,
+    pub main: bool,
+}
+
+/// The impact dust of one spot: a disc on the ground of `radius` at `opacity`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DustPuff {
+    pub radius: f32,
+    pub opacity: f32,
 }
 
 /// A number from `name` and `count`, the same on every machine and platform (FNV-1a). Pure.
@@ -243,38 +279,131 @@ pub fn mark_cracks(
     pieces
 }
 
-/// The rocks falling onto one spot of `radius`, `seconds` after the special's start: none before
-/// the rockfall's `from_seconds` or from the hit on; between, `rocks` boxes spread inside the
-/// circle (a sunflower spiral), each falling from `height` with a quickening fall (the height
-/// left is `height * (1 - share^2)`), its bottom touching the ground at the hit. Pure.
+/// The boulders of one spot of `radius`, `seconds` after the special's start: none before the
+/// rockfall's `from_seconds`; until the hit `rocks` boulders spread inside the circle (a sunflower
+/// spiral), each falling from `height` with a quickening fall (the height left is
+/// `height * (1 - share^2)`, a little staggered), its bottom touching the ground at the hit; then
+/// lying on the ground for `rest_seconds`; then none. Each boulder is two blocks: a main block of
+/// `size` (tilted, [`BOULDER_SHAPE`]) and a smaller one fused to it. Pure.
 pub fn falling_rocks(
     rockfall: &MonsterRockfall,
     radius: f32,
     seconds: f32,
     hit_seconds: f32,
 ) -> Vec<RockPiece> {
-    if seconds < rockfall.from_seconds || seconds >= hit_seconds {
+    if seconds < rockfall.from_seconds || seconds >= hit_seconds + rockfall.rest_seconds {
         return Vec::new();
     }
-    let share = (seconds - rockfall.from_seconds) / (hit_seconds - rockfall.from_seconds);
+    let share =
+        ((seconds - rockfall.from_seconds) / (hit_seconds - rockfall.from_seconds)).min(1.0);
     let drop = rockfall.height * (1.0 - share * share);
     let golden = std::f32::consts::PI * (3.0 - 5.0_f32.sqrt());
-    (0..rockfall.rocks)
+    let mut pieces = Vec::new();
+    for index in 0..rockfall.rocks {
+        let along = ((index as f32 + 0.5) / rockfall.rocks as f32).sqrt();
+        let angle = golden * index as f32 + 0.6;
+        let out = radius * ROCK_SPREAD * along;
+        // Boulders differ a little in size and start a little apart in height.
+        let size = rockfall.size * (0.8 + 0.4 * ((index * 7) % 5) as f32 / 4.0);
+        let stagger = rockfall.height * 0.15 * ((index * 3) % 4) as f32 / 3.0 * (1.0 - share);
+        let block = BOULDER_SHAPE * size;
+        let rotation = Quat::from_rotation_y(angle * 1.7)
+            * Quat::from_rotation_x(BOULDER_TILT * if index % 2 == 0 { 1.0 } else { -1.0 })
+            * Quat::from_rotation_z(BOULDER_TILT * 0.6);
+        // The bottom of the tilted block touches the ground at the hit.
+        let lowest = block_half_height(block, rotation);
+        let middle = Vec3::new(
+            ops::sin(angle) * out,
+            drop + stagger + lowest,
+            ops::cos(angle) * out,
+        );
+        pieces.push(RockPiece {
+            offset: middle,
+            rotation,
+            size: block,
+            main: true,
+        });
+        let chip = Vec3::splat(BOULDER_CHIP_SHARE * size) * BOULDER_SHAPE.zxy();
+        let chip_rotation = rotation * Quat::from_rotation_y(BOULDER_CHIP_TURN);
+        let chip_middle = middle + rotation * (BOULDER_CHIP_OFFSET * size);
+        // Never below the ground once landed.
+        let chip_floor = block_half_height(chip, chip_rotation);
+        pieces.push(RockPiece {
+            offset: Vec3::new(
+                chip_middle.x,
+                chip_middle.y.max(chip_floor + drop),
+                chip_middle.z,
+            ),
+            rotation: chip_rotation,
+            size: chip,
+            main: false,
+        });
+    }
+    pieces
+}
+
+/// Half the vertical extent of a box of `size` turned by `rotation` (how high its middle must
+/// stand for its lowest corner to touch the ground). Pure.
+fn block_half_height(size: Vec3, rotation: Quat) -> f32 {
+    let half = size / 2.0;
+    [rotation * Vec3::X, rotation * Vec3::Y, rotation * Vec3::Z]
+        .iter()
+        .zip([half.x, half.y, half.z])
+        .map(|(axis, extent)| axis.y.abs() * extent)
+        .sum()
+}
+
+/// The dust burst of one spot of `radius`, `seconds` after the special's start: from the hit for
+/// `dust_seconds`, a disc growing from [`DUST_START_SHARE`] to [`DUST_END_SHARE`] of the radius
+/// (fast first) while its opacity fades from `dust_opacity` to nothing; `None` outside. Pure.
+pub fn impact_dust(
+    rockfall: &MonsterRockfall,
+    radius: f32,
+    seconds: f32,
+    hit_seconds: f32,
+) -> Option<DustPuff> {
+    let since = seconds - hit_seconds;
+    if since < 0.0 || since >= rockfall.dust_seconds {
+        return None;
+    }
+    let share = since / rockfall.dust_seconds;
+    let grow = 1.0 - (1.0 - share) * (1.0 - share);
+    Some(DustPuff {
+        radius: radius * (DUST_START_SHARE + (DUST_END_SHARE - DUST_START_SHARE) * grow),
+        opacity: rockfall.dust_opacity * (1.0 - share),
+    })
+}
+
+/// The debris of one spot of `radius`, `seconds` after the special's start: from the hit for
+/// `dust_seconds`, [`DEBRIS_PER_SPOT`] small chunks thrown out from the middle in even directions,
+/// out to [`DEBRIS_REACH_SHARE`] of the radius along a [`DEBRIS_ARC`]-high arc, back on the ground
+/// at the end; none outside. Pure.
+pub fn impact_debris(
+    rockfall: &MonsterRockfall,
+    radius: f32,
+    seconds: f32,
+    hit_seconds: f32,
+) -> Vec<RockPiece> {
+    let since = seconds - hit_seconds;
+    if since < 0.0 || since >= rockfall.dust_seconds {
+        return Vec::new();
+    }
+    let share = since / rockfall.dust_seconds;
+    let size = rockfall.size * DEBRIS_SIZE_SHARE;
+    (0..DEBRIS_PER_SPOT)
         .map(|index| {
-            let along = ((index as f32 + 0.5) / rockfall.rocks as f32).sqrt();
-            let angle = golden * index as f32;
-            let out = radius * ROCK_SPREAD * along;
-            // Rocks differ a little in size and start a little apart in height.
-            let size = rockfall.size * (0.75 + 0.5 * ((index * 7) % 5) as f32 / 4.0);
-            let stagger = rockfall.height * 0.15 * ((index * 3) % 4) as f32 / 3.0 * (1.0 - share);
+            let angle = std::f32::consts::TAU * index as f32 / DEBRIS_PER_SPOT as f32 + 0.3;
+            let out = radius * (0.3 + (DEBRIS_REACH_SHARE - 0.3) * share);
+            let up = DEBRIS_ARC * 4.0 * share * (1.0 - share);
             RockPiece {
                 offset: Vec3::new(
                     ops::sin(angle) * out,
-                    drop + stagger + size / 2.0,
+                    up + size / 2.0,
                     ops::cos(angle) * out,
                 ),
-                yaw: angle * 1.7,
-                size,
+                rotation: Quat::from_rotation_y(angle) * Quat::from_rotation_x(share * 6.0),
+                size: Vec3::splat(size),
+                main: false,
             }
         })
         .collect()
@@ -365,6 +494,9 @@ enum PartVisual {
     Rim(DiscVisual),
     Crack(BoxVisual),
     Rock(BoxVisual),
+    /// A boulder's fused block or a piece of debris (not counted).
+    Chip(BoxVisual),
+    Dust(DiscVisual),
 }
 
 /// The parts of one monster's mark telegraph (local, render only), in [`mark_parts`]' order, and
@@ -373,32 +505,79 @@ enum PartVisual {
 pub(crate) struct MarkParts {
     entities: Vec<Entity>,
     names: Vec<String>,
+    /// The spots they were drawn on, kept to draw the impact after the shared marks go.
+    spots: Vec<Vec3>,
 }
 
 fn rgb(color: [f32; 3]) -> Color {
     Color::srgb(color[0], color[1], color[2])
 }
 
-/// Seconds since the special began on this machine, from the animator (0 without one).
-fn special_seconds(animator: Option<&MonsterAnimator>) -> f32 {
-    animator
-        .and_then(|animator| animator.special_seconds)
-        .unwrap_or(0.0)
+/// Seconds since the special began on this machine, from the animator (`None` without one or once
+/// its special's clips are over).
+fn special_seconds(animator: Option<&MonsterAnimator>) -> Option<f32> {
+    animator.and_then(|animator| animator.special_seconds)
 }
 
-/// Every part of a special's telegraph at `seconds` after its start: per spot its circle, rim,
-/// crack pieces and falling rocks. Pure.
+/// Every part of a special's telegraph at `seconds` after its start: per spot, before the hit, its
+/// circle, rim and crack pieces; with a rockfall its boulders (falling, then lying), and from the hit
+/// its dust burst and debris. Pure.
 fn mark_parts(special: &MonsterSpecial, spots: &[Vec3], seconds: f32) -> Vec<MarkPart> {
     let telegraph = special.telegraph;
     let color = rgb(telegraph.color);
     let progress = (seconds / special.hit_seconds).clamp(0.0, 1.0);
     let cracks = mark_cracks(&telegraph, special.radius, progress);
+    let before_hit = seconds < special.hit_seconds;
     let rocks = telegraph.rockfall.map_or(Vec::new(), |rockfall| {
-        falling_rocks(&rockfall, special.radius, seconds, special.hit_seconds)
+        let mut rocks = falling_rocks(&rockfall, special.radius, seconds, special.hit_seconds);
+        rocks.extend(impact_debris(
+            &rockfall,
+            special.radius,
+            seconds,
+            special.hit_seconds,
+        ));
+        rocks
     });
+    let dust = telegraph
+        .rockfall
+        .and_then(|rockfall| impact_dust(&rockfall, special.radius, seconds, special.hit_seconds));
     let mut parts = Vec::new();
     for (index, spot) in spots.iter().enumerate() {
         let ground = Transform::from_translation(*spot + Vec3::Y * MARK_LIFT);
+        if let (Some(rockfall), Some(dust)) = (telegraph.rockfall, dust) {
+            parts.push(MarkPart {
+                name: format!("mark_{index}_dust"),
+                transform: ground,
+                visual: PartVisual::Dust(DiscVisual {
+                    radius: dust.radius,
+                    inner_radius: 0.0,
+                    color: rgb(rockfall.dust_color),
+                    opacity: dust.opacity,
+                }),
+            });
+        }
+        if let Some(rockfall) = telegraph.rockfall {
+            for (rock, piece) in rocks.iter().enumerate() {
+                let visual = BoxVisual {
+                    size: piece.size,
+                    color: rgb(rockfall.color),
+                    glow: 0.0,
+                };
+                parts.push(MarkPart {
+                    name: format!("mark_{index}_rock_{rock}"),
+                    transform: Transform::from_translation(*spot + piece.offset)
+                        .with_rotation(piece.rotation),
+                    visual: if piece.main {
+                        PartVisual::Rock(visual)
+                    } else {
+                        PartVisual::Chip(visual)
+                    },
+                });
+            }
+        }
+        if !before_hit {
+            continue;
+        }
         parts.push(MarkPart {
             name: format!("mark_{index}_circle"),
             transform: ground,
@@ -431,26 +610,13 @@ fn mark_parts(special: &MonsterSpecial, spots: &[Vec3], seconds: f32) -> Vec<Mar
                 }),
             });
         }
-        if let Some(rockfall) = telegraph.rockfall {
-            for (rock, piece) in rocks.iter().enumerate() {
-                parts.push(MarkPart {
-                    name: format!("mark_{index}_rock_{rock}"),
-                    transform: Transform::from_translation(*spot + piece.offset)
-                        .with_rotation(Quat::from_rotation_y(piece.yaw)),
-                    visual: PartVisual::Rock(BoxVisual {
-                        size: Vec3::splat(piece.size),
-                        color: rgb(rockfall.color),
-                        glow: 0.0,
-                    }),
-                });
-            }
-        }
     }
     parts
 }
 
-/// Draws each special's telegraph on every spot from its start to its hit and takes it away after
-/// (every machine).
+/// Draws each special's telegraph on every spot from its start to its hit, and a rockfall's
+/// impact until it is over (from the spots kept here: the shared marks go at the hit), then takes
+/// it away (every machine).
 // A system: its queries are its input.
 #[allow(clippy::type_complexity)]
 pub(crate) fn show_marks(
@@ -484,15 +650,28 @@ pub(crate) fn show_marks(
         let Some(special) = kind.special else {
             continue;
         };
-        let Some(MonsterMark(marks)) = mark else {
-            continue;
+        let alive = health.is_none_or(|health| health.is_alive());
+        let seconds = special_seconds(animator);
+        let spots = match mark {
+            Some(MonsterMark(marks)) if monster.mode == Mode::Special && alive => {
+                let feet = kind.body(*players).feet(transform.translation);
+                special_spots(special.spots.as_ref(), feet, marks)
+            }
+            // The marks went at the hit: the rockfall's impact plays on where it fell, by this
+            // machine's own special clock (which may also still be a little before the hit).
+            _ => {
+                let lasting = special.telegraph.rockfall.is_some_and(|rockfall| {
+                    seconds.is_some_and(|seconds| {
+                        seconds < special.hit_seconds + rockfall.after_hit_seconds()
+                    })
+                });
+                match shown.get(&entity) {
+                    Some(kept) if lasting && alive => kept.spots.clone(),
+                    _ => continue,
+                }
+            }
         };
-        if monster.mode != Mode::Special || health.is_some_and(|health| !health.is_alive()) {
-            continue;
-        }
-        let feet = kind.body(*players).feet(transform.translation);
-        let spots = special_spots(special.spots.as_ref(), feet, marks);
-        let parts = mark_parts(&special, &spots, special_seconds(animator));
+        let parts = mark_parts(&special, &spots, seconds.unwrap_or(0.0));
         let names: Vec<String> = parts.iter().map(|part| part.name.clone()).collect();
         let entities = match shown.remove(&entity) {
             Some(kept) if kept.names == names => kept.entities,
@@ -522,6 +701,12 @@ pub(crate) fn show_marks(
                             PartVisual::Rock(visual) => {
                                 spawned.insert((*visual, MonsterRock));
                             }
+                            PartVisual::Chip(visual) => {
+                                spawned.insert(*visual);
+                            }
+                            PartVisual::Dust(disc) => {
+                                spawned.insert((*disc, MonsterDust));
+                            }
                         }
                         spawned.id()
                     })
@@ -530,7 +715,7 @@ pub(crate) fn show_marks(
         };
         for (part, wanted_part) in entities.iter().zip(&parts) {
             match &wanted_part.visual {
-                PartVisual::Circle(disc) | PartVisual::Rim(disc) => {
+                PartVisual::Circle(disc) | PartVisual::Rim(disc) | PartVisual::Dust(disc) => {
                     if let Ok((mut at, mut visual)) = discs.get_mut(*part) {
                         if *at != wanted_part.transform {
                             *at = wanted_part.transform;
@@ -540,7 +725,9 @@ pub(crate) fn show_marks(
                         }
                     }
                 }
-                PartVisual::Crack(wanted_box) | PartVisual::Rock(wanted_box) => {
+                PartVisual::Crack(wanted_box)
+                | PartVisual::Rock(wanted_box)
+                | PartVisual::Chip(wanted_box) => {
                     if let Ok((mut at, mut visual)) = boxes.get_mut(*part) {
                         if *at != wanted_part.transform {
                             *at = wanted_part.transform;
@@ -552,7 +739,14 @@ pub(crate) fn show_marks(
                 }
             }
         }
-        wanted.insert(entity, MarkParts { entities, names });
+        wanted.insert(
+            entity,
+            MarkParts {
+                entities,
+                names,
+                spots,
+            },
+        );
     }
     for (monster, parts) in shown.iter() {
         if !wanted.contains_key(monster) {
@@ -734,39 +928,100 @@ mod tests {
         assert!(escape_distance(&lone, radius, Vec3::Z * 5.0) <= radius + 0.06);
     }
 
-    #[test]
-    fn rocks_fall_from_the_rockfall_start_and_touch_the_ground_at_the_hit() {
-        let rockfall = MonsterRockfall {
-            from_seconds: 1.3,
-            height: 4.0,
-            rocks: 4,
-            size: 0.3,
+    fn rockfall() -> MonsterRockfall {
+        MonsterRockfall {
+            from_seconds: 1.65,
+            height: 6.0,
+            rocks: 2,
+            size: 0.9,
             color: [0.4, 0.4, 0.4],
-        };
+            rest_seconds: 0.4,
+            dust_seconds: 0.5,
+            dust_color: [0.5, 0.45, 0.4],
+            dust_opacity: 0.6,
+        }
+    }
+
+    fn mains(pieces: &[RockPiece]) -> Vec<RockPiece> {
+        pieces.iter().copied().filter(|piece| piece.main).collect()
+    }
+
+    /// The lowest point of a turned box, relative to the spot's ground.
+    fn bottom(piece: &RockPiece) -> f32 {
+        piece.offset.y - block_half_height(piece.size, piece.rotation)
+    }
+
+    #[test]
+    fn boulders_fall_from_out_of_view_land_at_the_hit_lie_a_moment_then_go() {
+        let rockfall = rockfall();
         assert!(
-            falling_rocks(&rockfall, 1.1, 1.2, 2.0).is_empty(),
+            falling_rocks(&rockfall, 1.1, 1.6, 2.0).is_empty(),
             "not yet"
         );
+        let high = mains(&falling_rocks(&rockfall, 1.1, 1.65, 2.0));
+        let mid = mains(&falling_rocks(&rockfall, 1.1, 1.825, 2.0));
+        let low = mains(&falling_rocks(&rockfall, 1.1, 1.999, 2.0));
+        let landed = mains(&falling_rocks(&rockfall, 1.1, 2.0, 2.0));
+        let resting = mains(&falling_rocks(&rockfall, 1.1, 2.39, 2.0));
+        assert_eq!(high.len(), 2, "two boulders a spot");
         assert!(
-            falling_rocks(&rockfall, 1.1, 2.0, 2.0).is_empty(),
-            "landed: gone"
+            falling_rocks(&rockfall, 1.1, 2.4, 2.0).is_empty(),
+            "gone after the rest"
         );
-        let high = falling_rocks(&rockfall, 1.1, 1.3, 2.0);
-        let low = falling_rocks(&rockfall, 1.1, 1.999, 2.0);
-        assert_eq!(high.len(), 4);
-        for (start, end) in high.iter().zip(&low) {
-            assert!(start.offset.y >= 4.0, "{start:?}");
-            let bottom = end.offset.y - end.size / 2.0;
+        for index in 0..2 {
             assert!(
-                bottom < 0.05,
-                "near the ground just before the hit: {end:?}"
+                bottom(&high[index]) >= 6.0 - 1e-3,
+                "out of view first: {:?}",
+                high[index]
             );
-            let out = Vec2::new(end.offset.x, end.offset.z).length();
-            assert!(out + end.size <= 1.1, "inside the circle: {end:?}");
+            assert!(
+                bottom(&low[index]) < 0.05,
+                "near the ground just before the hit"
+            );
+            assert!(
+                bottom(&landed[index]).abs() < 1e-3,
+                "on the ground at the hit"
+            );
+            assert_eq!(landed[index], resting[index], "lying still");
+            // Boulder-sized: most of a metre, half the circle's width or so.
+            let across = landed[index].size.x.max(landed[index].size.z);
+            assert!((0.6..=1.2).contains(&across), "{across}");
+            let out = Vec2::new(landed[index].offset.x, landed[index].offset.z).length();
+            assert!(
+                out + across / 2.0 <= 1.1 + 0.15,
+                "on the spot: {:?}",
+                landed[index]
+            );
         }
         // The fall quickens: it drops more in its second half.
-        let mid = falling_rocks(&rockfall, 1.1, 1.65, 2.0);
         assert!(high[0].offset.y - mid[0].offset.y < mid[0].offset.y - low[0].offset.y);
+        // Each boulder is two fused blocks, never below the ground once landed.
+        let all = falling_rocks(&rockfall, 1.1, 2.0, 2.0);
+        assert_eq!(all.len(), 4);
+        for piece in &all {
+            assert!(bottom(piece) > -1e-3, "{piece:?}");
+        }
+    }
+
+    #[test]
+    fn the_impact_dust_grows_and_fades_and_the_debris_flies_out_and_lands() {
+        let rockfall = rockfall();
+        assert_eq!(impact_dust(&rockfall, 1.1, 1.99, 2.0), None);
+        assert!(impact_debris(&rockfall, 1.1, 1.99, 2.0).is_empty());
+        let start = impact_dust(&rockfall, 1.1, 2.0, 2.0).expect("at the hit");
+        let later = impact_dust(&rockfall, 1.1, 2.4, 2.0).expect("still");
+        assert!((start.opacity - 0.6).abs() < 1e-5);
+        assert!(later.radius > start.radius && later.opacity < start.opacity);
+        assert!(later.radius > 1.1, "beyond the circle");
+        assert_eq!(impact_dust(&rockfall, 1.1, 2.5, 2.0), None, "over");
+        let rising = impact_debris(&rockfall, 1.1, 2.25, 2.0);
+        assert_eq!(rising.len(), DEBRIS_PER_SPOT as usize);
+        assert!(
+            rising
+                .iter()
+                .all(|piece| !piece.main && piece.offset.y > 0.5)
+        );
+        assert!(impact_debris(&rockfall, 1.1, 2.5, 2.0).is_empty());
     }
 
     #[test]
@@ -780,13 +1035,7 @@ mod tests {
             cooldown_seconds: [8.0, 14.0],
             radius: 1.1,
             telegraph: MonsterMarkTelegraph {
-                rockfall: Some(MonsterRockfall {
-                    from_seconds: 1.3,
-                    height: 4.0,
-                    rocks: 3,
-                    size: 0.3,
-                    color: [0.4, 0.4, 0.4],
-                }),
+                rockfall: Some(rockfall()),
                 ..telegraph()
             },
             relocate: None,
@@ -804,7 +1053,23 @@ mod tests {
             2 * 6 * 3
         );
         assert_eq!(count(&early, |v| matches!(v, PartVisual::Rock(_))), 0);
-        let falling = mark_parts(&special, &spots, 1.5);
-        assert_eq!(count(&falling, |v| matches!(v, PartVisual::Rock(_))), 6);
+        let falling = mark_parts(&special, &spots, 1.8);
+        assert_eq!(count(&falling, |v| matches!(v, PartVisual::Rock(_))), 4);
+        assert_eq!(count(&falling, |v| matches!(v, PartVisual::Chip(_))), 4);
+        assert_eq!(count(&falling, |v| matches!(v, PartVisual::Dust(_))), 0);
+        // At the impact: no circle any more, the boulders down, dust and debris on every spot.
+        let impact = mark_parts(&special, &spots, 2.1);
+        assert_eq!(count(&impact, |v| matches!(v, PartVisual::Circle(_))), 0);
+        assert_eq!(count(&impact, |v| matches!(v, PartVisual::Crack(_))), 0);
+        assert_eq!(count(&impact, |v| matches!(v, PartVisual::Rock(_))), 4);
+        assert_eq!(count(&impact, |v| matches!(v, PartVisual::Dust(_))), 2);
+        assert_eq!(
+            count(&impact, |v| matches!(v, PartVisual::Chip(_))),
+            4 + 2 * DEBRIS_PER_SPOT as usize
+        );
+        assert!(
+            mark_parts(&special, &spots, 2.5).is_empty(),
+            "cleared quickly"
+        );
     }
 }

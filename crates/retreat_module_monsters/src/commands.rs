@@ -416,8 +416,8 @@ pub(crate) fn assert_marks_command(world: &mut World, args: &CommandArgs) -> Com
     Ok(CommandOutcome::Continue)
 }
 
-/// `assert.monster_rocks <spot> <count>`: how many falling rocks of the spot's monster's special
-/// this machine draws now.
+/// `assert.monster_rocks <spot> <count>`: how many boulders of the spot's monster's special this
+/// machine draws now (falling before the hit, lying on the spots for `rest_seconds` after it).
 pub(crate) fn assert_rocks_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(2)?;
     let expected: usize = args.parse(1, "count")?;
@@ -426,6 +426,21 @@ pub(crate) fn assert_rocks_command(world: &mut World, args: &CommandArgs) -> Com
     if drawn != expected {
         return Err(args.failure(format!(
             "this machine draws {drawn} falling rocks of that spot's monster, expected {expected}"
+        )));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// `assert.monster_dust <spot> <count>`: how many impact dust bursts of the spot's monster's
+/// special this machine draws now (one per spot, from the hit for the rockfall's `dust_seconds`).
+pub(crate) fn assert_dust_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: usize = args.parse(1, "count")?;
+    let spot: String = args.parse(0, "spot")?;
+    let drawn = count_mark_parts::<crate::special::MonsterDust>(world, &spot);
+    if drawn != expected {
+        return Err(args.failure(format!(
+            "this machine draws {drawn} impact dust bursts of that spot's monster, expected {expected}"
         )));
     }
     Ok(CommandOutcome::Continue)

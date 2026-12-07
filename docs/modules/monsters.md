@@ -181,12 +181,19 @@ Leap reuse as data.
   in all, validated.
 - **Hit:** at `hit_seconds` everyone within `radius` of any spot is hurt **once** (the first circle
   that reaches it with no wall between; `burst::area_hits`, shared with the area burst).
-- **Rocks** (`MonsterMarkTelegraph::rockfall`, `MonsterRockfall { from_seconds, height, rocks, size,
-  color }`, render only): from `from_seconds` (before the hit) `rocks` boxes per spot fall from
-  `height` and land on the hit (pure `falling_rocks`, a sunflower spread inside the circle, slightly
-  staggered). Parts are named `mark_<i>_circle`, `_rim`, `_crack_<n>`, `_rock_<n>`;
-  `assert.monster_marks <spot> <count>` and `assert.monster_rocks <spot> <count>` count them on this
-  machine.
+- **Boulders and the impact** (`MonsterMarkTelegraph::rockfall`, `MonsterRockfall { from_seconds,
+  height, rocks, size, color, rest_seconds, dust_seconds, dust_color, dust_opacity }`, render only;
+  reworked 2026-12-07 after the orchestrator's review: small pebbles did not read as a cave-in):
+  from `from_seconds` (shortly before the hit) `rocks` boulders per spot, each a tilted block about
+  `size` across with a smaller block fused to it, fall from `height` (out of view, through the
+  ceiling) with a quickening fall and land on the spot at the hit (pure `falling_rocks`, inside the
+  circle, slightly staggered). From the hit the circle, rim and cracks go; a dust disc grows out past
+  the circle and fades over `dust_seconds` (`impact_dust`) while debris flies out and lands
+  (`impact_debris`); the boulders lie `rest_seconds`, then everything goes. The spots are remembered
+  on each machine after the shared marks go at the hit, and the impact follows that machine's own
+  special clock. Parts are named `mark_<i>_circle`, `_rim`, `_crack_<n>`, `_rock_<n>`, `_dust`;
+  `assert.monster_marks`, `assert.monster_rocks` (main boulder blocks, falling or lying) and
+  `assert.monster_dust <spot> <count>` count them on this machine.
 - **Strike cue** (`MonsterSounds::special_cue`, `special_cue_seconds`): a sound at a time of the
   special's clock (the pick strikes the ground), heard once per special, the first sight silent.
 

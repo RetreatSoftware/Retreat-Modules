@@ -91,7 +91,9 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   phase 4; the user allowed the change in chat).** `MonsterSpecial::spots` (`MonsterSpecialSpots`) marks up to
   `max_marked` players in range at the special's start; only those marks are replicated, the extra spots lie on the
   line from the monster through each mark and are derived on every machine (a side-step always escapes); each player
-  is hit once. `MonsterMarkTelegraph::rockfall` draws rocks falling onto every spot from a time before the hit.
+  is hit once. `MonsterMarkTelegraph::rockfall` draws boulders falling onto every spot shortly before the hit, a dust burst
+  and debris at the hit, the boulders lying a moment, then gone (not a hazard; reworked the same day after the
+  orchestrator's review).
   `MonsterSounds::special_cue` plays at a time of the special's clock. `MonsterKind::sweep` (`MonsterSweep`) is a
   committed asymmetric arc between two bearings measured from the clip, out to the weapon's tip. Rules in
   `src/special.rs`, `src/brain.rs` and `docs/modules/monsters.md`.
