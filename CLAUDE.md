@@ -123,6 +123,15 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   markers do not count, or every closed dungeon stayed in); on a network client only its own
   character's area, the home area without one (other areas' bodies are not sent to it). Rules in `src/zones.rs`,
   tests in `tests/areas/main.rs`.
+- **Art only where needed (decided 2026-12-07, scaling plan S2; engine art zones).** `areas` with
+  `AreasConfig::stream_area_art` (default off: the engine's `WantedArtZones::All`, every zone's art placed)
+  sets `WantedArtZones` and `RequiredArtZones` each frame in `ArtZoneSystems` by the pure `wanted_art_areas`:
+  wanted are the own character's area and the destination of every door within `art_preload_radius` (12 m:
+  an `EntryGate`'s dungeon, an `EntryPortalSpots` dungeon, a dungeon's entrance and extraction spots lead
+  home), so a destination loads while the player walks to its door; without an own character (login
+  screens, servers) only the home area. Required is the own character's area: the engine shows its
+  loading screen until it is drawn (a client-side wait; the server never waits). An art zone's id is the
+  area's id; the game registers each area's art. Rules in `src/art.rs`, tests in `tests/areas/main.rs`.
 - **Manifest v2 (decided 2026-11-28):** adds the optional key `conflicts` (module ids a game must not select with this one); everything else is v1, and v1 manifests stay valid. The checker reads 1 and 2; `conflicts` in a v1 manifest is an error. The resolver refuses a selection that holds both sides of a conflict (declared on either side).
 - **Looks are not shared state:** a render-only module derives them from synced components every frame (an entity a replay respawns gets them again) and never changes the simulation. Assets belong to the game (paths in the module's config, credits in the game's `assets/CREDITS.md`).
 - **Tuning values** (decided 2026-11-25): a module with numbers exposes a `<Name>Config` resource whose `Default` holds the numbers; a game overrides it by inserting the resource before adding the plugin. Manifest v1 `config` stays empty; declaring config in the manifest needs v2.

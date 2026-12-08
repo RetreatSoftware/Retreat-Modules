@@ -27,9 +27,16 @@
 //!   every moving body's area; on a network client its own character's area (home without one).
 //!   The engine keeps the other areas' pieces out of physics and drawing. Rules in `src/zones.rs`.
 //!
+//! - **Art only where needed** (scaling plan S2, 2026-12-07; on with
+//!   [`AreasConfig::stream_area_art`]): the engine's `WantedArtZones` is the own character's area
+//!   (home without one) plus the destination of every door within
+//!   [`AreasConfig::art_preload_radius`]; `RequiredArtZones` is the own character's area (the
+//!   engine's loading screen holds the player until it is drawn). Rules in `src/art.rs`.
+//!
 //! The city and the dungeons are areas of one physics world for now; this module is the seam where
 //! areas later move to servers of their own.
 
+mod art;
 mod commands;
 mod hud;
 mod interest;
@@ -37,13 +44,15 @@ mod zones;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    ActiveMapZones, AppCommandExt, AppHudExt, AppNetExt, AppUiExt, HudAnchor, HudKind, HudWidget,
-    MapZoneSystems, NetInterestRadius, PanelAnchor, PanelDirection, PhysicsTeleport, UiPanel,
+    ActiveMapZones, AppCommandExt, AppHudExt, AppNetExt, AppUiExt, ArtZoneSystems, HudAnchor,
+    HudKind, HudWidget, MapZoneSystems, NetInterestRadius, PanelAnchor, PanelDirection,
+    PhysicsTeleport, RequiredArtZones, UiPanel, WantedArtZones,
 };
 use retreat_gameplay_api::{
     Area, AreaId, CharacterSize, GameplaySystems, InArea, MapAreas, PlayerId, add_gameplay_contract,
 };
 
+pub use art::{ArtAreas, ArtDoor, wanted_art_areas};
 pub use hud::AREA_NAME_WIDGET;
 pub use zones::{ZoneRole, needed_areas};
 
@@ -59,6 +68,12 @@ pub struct AreasConfig {
     /// Keep map pieces of areas nobody needs out of physics and drawing (engine map zones; rules
     /// in `src/zones.rs`). Off: every piece is always present.
     pub unload_unneeded_areas: bool,
+    /// Load each area's art only where this machine needs it and free it when it does not (engine art
+    /// zones; rules in `src/art.rs`). Off: the engine's default, every registered zone placed.
+    pub stream_area_art: bool,
+    /// How near a door (gate, portal, entrance, extraction spot) the own character's feet must be
+    /// for the art of the area it leads to to load ahead (metres). Placeholder.
+    pub art_preload_radius: f32,
 }
 
 impl Default for AreasConfig {
@@ -68,6 +83,8 @@ impl Default for AreasConfig {
             interest_radius: Some(60.0),
             test_travel: Vec::new(),
             unload_unneeded_areas: false,
+            stream_area_art: false,
+            art_preload_radius: 12.0,
         }
     }
 }
@@ -145,6 +162,11 @@ impl Plugin for AreasModulePlugin {
                         .after(keep_characters_in_areas)
                         .in_set(MapZoneSystems),
                 );
+        }
+        if config.stream_area_art {
+            app.init_resource::<WantedArtZones>()
+                .init_resource::<RequiredArtZones>()
+                .add_systems(Update, art::decide_art_zones.in_set(ArtZoneSystems));
         }
         if config.show_area_name {
             app.add_systems(Update, hud::show_area_name);

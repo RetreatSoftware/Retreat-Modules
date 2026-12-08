@@ -329,3 +329,131 @@ fn needed_areas_a_map_without_a_home_and_nobody_in_it_needs_nothing() {
     assert!(needed_areas(ZoneRole::Client, None, None, [], []).is_empty());
     assert!(needed_areas(ZoneRole::Authority, None, None, [], []).is_empty());
 }
+
+// Scaling plan S2: art only where needed (`src/art.rs`).
+
+fn door(x: f32, z: f32, leads_to: &str) -> ArtDoor {
+    ArtDoor {
+        position: Vec3::new(x, 0.0, z),
+        leads_to: leads_to.to_string(),
+    }
+}
+
+fn names(set: &std::collections::BTreeSet<String>) -> Vec<&str> {
+    set.iter().map(String::as_str).collect()
+}
+
+#[test]
+fn without_an_own_character_only_home_art_is_wanted_and_nothing_is_required() {
+    let art = wanted_art_areas(Some("city"), None, &[door(0.0, 0.0, "cave")], 12.0);
+    assert_eq!(names(&art.wanted), ["city"]);
+    assert!(art.required.is_empty(), "a login screen never waits");
+}
+
+#[test]
+fn the_own_area_is_wanted_and_required_and_near_doors_load_their_destination() {
+    let doors = [
+        door(0.0, -10.0, "cave"),
+        door(30.0, 0.0, "deep"),
+        door(100.0, 0.0, "city"),
+    ];
+    let far = wanted_art_areas(Some("city"), Some(("city", Vec3::ZERO)), &doors, 5.0);
+    assert_eq!(names(&far.wanted), ["city"]);
+    assert_eq!(names(&far.required), ["city"]);
+    let near = wanted_art_areas(
+        Some("city"),
+        Some(("city", Vec3::new(0.0, 0.0, -6.0))),
+        &doors,
+        5.0,
+    );
+    assert_eq!(names(&near.wanted), ["cave", "city"], "the gate 4 m away");
+    assert_eq!(
+        names(&near.required),
+        ["city"],
+        "a preload is never waited for"
+    );
+    // In the cave by its way home: the city loads ahead; walking away frees it.
+    let at_exit = wanted_art_areas(
+        Some("city"),
+        Some(("cave", Vec3::new(98.0, 0.0, 0.0))),
+        &doors,
+        5.0,
+    );
+    assert_eq!(names(&at_exit.wanted), ["cave", "city"]);
+    assert_eq!(names(&at_exit.required), ["cave"]);
+    let inside = wanted_art_areas(
+        Some("city"),
+        Some(("cave", Vec3::new(108.0, 0.0, 9.0))),
+        &doors,
+        5.0,
+    );
+    assert_eq!(names(&inside.wanted), ["cave"]);
+}
+
+#[test]
+fn the_solo_players_character_decides_the_art_zones_from_its_area_and_the_gates_near_it() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<CommandRegistry>()
+        .insert_resource(AreasConfig {
+            stream_area_art: true,
+            art_preload_radius: 5.0,
+            ..AreasConfig::default()
+        })
+        .add_plugins(AreasModulePlugin);
+    app.insert_resource(areas());
+    app.world_mut().spawn((
+        Transform::from_xyz(0.0, 0.0, -8.0),
+        EntryGate {
+            dungeon: AreaId("cave".to_string()),
+            shown_rank: GateRank::E,
+            reach: 2.0,
+            cleared: false,
+        },
+    ));
+    let wanted = |app: &App| {
+        app.world()
+            .resource::<retreat_engine_api::WantedArtZones>()
+            .clone()
+    };
+    let required = |app: &App| {
+        app.world()
+            .resource::<retreat_engine_api::RequiredArtZones>()
+            .0
+            .clone()
+    };
+    app.update();
+    assert_eq!(
+        wanted(&app),
+        retreat_engine_api::WantedArtZones::only(["city"])
+    );
+    assert!(required(&app).is_empty());
+    app.insert_resource(SoloPlayer(Some(PlayerId(1))));
+    let body = character(&mut app, 1, Vec3::new(0.0, 0.0, 5.0));
+    app.update();
+    assert_eq!(
+        wanted(&app),
+        retreat_engine_api::WantedArtZones::only(["city"])
+    );
+    assert_eq!(names(&required(&app)), ["city"]);
+    let size = *app.world().resource::<CharacterSize>();
+    app.world_mut()
+        .get_mut::<Transform>(body)
+        .unwrap()
+        .translation = size.center(Vec3::new(0.0, 0.0, -5.0));
+    app.update();
+    assert_eq!(
+        wanted(&app),
+        retreat_engine_api::WantedArtZones::only(["cave", "city"])
+    );
+    app.world_mut()
+        .get_mut::<Transform>(body)
+        .unwrap()
+        .translation = size.center(Vec3::new(100.0, 0.0, 0.0));
+    app.update();
+    assert_eq!(
+        wanted(&app),
+        retreat_engine_api::WantedArtZones::only(["cave"])
+    );
+    assert_eq!(names(&required(&app)), ["cave"]);
+}
