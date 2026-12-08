@@ -16,7 +16,9 @@
 //!
 //! What the hands hold is public: where the game is decided, every playing character's
 //! `ShownActions::main_hand` and `shield` follow its main and off hand (the contract's shown
-//! actions), so every machine draws its weapon stance; the items themselves stay private.
+//! actions), so every machine draws its weapon stance; and `ShownEquipment` lists the base of every
+//! equipped item, so every machine draws what the character wears (2026-12-08). The items
+//! themselves (rolls, uids) stay private.
 //!
 //! Stats from gear come with the stat list (phase 3, still open with the user); today an item's
 //! affixes only show in its tooltip.
@@ -28,11 +30,11 @@ use retreat_engine_api::{
 };
 use retreat_gameplay_api::{
     CharacterId, CharacterLevel, ContainerKind, ContainerLayout, EquipSlot, GameplaySystems,
-    ItemContainer, ItemPlace, PlayingCharacter, ShownActions, SoloPlayer, actor,
+    ItemContainer, ItemPlace, PlayingCharacter, ShownActions, ShownEquipment, SoloPlayer, actor,
     add_gameplay_contract, change_shown_actions, character_level, character_record_owner,
-    container_id, container_items, holds_shield, is_authority, keep_character_containers,
-    local_player_id, playing_body, playing_characters, put_request, refused, route_request,
-    sync_item_privacy, wielded_weapon,
+    container_id, container_items, equipped_in, holds_shield, is_authority,
+    keep_character_containers, local_player_id, playing_body, playing_characters, put_request,
+    refused, route_request, sync_item_privacy, wielded_weapon,
 };
 
 /// This module's record part (and id).
@@ -153,7 +155,8 @@ fn note_hand_changes(
 }
 
 /// Where the game is decided: every playing character's shown hands follow its equipment
-/// (`ShownActions::main_hand` and `shield`), recomputed only after items moved.
+/// (`ShownActions::main_hand` and `shield`) and so does what it visibly wears (`ShownEquipment`:
+/// the base of every equipped item), recomputed only after items moved.
 fn show_hands(world: &mut World) {
     if !std::mem::take(&mut world.resource_mut::<HandsChanged>().0) || !is_authority(world) {
         return;
@@ -168,6 +171,15 @@ fn show_hands(world: &mut World) {
             shown.main_hand = main_hand;
             shown.shield = shield;
         });
+        let worn = ShownEquipment {
+            worn: EquipSlot::ALL
+                .into_iter()
+                .filter_map(|slot| equipped_in(world, body, slot).map(|item| (slot, item.base)))
+                .collect(),
+        };
+        if world.get::<ShownEquipment>(body) != Some(&worn) {
+            world.entity_mut(body).insert(worn);
+        }
     }
 }
 

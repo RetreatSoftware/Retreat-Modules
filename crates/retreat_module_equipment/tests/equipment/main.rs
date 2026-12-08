@@ -272,3 +272,43 @@ fn ok_absent(app: &mut App) {
     let id = container_id(ContainerKind::Equipment, &character().id);
     assert!(container_entity(app.world_mut(), &id).is_none());
 }
+
+/// 2026-12-08: what a character wears is public (the base per slot), so every machine draws it;
+/// taking an item off takes it out of the list.
+#[test]
+fn the_worn_bases_are_shown_and_follow_the_equipment() {
+    let mut app = app();
+    let (body, uids) = start(&mut app, &["shield", "sword"]);
+    let (shield, sword) = (uids[0].0, uids[1].0);
+    ok(
+        &mut app,
+        &format!("equipment.put {sword} {} 0 0", slot(EquipSlot::MainHand)),
+    );
+    ok(
+        &mut app,
+        &format!("equipment.put {shield} {} 0 0", slot(EquipSlot::OffHand)),
+    );
+    app.world_mut().run_schedule(FixedUpdate);
+    let worn = app.world().get::<ShownEquipment>(body).cloned().unwrap();
+    assert_eq!(
+        worn.worn,
+        vec![
+            (EquipSlot::MainHand, "sword".to_string()),
+            (EquipSlot::OffHand, "shield".to_string()),
+        ]
+    );
+    move_item(
+        app.world_mut(),
+        PlayerId(0),
+        uids[1],
+        &bag_id(),
+        0,
+        0,
+        false,
+    )
+    .unwrap();
+    app.world_mut().run_schedule(FixedUpdate);
+    let worn = app.world().get::<ShownEquipment>(body).cloned().unwrap();
+    assert_eq!(worn.base_in(EquipSlot::MainHand), None);
+    assert_eq!(worn.base_in(EquipSlot::OffHand), Some("shield"));
+}

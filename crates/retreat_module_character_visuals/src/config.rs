@@ -4,6 +4,7 @@ use bevy::prelude::*;
 use retreat_engine_api::RenderSmoothing;
 
 use crate::layered::LayeredAnimations;
+use crate::outfit::ItemLook;
 
 /// One animation clip of the model.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,6 +68,9 @@ pub struct CharacterVisualsConfig {
     pub air_vertical_speed: f32,
     /// How characters are drawn between ticks and corrections.
     pub smoothing: RenderSmoothing,
+    /// How worn items look on a `layered` model (empty: equipment is not drawn). Each base at most
+    /// once.
+    pub item_looks: Vec<ItemLook>,
 }
 
 impl Default for CharacterVisualsConfig {
@@ -80,6 +84,7 @@ impl Default for CharacterVisualsConfig {
             run_from: 7.5,
             air_vertical_speed: 1.0,
             smoothing: RenderSmoothing::default(),
+            item_looks: Vec::new(),
         }
     }
 }
@@ -94,6 +99,20 @@ impl CharacterVisualsConfig {
         ] {
             if !(value.is_finite() && value > 0.0) {
                 return Err(format!("{field} must be more than 0, got {value}"));
+            }
+        }
+        if !self.item_looks.is_empty() && self.layered.is_none() {
+            return Err("item_looks need a `layered` model to wear them".to_string());
+        }
+        for (index, look) in self.item_looks.iter().enumerate() {
+            if self.item_looks[..index]
+                .iter()
+                .any(|other| other.base == look.base)
+            {
+                return Err(format!("item_looks lists base `{}` twice", look.base));
+            }
+            if look.model.is_empty() {
+                return Err(format!("item look `{}` has no model", look.base));
             }
         }
         if let Some(layered) = &self.layered {

@@ -435,3 +435,78 @@ fn a_layered_player_faces_its_look_plays_from_the_clip_file_and_is_not_hidden_de
         "{error}"
     );
 }
+
+/// 2026-12-08: what a player wears (`ShownEquipment`) is drawn on its model as the engine's
+/// `CharacterOutfit`, and taking the items off empties it.
+#[test]
+fn a_player_wears_its_shown_equipment() {
+    let mut app = app(CharacterVisualsConfig {
+        layered: Some(LayeredModel {
+            path: "models/body.glb".to_string(),
+            scale: 1.0,
+            yaw: std::f32::consts::PI,
+            animations: animations(),
+        }),
+        item_looks: vec![
+            ItemLook {
+                base: "sword".to_string(),
+                model: "items/sword.glb".to_string(),
+                mount: AttachmentMount::Joint("socket_hand_r".to_string()),
+                hides: Vec::new(),
+            },
+            ItemLook {
+                base: "shirt".to_string(),
+                model: "items/shirt.glb".to_string(),
+                mount: AttachmentMount::Skinned,
+                hides: vec!["body_torso".to_string()],
+            },
+        ],
+        ..default()
+    });
+    let entity = player(&mut app, 0, Vec3::ZERO, true);
+    app.world_mut().entity_mut(entity).insert(ShownEquipment {
+        worn: vec![
+            (EquipSlot::Chest, "shirt".to_string()),
+            (EquipSlot::MainHand, "sword".to_string()),
+        ],
+    });
+    app.update();
+    let outfit = app.world().get::<CharacterOutfit>(entity).unwrap().clone();
+    assert_eq!(outfit.attachments.len(), 2);
+    assert_eq!(outfit.attachments[1].model, "items/sword.glb");
+    assert_eq!(outfit.hidden_parts, ["body_torso"]);
+    app.world_mut()
+        .entity_mut(entity)
+        .insert(ShownEquipment::default());
+    app.update();
+    assert_eq!(
+        app.world().get::<CharacterOutfit>(entity),
+        Some(&CharacterOutfit::default())
+    );
+}
+
+#[test]
+fn item_looks_need_a_layered_model_and_each_base_once() {
+    let sword = ItemLook {
+        base: "sword".to_string(),
+        model: "items/sword.glb".to_string(),
+        mount: AttachmentMount::Skinned,
+        hides: Vec::new(),
+    };
+    let without_body = CharacterVisualsConfig {
+        item_looks: vec![sword.clone()],
+        ..default()
+    };
+    assert!(without_body.validate().unwrap_err().contains("layered"));
+    let twice = CharacterVisualsConfig {
+        layered: Some(LayeredModel {
+            path: "models/body.glb".to_string(),
+            scale: 1.0,
+            yaw: 0.0,
+            animations: animations(),
+        }),
+        item_looks: vec![sword.clone(), sword],
+        ..default()
+    };
+    assert!(twice.validate().unwrap_err().contains("`sword` twice"));
+}

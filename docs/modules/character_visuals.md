@@ -34,6 +34,12 @@ gives in the contract's `AttackTiming` (the clip's hit time scaled by its playba
 damage, the arrow or bolt and the ability's effect happen in the frame the animation shows them.
 Rules: `retreat_gameplay_api/src/attack_timing.rs`.
 
+**Worn items (2026-12-08):** `CharacterVisualsConfig::item_looks` (game data: per item base a model,
+an `AttachmentMount` (a socket joint, or skinned to the body's skeleton) and the body parts it
+replaces) turns every player's contract `ShownEquipment` into the engine's `CharacterOutfit` each
+frame (only when it differs; pure `outfit_for`, tested): weapons, shields and helmets ride their
+socket, armor replaces the body part under it so the two never overlap. A base without a look is
+not drawn. Empty `item_looks` draws no equipment.
+
 Not built: turning smoothly (the body turns with the look at once), aiming the upper body up and down
-with the look's pitch, a block impact (no shared count of blocked hits reaches other machines), equipment
-models (sockets exist on the skeleton), animation level of detail.
+with the look's pitch, a block impact (no shared count of blocked hits reaches other machines), animation level of detail.

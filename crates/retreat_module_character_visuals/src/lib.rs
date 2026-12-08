@@ -24,6 +24,11 @@
 //! raise and hold) and the contract's `ShownActions` (weapon stance from the main hand; a rise of
 //! attacks, abilities or dodges starts that clip). Every other player is animated the same way on
 //! every machine. Commands `visuals.freeze`, `visuals.pose`, `assert.visuals_clip`.
+//!
+//! **Worn items** (`CharacterVisualsConfig::item_looks`, 2026-12-08): every player's contract
+//! `ShownEquipment` (the base per slot) becomes the engine's `CharacterOutfit` through the game's
+//! [`ItemLook`]s: weapons and helmets on socket joints, armor skinned to the same skeleton,
+//! hiding the body parts it replaces (the pure [`outfit_for`]).
 
 mod animate;
 mod commands;
@@ -31,6 +36,7 @@ mod config;
 mod dress;
 mod layered;
 mod locomotion;
+mod outfit;
 mod remote_facing;
 
 use bevy::prelude::*;
@@ -45,6 +51,7 @@ pub use layered::{
     gait_for, relative_ground_velocity,
 };
 pub use locomotion::{Locomotion, clips_for, facing_of, locomotion_of};
+pub use outfit::{ItemLook, outfit_for};
 pub use remote_facing::facing_of_drawn_movement;
 
 /// Adds the looks. Insert a [`CharacterVisualsConfig`] first to choose a model.
@@ -95,7 +102,12 @@ impl Plugin for CharacterVisualsModulePlugin {
         // After the fixed ticks of the frame and before the engine draws (`Update`).
         .add_systems(
             PreUpdate,
-            (animate::animate_layered_characters, dress::dress_players).chain(),
+            (
+                animate::animate_layered_characters,
+                dress::dress_players,
+                outfit::dress_outfits,
+            )
+                .chain(),
         )
         .add_systems(
             Update,
