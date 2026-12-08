@@ -266,6 +266,10 @@ following the whole curve (`MonsterGlow::own_factors`).
 
 ## Sounds (2026-12-03, the giant rat; `src/sounds.rs`)
 
+2026-12-08: `notice` (resting to fighting) and `death` (alive to dead, needs `death_seconds` above 0)
+were added, both silent by default. `Fighting` (`src/fighting.rs`) and `MonsterKind::boss_music`
+tell the `music` module about fights.
+
 A kind's `MonsterKind::sounds` (`MonsterSounds`, all silent by default: the foxes are unchanged).
 Every machine plays them from the shared `Monster` it receives, once per id
 (`monster_<what>/<entity name>/<count>`), the first sight silent, a rewound count never heard again

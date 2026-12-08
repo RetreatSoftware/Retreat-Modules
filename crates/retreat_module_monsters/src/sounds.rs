@@ -23,6 +23,11 @@
 //!   [`chitter_variant`] of the same name and count, the same on every machine. Heard only within
 //!   `idle_reach` metres.
 //!
+//! - **Notice** (`notice`): when a living monster that was resting or walking home fights
+//!   ([`crate::is_fighting`]).
+//! - **Death** (`death`): when a monster seen alive is dead. A kind that leaves the tick it dies
+//!   (`death_seconds` 0) is gone before it can be heard.
+//!
 //! - **Special** (`MonsterSounds::specials[Monster::special]`: `start`, `hit`, `cue`): the start
 //!   while the monster is in `Mode::Special`, under the number of the special it leads to
 //!   (`specials + 1`), and the hit when `Monster::specials` rises (the tick the server applies its
@@ -41,7 +46,7 @@ use retreat_engine_api::{
 use retreat_gameplay_api::{Health, is_authority, ticks_from_seconds};
 
 use crate::brain::{Brain, Mode};
-use crate::{Monster, MonstersConfig};
+use crate::{Monster, MonstersConfig, is_fighting};
 
 /// What this machine last heard of one monster.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -58,6 +63,10 @@ pub struct MonsterSoundMemory {
     pub special_ticks: u32,
     /// The special number whose inner cue was heard (or would have been: the first sight).
     pub special_cue_of: u32,
+    pub alive: bool,
+    pub fighting: bool,
+    /// Alert cries heard from this monster (their ids).
+    pub notices: u32,
 }
 
 /// One sound of a monster, with the count its id carries.
@@ -73,6 +82,9 @@ pub enum MonsterSound {
     SpecialHit(u32),
     /// The cue inside a special (`MonsterSounds::special_cue`), under the special's number.
     SpecialCue(u32),
+    /// The alert cry, under this machine's count of them.
+    Notice(u32),
+    Death,
 }
 
 impl MonsterSound {
@@ -86,6 +98,8 @@ impl MonsterSound {
             MonsterSound::SpecialStart(_) => "monster_special_start",
             MonsterSound::SpecialHit(_) => "monster_special_hit",
             MonsterSound::SpecialCue(_) => "monster_special_cue",
+            MonsterSound::Notice(_) => "monster_notice",
+            MonsterSound::Death => "monster_death",
         }
     }
 
@@ -97,7 +111,9 @@ impl MonsterSound {
             | MonsterSound::Chitter(count)
             | MonsterSound::SpecialStart(count)
             | MonsterSound::SpecialHit(count)
-            | MonsterSound::SpecialCue(count) => count,
+            | MonsterSound::SpecialCue(count)
+            | MonsterSound::Notice(count) => count,
+            MonsterSound::Death => 1,
         }
     }
 }
@@ -123,7 +139,11 @@ pub fn monster_sounds(
         Some(before) if in_special && before.special_of == special_of => before.special_ticks + 1,
         _ => 0,
     };
+    let fighting = alive && is_fighting(monster.mode);
     let now = MonsterSoundMemory {
+        alive,
+        fighting,
+        notices: heard.map_or(0, |before| before.notices),
         special_ticks,
         // The first sight is silent: a cue of a special seen mid-way counts as heard.
         special_cue_of: if heard.is_none() { special_of } else { 0 },
@@ -147,6 +167,14 @@ pub fn monster_sounds(
     };
     let mut special_cue_of = before.special_cue_of;
     let mut sounds = Vec::new();
+    let mut notices = before.notices;
+    if fighting && !before.fighting {
+        notices += 1;
+        sounds.push(MonsterSound::Notice(notices));
+    }
+    if before.alive && !alive {
+        sounds.push(MonsterSound::Death);
+    }
     if winding_up && now.windup_of > before.windup_of {
         sounds.push(MonsterSound::BiteWindup(now.windup_of));
     }
@@ -182,6 +210,9 @@ pub fn monster_sounds(
         special_of: now.special_of.max(before.special_of),
         special_ticks,
         special_cue_of,
+        alive,
+        fighting,
+        notices,
     };
     (sounds, memory)
 }
@@ -327,6 +358,8 @@ pub(crate) fn play_monster_sounds(
                 MonsterSound::BiteWindup(_) => cues.bite_windup.as_ref(),
                 MonsterSound::Bite(_) => cues.bite.as_ref(),
                 MonsterSound::Hurt(_) => cues.hurt.as_ref(),
+                MonsterSound::Notice(_) => cues.notice.as_ref(),
+                MonsterSound::Death => cues.death.as_ref(),
                 MonsterSound::SpecialStart(_) => special_cues.and_then(|it| it.start.as_ref()),
                 MonsterSound::SpecialHit(_) => special_cues.and_then(|it| it.hit.as_ref()),
                 MonsterSound::SpecialCue(_) => special_cues.and_then(|it| it.cue.as_ref()),
@@ -409,10 +442,26 @@ mod tests {
     }
 
     #[test]
+    fn the_alert_cry_plays_on_each_new_fight_and_the_death_cry_once() {
+        let (_, seen) = monster_sounds(None, &rat(Mode::Idle, 0, 0, 0), true, None);
+        let (sounds, seen) = monster_sounds(Some(seen), &rat(Mode::Chase, 0, 0, 0), true, None);
+        assert_eq!(sounds, vec![MonsterSound::Notice(1)]);
+        let (sounds, seen) = monster_sounds(Some(seen), &rat(Mode::Chase, 0, 0, 0), true, None);
+        assert!(sounds.is_empty(), "once per fight");
+        let (_, seen) = monster_sounds(Some(seen), &rat(Mode::Return, 0, 0, 0), true, None);
+        let (sounds, seen) = monster_sounds(Some(seen), &rat(Mode::Chase, 0, 0, 0), true, None);
+        assert_eq!(sounds, vec![MonsterSound::Notice(2)]);
+        let (sounds, seen) = monster_sounds(Some(seen), &rat(Mode::Chase, 0, 0, 0), false, None);
+        assert_eq!(sounds, vec![MonsterSound::Death]);
+        let (sounds, _) = monster_sounds(Some(seen), &rat(Mode::Chase, 0, 0, 0), false, None);
+        assert!(sounds.is_empty(), "once");
+    }
+
+    #[test]
     fn a_dead_monster_does_not_telegraph() {
         let (_, seen) = monster_sounds(None, &rat(Mode::Chase, 0, 0, 0), true, None);
         let (sounds, _) = monster_sounds(Some(seen), &rat(Mode::Windup, 0, 0, 0), false, None);
-        assert!(sounds.is_empty());
+        assert_eq!(sounds, vec![MonsterSound::Death], "no telegraph");
     }
 
     #[test]

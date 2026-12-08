@@ -141,6 +141,10 @@ pub struct MonsterSounds {
     pub bite: Option<SoundCue>,
     /// A hit that took points without killing.
     pub hurt: Option<SoundCue>,
+    /// The alert cry: it was resting (or walking home) and now fights.
+    pub notice: Option<SoundCue>,
+    /// Its own death cry, on top of the health module's death sound.
+    pub death: Option<SoundCue>,
     /// The sounds of each special, in the order of [`MonsterKind::specials`] (empty: silent
     /// specials; at most one entry per special).
     pub specials: Vec<MonsterSpecialSounds>,
@@ -159,6 +163,8 @@ impl Default for MonsterSounds {
             bite_windup: None,
             bite: None,
             hurt: None,
+            notice: None,
+            death: None,
             specials: Vec::new(),
             idle: Vec::new(),
             idle_every_seconds: 8.0,
@@ -212,6 +218,8 @@ impl MonsterSounds {
             ("bite_windup", &self.bite_windup),
             ("bite", &self.bite),
             ("hurt", &self.hurt),
+            ("notice", &self.notice),
+            ("death", &self.death),
         ] {
             if let Err(problem) = validate_cues([cue]) {
                 problems.push(format!("{owner}: sounds.{field}: {problem}"));
