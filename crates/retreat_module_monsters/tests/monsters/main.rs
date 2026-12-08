@@ -51,6 +51,7 @@ fn kind() -> MonsterKind {
         specials: Vec::new(),
         special_gap_seconds: 0.0,
         boss: false,
+        boss_music: false,
         sounds: MonsterSounds::default(),
     }
 }

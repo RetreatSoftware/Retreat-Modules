@@ -1,0 +1,27 @@
+[package]
+name = "retreat_module_music"
+description = "Retreat module: music and ambience that follow where this machine's player is and whether it is fighting."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "music"
+display_name = "Music"
+summary = "Crossfading music and ambience loops for the menu, safe areas, dungeons, fights and boss fights, on each player's own machine."
+plugin = "retreat_module_music::MusicModulePlugin"
+commands = ["music.toggle", "music.volume", "assert.music"]
+requires = ["audio"]
+actions = ["music_toggle"]
+engine_api = "0.1"
+targets = ["native", "wasm"]

@@ -73,6 +73,7 @@ mod container;
 mod damage;
 mod economy;
 mod expedition;
+mod fighting;
 mod gate;
 mod grid_item;
 mod health;
@@ -137,6 +138,7 @@ pub use expedition::{
     EntryPortalSpots, ExtractionSpot, ExtractionSpots, GameWorld, Lingering, MapMarker, MarkerKind,
     Protection, ReviveRequested, city_arrival, send_character_to,
 };
+pub use fighting::Fighting;
 pub use gate::{BossDefeated, ClosedDungeons, DungeonReset, EntryGate, GateRank};
 pub use grid_item::{
     CharacterLevel, EquipSlot, GridItem, GridItemCatalog, ItemAffix, ItemBase, ItemRarity, ItemUid,

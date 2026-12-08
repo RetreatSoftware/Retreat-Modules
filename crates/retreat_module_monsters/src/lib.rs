@@ -92,6 +92,7 @@ mod animate;
 mod brain;
 mod burst;
 mod commands;
+mod fighting;
 mod life;
 mod looks;
 mod shots;
@@ -114,6 +115,7 @@ pub use brain::{
     Decision, Mode, Senses, SpecialSenses, SwingShape, decide, pick_special, swing_shape,
 };
 pub use burst::{BurstFragment, MonsterTelegraphOf, fragment_flights, in_burst};
+pub use fighting::is_fighting;
 pub use life::{DROP_STREAM, drop_stream_key, split_xp};
 pub use looks::{monster_drawn_here, monster_glow};
 pub use shots::{muzzle, projectile_name};
@@ -1205,6 +1207,9 @@ pub struct MonsterKind {
     /// A dungeon's boss (GDD section 3): its death clears the dungeon (the contract's
     /// `BossDefeated`) and it does not come back until the dungeon is reset (`DungeonReset`).
     pub boss: bool,
+    /// Fighting it plays the boss music (the contract's `Fighting::boss_music`): the boss and
+    /// the mini-bosses. Separate from `boss`, which also ends the dungeon.
+    pub boss_music: bool,
     /// Its own sounds (`MonsterSounds::default()`: silent).
     pub sounds: MonsterSounds,
 }
@@ -1834,6 +1839,7 @@ impl Plugin for MonstersModulePlugin {
                         .in_set(GameplaySystems::Drops),
                     looks::show_swings.after(GameplaySystems::Respawned),
                     sounds::play_monster_sounds.after(GameplaySystems::Respawned),
+                    fighting::mark_fighting_monsters.after(GameplaySystems::Respawned),
                 ),
             )
             .add_systems(
