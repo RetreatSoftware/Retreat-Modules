@@ -36,6 +36,13 @@ pub struct ShownActions {
     /// `melee` and `ranged`: how long the last attack takes (its weapon's attack time), in
     /// thousandths of a second.
     pub attack_millis: u32,
+    /// `melee`: the last attack's combo step (0 the opening one; always 0 for `ranged`).
+    pub attack_step: u32,
+    /// `melee`: the last attack's wind-up (to its hit) and its longest recovery, in thousandths of
+    /// a second; 0 when the clip plays at one rate over `attack_millis` (`ranged`). A chained
+    /// step cuts the recovery short by starting the next attack.
+    pub attack_windup_millis: u32,
+    pub attack_recover_millis: u32,
     /// `abilities`: abilities used so far.
     pub abilities: u32,
     /// `abilities`: how the last one looks.
@@ -49,6 +56,9 @@ pub struct ShownActions {
 
 impl NetState for ShownActions {
     const ID: &'static str = "gameplay.shown_actions";
+    /// 2: `attack_step`, `attack_windup_millis`, `attack_recover_millis` (the melee combo,
+    /// 2026-12-08).
+    const VERSION: u8 = 2;
 }
 
 impl ShownActions {
@@ -56,8 +66,31 @@ impl ShownActions {
     pub fn count_attack(&mut self, style: Option<WeaponStyle>, seconds: f32) {
         self.attacks = self.attacks.wrapping_add(1);
         self.attack_style = style;
-        self.attack_millis = (seconds.max(0.0) * 1000.0).round() as u32;
+        self.attack_millis = millis(seconds);
+        self.attack_step = 0;
+        self.attack_windup_millis = 0;
+        self.attack_recover_millis = 0;
     }
+
+    /// Counts combo step `step` of a melee attack of `style`: its wind-up to the hit and its
+    /// longest recovery (the clip's part before the hit plays over the wind-up, the rest over the
+    /// recovery).
+    pub fn count_combo_attack(
+        &mut self,
+        style: Option<WeaponStyle>,
+        step: u32,
+        windup_seconds: f32,
+        recover_seconds: f32,
+    ) {
+        self.count_attack(style, windup_seconds + recover_seconds);
+        self.attack_step = step;
+        self.attack_windup_millis = millis(windup_seconds);
+        self.attack_recover_millis = millis(recover_seconds);
+    }
+}
+
+fn millis(seconds: f32) -> u32 {
+    (seconds.max(0.0) * 1000.0).round() as u32
 }
 
 /// Changes `body`'s [`ShownActions`] (adding it at the default first), for a writer that holds
@@ -90,6 +123,31 @@ mod tests {
         assert_eq!(
             (shown.attacks, shown.attack_style, shown.attack_millis),
             (2, None, 600)
+        );
+    }
+
+    #[test]
+    fn a_combo_step_keeps_its_wind_up_and_recovery_and_a_shot_clears_them() {
+        let mut shown = ShownActions::default();
+        shown.count_combo_attack(Some(WeaponStyle::OneHanded), 2, 0.08, 0.36);
+        assert_eq!(
+            (
+                shown.attacks,
+                shown.attack_step,
+                shown.attack_windup_millis,
+                shown.attack_recover_millis,
+                shown.attack_millis
+            ),
+            (1, 2, 80, 360, 440)
+        );
+        shown.count_attack(Some(WeaponStyle::Bow), 0.7);
+        assert_eq!(
+            (
+                shown.attack_step,
+                shown.attack_windup_millis,
+                shown.attack_recover_millis
+            ),
+            (0, 0, 0)
         );
     }
 

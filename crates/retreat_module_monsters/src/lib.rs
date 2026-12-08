@@ -1845,7 +1845,6 @@ impl Plugin for MonstersModulePlugin {
                     (life::age_drops, life::remove_dead, life::reset_dungeons)
                         .chain()
                         .in_set(GameplaySystems::Drops),
-                    looks::show_swings.after(GameplaySystems::Respawned),
                     sounds::play_monster_sounds.after(GameplaySystems::Respawned),
                     fighting::mark_fighting_monsters.after(GameplaySystems::Respawned),
                 ),

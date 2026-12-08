@@ -12,6 +12,7 @@ fn info(name: &str, duration: f32, looping: bool, speed: f32) -> ClipInfo {
         duration,
         looping,
         speed,
+        hit_time: 0.0,
     }
 }
 
@@ -25,10 +26,10 @@ fn gait(prefix: &str, speed: f32) -> DirectionalGait {
     }
 }
 
-fn weapon(stance: &str, attack: &str) -> WeaponClips {
+fn weapon(stance: &str, attacks: &[&str]) -> WeaponClips {
     WeaponClips {
         stance: stance.to_string(),
-        attack: attack.to_string(),
+        attacks: attacks.iter().map(|attack| attack.to_string()).collect(),
     }
 }
 
@@ -75,6 +76,11 @@ pub(crate) fn animations() -> LayeredAnimations {
     ] {
         clips.push(info(name, duration, false, 0.0));
     }
+    // The sword's second combo step: 0.5 s, its hit at 0.15 s.
+    clips.push(ClipInfo {
+        hit_time: 0.15,
+        ..info("sword_combo_2", 0.5, false, 0.0)
+    });
     let mask = |name: &str, joints: &[&str]| BoneMask {
         name: name.to_string(),
         joints: joints.iter().map(|joint| joint.to_string()).collect(),
@@ -99,11 +105,11 @@ pub(crate) fn animations() -> LayeredAnimations {
         jog_from: 2.2,
         run_from: 4.5,
         sprint_from: 7.5,
-        bare_hands: weapon("unarmed_idle", "unarmed_punch"),
-        one_handed: weapon("sword_shield_idle", "sword_slash"),
-        two_handed: weapon("greatsword_idle", "greatsword_slash"),
-        bow: weapon("bow_idle", "bow_shot"),
-        staff: weapon("staff_idle", "staff_bolt"),
+        bare_hands: weapon("unarmed_idle", &["unarmed_punch"]),
+        one_handed: weapon("sword_shield_idle", &["sword_slash", "sword_combo_2"]),
+        two_handed: weapon("greatsword_idle", &["greatsword_slash"]),
+        bow: weapon("bow_idle", &["bow_shot"]),
+        staff: weapon("staff_idle", &["staff_bolt"]),
         block_raise: "block_raise".to_string(),
         block_hold: "block_hold".to_string(),
         jump_start: "jump_start".to_string(),
@@ -246,6 +252,62 @@ fn an_attack_plays_on_the_upper_body_at_the_weapons_rate_over_locomotion() {
         .unwrap();
     assert_eq!(stance.mask.as_deref(), Some("arms"));
     assert!(stance.time.is_some());
+}
+
+#[test]
+fn a_combo_step_plays_its_own_clip_fast_to_the_hit_then_slowly_through_the_recovery() {
+    let mut animator = Animator::default();
+    let mut input = moving(0.0, 0.0);
+    input.shown.main_hand = Some(WeaponStyle::OneHanded);
+    run_frames(&mut animator, &input, 8);
+    // Step 2 (index 1): wind-up 0.075 s, longest recovery 0.7 s.
+    input
+        .shown
+        .count_combo_attack(Some(WeaponStyle::OneHanded), 1, 0.075, 0.7);
+    run_frames(&mut animator, &input, 1);
+    let step = animator.upper_action.clone().unwrap();
+    assert_eq!(step.clip, "sword_combo_2", "each step has its own clip");
+    assert!(
+        (step.rate - 0.15 / 0.075).abs() < 1e-4,
+        "to the hit: {}",
+        step.rate
+    );
+    // After the wind-up the clip is past its hit and runs at (0.5 - 0.15) / 0.7.
+    run_frames(&mut animator, &input, 8);
+    let step = animator.upper_action.clone().unwrap();
+    assert!(
+        (step.rate - 0.35 / 0.7).abs() < 1e-4,
+        "after: {}",
+        step.rate
+    );
+    // It starts at 0 in the frame the count rose, then runs 8 frames.
+    let expected = 0.15 + (8.0 * FRAME - 0.075) * 0.5;
+    assert!(
+        (step.time - expected).abs() < 1e-4,
+        "{} vs {expected}",
+        step.time
+    );
+    // The steps wrap around past the list: step 3 is the opening clip again.
+    input
+        .shown
+        .count_combo_attack(Some(WeaponStyle::OneHanded), 2, 0.075, 0.7);
+    run_frames(&mut animator, &input, 1);
+    assert_eq!(animator.upper_action.as_ref().unwrap().clip, "sword_slash");
+}
+
+#[test]
+fn a_clip_split_moves_on_exactly_across_the_hit() {
+    let clip = ClipInfo {
+        hit_time: 0.2,
+        ..info("swing", 0.6, false, 0.0)
+    };
+    let mut action = combo_attack_action(&clip, 0.1, 0.8).unwrap();
+    action.advance(0.05);
+    assert!((action.time - 0.1).abs() < 1e-6);
+    action.advance(0.1);
+    // 0.05 s to the hit at rate 2, then 0.05 s at rate 0.5.
+    assert!((action.time - 0.225).abs() < 1e-6, "{}", action.time);
+    assert!(combo_attack_action(&info("swing", 0.6, false, 0.0), 0.1, 0.8).is_none());
 }
 
 #[test]

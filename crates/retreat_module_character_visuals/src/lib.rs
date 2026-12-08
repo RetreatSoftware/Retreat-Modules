@@ -46,9 +46,9 @@ use retreat_gameplay_api::add_gameplay_contract;
 pub use config::{CharacterModel, CharacterVisualsConfig, Clip, LayeredModel};
 pub use dress::VisualMotion;
 pub use layered::{
-    Action, AnimationLayer, Animator, AnimatorInput, ClipInfo, DirectionalGait, FourWays,
-    GaitChoice, LayerClip, LayeredAnimations, Seen, WeaponClips, direction_weights, dodge_clip,
-    gait_for, relative_ground_velocity,
+    Action, ActionSplit, AnimationLayer, Animator, AnimatorInput, ClipInfo, DirectionalGait,
+    FourWays, GaitChoice, LayerClip, LayeredAnimations, Seen, WeaponClips, combo_attack_action,
+    direction_weights, dodge_clip, gait_for, relative_ground_velocity,
 };
 pub use locomotion::{Locomotion, clips_for, facing_of, locomotion_of};
 pub use outfit::{ItemLook, outfit_for};

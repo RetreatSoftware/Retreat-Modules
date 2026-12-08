@@ -3,8 +3,7 @@
 use bevy::prelude::*;
 use retreat_combat_kit::{Swing, is_alive, named, power_of, swing_hits};
 use retreat_engine_api::{
-    CommandArgs, CommandError, CommandOutcome, CommandResult, EffectTime, NetLocalClient,
-    RetiredEntity,
+    CommandArgs, CommandError, CommandOutcome, CommandResult, NetLocalClient, RetiredEntity,
 };
 use retreat_gameplay_api::HitApplied;
 use retreat_gameplay_api::{
@@ -14,7 +13,7 @@ use retreat_gameplay_api::{
 };
 
 use crate::MeleeConfig;
-use crate::looks::play_swing;
+use crate::combo::{ComboProgress, next_step, step_timing};
 use crate::state::MeleeState;
 
 /// What a body swings.
@@ -76,9 +75,9 @@ pub(crate) fn swing_command(world: &mut World, args: &CommandArgs) -> CommandRes
     let Some(mut state) = world.get::<MeleeState>(body).copied() else {
         return refused(world, args, "the character has no melee state yet");
     };
-    if state.cooldown_ticks > 0 {
+    let Some(step) = next_step(state.combo.as_ref()) else {
         return refused(world, args, "the weapon is not ready");
-    }
+    };
     let config = world.resource::<MeleeConfig>().clone();
     let timestep = world.resource::<Time<Fixed>>().timestep();
     if let Some(vitals) = world.get::<Vitals>(body).copied() {
@@ -89,12 +88,23 @@ pub(crate) fn swing_command(world: &mut World, args: &CommandArgs) -> CommandRes
         }
         world.entity_mut(body).insert(next);
     }
-    let delay = world.resource::<AttackTiming>().weapon_delay_ticks(
-        shown_style,
-        weapon.profile.attack_seconds,
-        timestep,
+    let steps = state
+        .combo
+        .map_or(config.combo_steps(shown_style), |running| running.steps);
+    let timing = step_timing(
+        &config.combo,
+        steps,
+        step,
+        world.resource::<AttackTiming>().weapon_delay_ticks(
+            shown_style,
+            weapon.profile.attack_seconds,
+            timestep,
+        ),
+        ticks_from_seconds(weapon.profile.attack_seconds, timestep).max(1),
+        ticks_from_seconds(config.combo.window_seconds, timestep),
     );
-    state.cooldown_ticks = ticks_from_seconds(weapon.profile.attack_seconds, timestep).max(1);
+    let delay = timing.windup;
+    state.combo = Some(ComboProgress::starting(step, steps, &timing));
     state.swings += 1;
     state.last_direction = view_direction(LookAngles { yaw, pitch });
     state.last_arc_degrees = config.arc_of(weapon.profile.style);
@@ -102,17 +112,24 @@ pub(crate) fn swing_command(world: &mut World, args: &CommandArgs) -> CommandRes
     state.pending = Some(PendingHit::starting_now(
         world, delay, yaw, pitch, view_tick,
     ));
-    state.pending_damage = weapon.profile.damage;
+    state.pending_damage = (weapon.profile.damage * timing.damage_percent).div_ceil(100);
     world.entity_mut(body).insert((
         state,
+        // No moving until the step ends; a chained step replaces this with its own.
         AttackSlow {
-            ticks_left: ticks_from_seconds(config.swing_slow_seconds, timestep),
-            speed_percent: config.swing_slow_percent,
+            ticks_left: timing.ends_at,
+            speed_percent: 0,
         },
         StopSprint,
     ));
+    let seconds = |ticks: u32| ticks as f32 * timestep.as_secs_f32();
     change_shown_actions(world, body, |shown| {
-        shown.count_attack(shown_style, weapon.profile.attack_seconds);
+        shown.count_combo_attack(
+            shown_style,
+            step,
+            seconds(timing.windup),
+            seconds(timing.ends_at - timing.windup),
+        );
     });
     // Ends an arrival protection at once (entry portals, crawler phase 4).
     world.write_message(AttackStarted { attacker: body });
@@ -123,9 +140,9 @@ pub(crate) fn swing_command(world: &mut World, args: &CommandArgs) -> CommandRes
     Ok(CommandOutcome::Continue)
 }
 
-/// The pending swing of `body` lands now: the arc of light from where it stands, along the aim
-/// sent with the command; where the game is decided, the hits (lag-compensated from the
-/// attacker's view moved on by the delay).
+/// The pending swing of `body` lands now from where it stands, along the aim sent with the
+/// command; where the game is decided, the hits (lag-compensated from the attacker's view moved on
+/// by the delay).
 pub(crate) fn land_swing(world: &mut World, body: Entity) {
     let Some(mut state) = world.get::<MeleeState>(body).copied() else {
         return;
@@ -140,10 +157,6 @@ pub(crate) fn land_swing(world: &mut World, body: Entity) {
     state.last_origin = center;
     state.landed += 1;
     world.entity_mut(body).insert(state);
-    let name = world
-        .get::<Name>(body)
-        .map_or(String::new(), |name| name.to_string());
-    play_swing(world, &name, &state, EffectTime::Present);
     // A client only predicts the swing: hits are the server's to judge.
     if world.resource::<NetLocalClient>().0.is_none() {
         let power = power_of(world, body, |stats| stats.melee_power);
@@ -176,7 +189,7 @@ pub(crate) fn land_pending_swings(world: &mut World) {
         let guarded = world.get::<Guard>(body).is_some_and(|guard| guard.raised);
         let mut state = *world.get::<MeleeState>(body).expect("queried");
         if !is_alive(world, body) || guarded {
-            state.pending = None;
+            end_combo(world, body, &mut state);
             world.entity_mut(body).insert(state);
             continue;
         }
@@ -233,8 +246,8 @@ pub(crate) fn guard_command(world: &mut World, args: &CommandArgs) -> CommandRes
         }
     }
     if raised && let Some(mut state) = world.get::<MeleeState>(body).copied() {
-        // Raising the guard cancels a swing still waiting for its hit time.
-        state.pending = None;
+        // Raising the guard cancels a swing still waiting for its hit time and ends the combo.
+        end_combo(world, body, &mut state);
         world.entity_mut(body).insert(state);
     }
     world.entity_mut(body).insert(Guard {
@@ -282,16 +295,76 @@ pub(crate) fn assert_guard_command(world: &mut World, args: &CommandArgs) -> Com
 }
 
 /// A swing still waiting for its time is lost when its owner takes damage (the contract's attack
-/// timing rules). Runs after the damage of the tick.
+/// timing rules), and any damage ends the combo and frees the swinger to move (the hit reaction
+/// replaces the attack's animation). Runs after the damage of the tick.
 pub(crate) fn cancel_swings_of_the_hurt(
     mut hits: MessageReader<HitApplied>,
     mut states: Query<&mut MeleeState, Without<RetiredEntity>>,
+    mut commands: Commands,
 ) {
     for hit in hits.read().filter(|hit| hit.amount > 0) {
         if let Ok(mut state) = states.get_mut(hit.target)
-            && state.pending.is_some()
+            && (state.pending.is_some() || state.combo.is_some())
         {
             state.pending = None;
+            state.combo = None;
+            commands.entity(hit.target).remove::<AttackSlow>();
         }
     }
+}
+
+/// Cancels the pending swing and ends the combo of `body`, freeing it to move. The caller writes
+/// `state` back.
+fn end_combo(world: &mut World, body: Entity, state: &mut MeleeState) {
+    state.pending = None;
+    if state.combo.take().is_some() {
+        world.entity_mut(body).remove::<AttackSlow>();
+    }
+}
+
+/// `assert.melee_step <entity> <step|none>`: the combo step running, counted from 1.
+pub(crate) fn assert_step_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(2)?;
+    let expected: String = args.parse(1, "step or none")?;
+    let want = match expected.as_str() {
+        "none" => None,
+        number => Some(
+            number
+                .parse::<u32>()
+                .ok()
+                .filter(|step| *step >= 1)
+                .ok_or_else(|| args.failure("give a step from 1 or none"))?,
+        ),
+    };
+    let body = entity(world, args)?;
+    let running = world
+        .get::<MeleeState>(body)
+        .and_then(|state| state.combo)
+        .map(|combo| combo.step + 1);
+    if running != want {
+        let shown = running.map_or("none".to_string(), |step| format!("step {step}"));
+        return Err(args.failure(format!("the combo is at {shown}, expected {expected}")));
+    }
+    Ok(CommandOutcome::Continue)
+}
+
+/// `assert.melee_ready <entity>`: a swing would start now (no step running, or the running one's
+/// chain window is open and it is not the last). Scripts wait on it to chain at the chain point.
+pub(crate) fn assert_ready_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(1)?;
+    let body = entity(world, args)?;
+    let combo = world.get::<MeleeState>(body).and_then(|state| state.combo);
+    if next_step(combo.as_ref()).is_none() {
+        let running = combo.expect("a missing combo is always ready");
+        return Err(args.failure(format!(
+            "the weapon is not ready: step {} of {} at tick {}, chain window {} to {}, ends at {}",
+            running.step + 1,
+            running.steps,
+            running.elapsed,
+            running.chain_at,
+            running.window_end,
+            running.ends_at
+        )));
+    }
+    Ok(CommandOutcome::Continue)
 }

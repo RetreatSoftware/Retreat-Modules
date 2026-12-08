@@ -1,15 +1,15 @@
 //! How monsters look: their kind's model (or a capsule) animated by `animate.rs`; a tinted model in
 //! its kind's color, red while winding up (an untinted skinned model keeps its own colors: its
-//! attack clip is the telegraph); a flash of their swing; drawn from the server's past on clients.
+//! attack clip is the telegraph); drawn from the server's past on clients.
 //! Render only.
 
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 use retreat_engine_api::{
-    AnimationSetup, CharacterVisual, ClipPlayback, EffectTime, EntityColor, EntityColorFlat,
-    HitFlash, MaterialGlow, MaterialGlowFactor, NetLocalClient, NetReplaying, RemoteInterpolation,
-    RenderSmoothing, RetiredEntity, VisualEffect, VisualEffects, WantedArtZones, arc_directions,
+    AnimationSetup, CharacterVisual, ClipPlayback, EntityColor, EntityColorFlat, HitFlash,
+    MaterialGlow, MaterialGlowFactor, NetLocalClient, RemoteInterpolation, RenderSmoothing,
+    RetiredEntity, WantedArtZones,
 };
 use retreat_gameplay_api::{CharacterSize, Health, LookAngles, MapAreas};
 
@@ -18,7 +18,6 @@ use crate::brain::Mode;
 use crate::{Monster, MonsterGlow, MonsterKind, MonsterModel, MonstersConfig, glow_curve_value};
 
 const WINDUP_COLOR: Color = Color::srgb(1.0, 0.15, 0.1);
-const SWING_COLOR: Color = Color::srgb(1.0, 0.4, 0.3);
 
 fn kind_color(kind: Option<&MonsterKind>) -> Color {
     kind.map_or(Color::srgb(0.6, 0.6, 0.6), |kind| {
@@ -46,68 +45,6 @@ pub(crate) fn flash_hit_monsters(
         now.insert(entity, health.current());
     }
     *seen = now;
-}
-
-/// Shows a monster's swing (every machine that sees it: the server shows it at once).
-pub(crate) fn play_swing(
-    world: &mut World,
-    name: &str,
-    origin: Vec3,
-    forward: Vec3,
-    kind: &MonsterKind,
-    swings: u32,
-) {
-    let time = if world.resource::<NetLocalClient>().0.is_some() {
-        EffectTime::RemoteView
-    } else {
-        EffectTime::Present
-    };
-    let mut effects = world.resource_mut::<VisualEffects>();
-    for (index, direction) in arc_directions(forward, Vec3::Y, kind.attack.arc_degrees, 5)
-        .into_iter()
-        .enumerate()
-    {
-        effects.play(VisualEffect {
-            id: format!("monster_swing/{name}/{swings}/{index}"),
-            position: origin + direction * kind.attack.reach * 0.8,
-            radius: 0.15,
-            color: SWING_COLOR,
-            glow: 1.5,
-            ticks: 8,
-            time,
-        });
-    }
-}
-
-/// Clients learn of swings from the count (the first sight is silent).
-pub(crate) fn show_swings(world: &mut World, mut seen: Local<BTreeMap<String, u32>>) {
-    if world.resource::<NetReplaying>().0 || world.resource::<NetLocalClient>().0.is_none() {
-        return;
-    }
-    let config = world.resource::<MonstersConfig>().clone();
-    let mut query = world
-        .query_filtered::<(&Name, &Monster, &Transform, &LookAngles), Without<RetiredEntity>>();
-    let monsters: Vec<(String, Monster, Vec3, f32)> = query
-        .iter(world)
-        .map(|(name, monster, transform, look)| {
-            (
-                name.to_string(),
-                monster.clone(),
-                transform.translation,
-                look.yaw,
-            )
-        })
-        .collect();
-    for (name, monster, at, yaw) in monsters {
-        let before = seen.insert(name.clone(), monster.swings);
-        if before.is_some_and(|before| monster.swings > before)
-            && let Some(kind) = config.kind(&monster.kind)
-            && kind.area.is_none()
-        {
-            let (forward, _) = retreat_gameplay_api::horizontal_axes(yaw);
-            play_swing(world, &name, at, forward, &kind.clone(), monster.swings);
-        }
-    }
 }
 
 type Monsters<'w, 's> = Query<

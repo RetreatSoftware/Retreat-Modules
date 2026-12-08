@@ -3,41 +3,52 @@
 //! touches; attacks cost stamina).
 //!
 //! One swing:
-//! 1. `send_input` (this machine's player): while `melee_attack` (left mouse) is held, the main
-//!    hand holds a melee weapon or nothing (bare hands: [`MeleeConfig::fists`]), the weapon is ready,
-//!    the guard is down and there is stamina for it, it aims at what the center of the screen shows
-//!    and issues `melee.swing <yaw> <pitch> <view_tick>` (sent to the server and predicted). A bow
-//!    or staff in the main hand is the `ranged` module's.
-//! 2. The command checks again (alive, weapon, ready, guard down), spends the weapon's stamina
-//!    (`WeaponProfile::cost`, when the body has `Vitals`), starts the cooldown, counts the swing in
-//!    [`MeleeState`] and the contract's `ShownActions` (the animation starts) and keeps it pending
-//!    until its **hit time** (the contract's `AttackTiming` share of the weapon's attack time; the
-//!    default 0 lands at once). A swinger that dies, raises the guard or takes damage first loses the swing.
-//! 3. At the hit time every machine shows a short arc of light from where the swinger stands
-//!    along the aim it sent; where the game is decided it casts the arc against everything **as
-//!    the attacker saw it** (its view tick moved on by the delay)
-//!    (the engine's `cast_arc_at` through the combat kit's `swing_hits`): one-handed
-//!    [`MeleeConfig::one_handed_arc_degrees`], two-handed [`MeleeConfig::two_handed_arc_degrees`],
-//!    the weapon's reach, damage scaled by the body's melee power (`CharacterStats`). Health judges
-//!    the hits (area rules, guards).
+//! 1. `send_input` (this machine's player): while `melee_attack` (left mouse) is held, or after it
+//!    was pressed during the running combo step (the press is remembered), the main hand holds a
+//!    melee weapon or nothing (bare hands: [`MeleeConfig::fists`]), a swing may start (no step
+//!    running, or inside the chain window: [`combo::next_step`]), the guard is down and there is
+//!    stamina for it, it aims at what the center of the screen shows and issues
+//!    `melee.swing <yaw> <pitch> <view_tick>` (sent to the server and predicted). A bow or staff
+//!    in the main hand is the `ranged` module's.
+//! 2. The command checks again (alive, weapon, a swing may start, guard down), spends the weapon's
+//!    stamina (`WeaponProfile::cost`, when the body has `Vitals`), starts the **combo step**
+//!    ([`combo`], decided with the user 2026-12-08: steps chain when the button is pressed or held
+//!    in time, chained wind-ups are faster, the long recovery comes after the last step, the last
+//!    of a combo deals [`combo::MeleeCombo::finisher_damage_percent`]), counts the swing in
+//!    [`MeleeState`] and the contract's `ShownActions` (the step's animation starts: its clip's
+//!    part before the hit plays over the wind-up, the rest over the long recovery) and keeps it
+//!    pending until its **hit time** (the end of the step's wind-up). A swinger that dies, raises
+//!    the guard or takes damage first loses the swing and its combo.
+//! 3. At the hit time, where the game is decided, it casts the arc against everything **as the
+//!    attacker saw it** (its view tick moved on by the delay) (the engine's `cast_arc_at` through
+//!    the combat kit's `swing_hits`): one-handed [`MeleeConfig::one_handed_arc_degrees`],
+//!    two-handed [`MeleeConfig::two_handed_arc_degrees`], the weapon's reach, damage scaled by the
+//!    step and by the body's melee power (`CharacterStats`). Health judges the hits (area rules,
+//!    guards). Nothing is drawn for the arc (the debug arc of light was removed 2026-12-08, the
+//!    user's request): the animation is the look.
 //!
-//! **Movement** (decided with the user 2026-11-28): a swing started while sprinting cancels the
-//! sprint (contract `StopSprint`) and happens; a swing slows the swinger to [`MeleeConfig::swing_slow_percent`] of its
-//! speed for [`MeleeConfig::swing_slow_seconds`] (contract `AttackSlow`, applied by movement).
+//! **Movement** (the combo, 2026-12-08, replaces the 50% slow of 2026-11-28): the swinger cannot
+//! move from a step's start until it ends (contract `AttackSlow` at 0% for the step's wind-up and
+//! long recovery; a chained step replaces it with its own); a swing started while sprinting cancels
+//! the sprint (contract `StopSprint`). A cancelled swing frees the swinger at once.
 //!
 //! **Blocking:** while `melee_block` (right mouse) is held with a shield in the off hand, the body's
 //! contract `Guard` is raised (`melee.guard 1`): hits from within [`MeleeConfig::guard_arc_degrees`]
 //! in front are blocked for [`MeleeConfig::stamina_per_block`] each; holding the guard drains
 //! [`MeleeConfig::guard_stamina_per_second`]; without stamina, the guard drops. No swing while the
-//! guard is up.
+//! guard is up; raising it ends a combo.
 //!
 //! **Sound** (crawler phase 6): [`MeleeConfig::swing_sound`] (default `None`: silent) is heard
 //! from the swinger on every machine when its synced swing count rises (`sounds.rs`).
 //!
 //! Commands: `melee.swing`, `melee.guard <0|1>` (both from clients), `assert.melee_swings <entity>
-//! <count>` (started), `assert.melee_landed <entity> <count>` (reached their hit time), `assert.guard <entity> <up|down>`. Readout `hud_6_combat` (the weapon, "Shield up")
-//! and a crosshair while a melee weapon (or nothing) is held.
+//! <count>` (started), `assert.melee_landed <entity> <count>` (reached their hit time),
+//! `assert.melee_step <entity> <step|none>` (the combo step running, 1 first),
+//! `assert.melee_ready <entity>` (a swing would start now), `assert.guard
+//! <entity> <up|down>`. Readout `hud_6_combat` (the weapon, "Shield up") and a crosshair while a
+//! melee weapon (or nothing) is held.
 
+pub mod combo;
 mod commands;
 mod input;
 mod looks;
@@ -47,12 +58,13 @@ mod state;
 use bevy::prelude::*;
 use retreat_engine_api::{
     AppCommandExt, AppHudExt, AppInputExt, AppNetExt, AppNetStateExt, HELD_ONLY, HudAnchor,
-    HudKind, HudWidget, InputAction, InputActionSystems, InputKey, VisualEffects,
+    HudKind, HudWidget, InputAction, InputActionSystems, InputKey,
 };
 use retreat_gameplay_api::{
     GameplaySystems, SoundCue, WeaponProfile, WeaponStyle, add_gameplay_contract, validate_cues,
 };
 
+pub use combo::MeleeCombo;
 pub use looks::{COMBAT_WIDGET, CROSSHAIR_WIDGET};
 pub use state::MeleeState;
 
@@ -70,9 +82,8 @@ pub struct MeleeConfig {
     pub guard_stamina_per_second: f32,
     /// How long stamina rests after a swing or while guarding.
     pub stamina_rest_seconds: f32,
-    /// A swing slows its swinger (contract `AttackSlow`) this long, to this percent of its speed.
-    pub swing_slow_seconds: f32,
-    pub swing_slow_percent: u32,
+    /// The combo: steps per style, chained wind-up, long recovery, finisher damage, window.
+    pub combo: MeleeCombo,
     /// A swing starts, heard from the swinger (`None`: silent).
     pub swing_sound: Option<SoundCue>,
 }
@@ -94,8 +105,7 @@ impl Default for MeleeConfig {
             stamina_per_block: 10,
             guard_stamina_per_second: 6.0,
             stamina_rest_seconds: 0.8,
-            swing_slow_seconds: 0.45,
-            swing_slow_percent: 50,
+            combo: MeleeCombo::default(),
             swing_sound: None,
         }
     }
@@ -111,7 +121,6 @@ impl MeleeConfig {
             ("guard_arc_degrees", self.guard_arc_degrees),
             ("guard_stamina_per_second", self.guard_stamina_per_second),
             ("stamina_rest_seconds", self.stamina_rest_seconds),
-            ("swing_slow_seconds", self.swing_slow_seconds),
             ("fists.attack_seconds", self.fists.attack_seconds),
             ("fists.reach", self.fists.reach),
         ] {
@@ -119,10 +128,20 @@ impl MeleeConfig {
                 return Err(format!("{field} must be 0 or more, got {value}"));
             }
         }
+        self.combo.validate()?;
         if !self.fists.style.is_melee() {
             return Err("fists must be a melee style".to_string());
         }
         validate_cues([&self.swing_sound]).map_err(|problem| format!("swing_sound: {problem}"))
+    }
+
+    /// The combo's steps for what is shown in the main hand (`None`: bare hands).
+    pub fn combo_steps(&self, shown_style: Option<WeaponStyle>) -> u32 {
+        match shown_style {
+            None => self.combo.bare_hands_steps,
+            Some(WeaponStyle::TwoHanded) => self.combo.two_handed_steps,
+            Some(_) => self.combo.one_handed_steps,
+        }
     }
 
     /// The arc of a swing with `style`.
@@ -145,8 +164,7 @@ impl Plugin for MeleeModulePlugin {
         if let Err(problem) = app.world().resource::<MeleeConfig>().validate() {
             panic!("invalid MeleeConfig: {problem}");
         }
-        app.init_resource::<VisualEffects>()
-            .register_net_state::<MeleeState>()
+        app.register_net_state::<MeleeState>()
             .register_command(
                 "melee.swing",
                 "melee.swing <yaw> <pitch> [view_tick]",
@@ -164,6 +182,16 @@ impl Plugin for MeleeModulePlugin {
                 "assert.melee_landed",
                 "assert.melee_landed <entity> <count>",
                 commands::assert_landed_command,
+            )
+            .register_command(
+                "assert.melee_step",
+                "assert.melee_step <entity> <step|none>",
+                commands::assert_step_command,
+            )
+            .register_command(
+                "assert.melee_ready",
+                "assert.melee_ready <entity>",
+                commands::assert_ready_command,
             )
             .register_command(
                 "assert.guard",
@@ -202,7 +230,6 @@ impl Plugin for MeleeModulePlugin {
                     )
                         .chain()
                         .in_set(GameplaySystems::Act),
-                    looks::show_other_swings.after(GameplaySystems::Respawned),
                     sounds::play_swing_sounds.after(GameplaySystems::Respawned),
                 ),
             )

@@ -8,12 +8,13 @@ use retreat_gameplay_api::{
 use serde::{Deserialize, Serialize};
 
 use crate::MeleeConfig;
+use crate::combo::ComboProgress;
 
-/// On every playing character (shared): the swing cooldown and the last swing, which every
-/// machine shows.
+/// On every playing character (shared): the running combo step and the last swing.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct MeleeState {
-    pub cooldown_ticks: u32,
+    /// The combo step running (`None`: free to start a combo).
+    pub combo: Option<ComboProgress>,
     /// Swings so far; a rise shows the swing on other machines.
     pub swings: u32,
     /// The last swing: where it went, how wide and how far.
@@ -32,7 +33,8 @@ pub struct MeleeState {
 impl NetState for MeleeState {
     const ID: &'static str = "melee.state";
     /// 2: `landed`, `pending`, `pending_damage` (hits at the animation's hit time, 2026-12-01).
-    const VERSION: u8 = 2;
+    /// 3: `combo` replaces `cooldown_ticks` (the melee combo, 2026-12-08).
+    const VERSION: u8 = 3;
 }
 
 type NewBodies = (
@@ -53,8 +55,8 @@ pub(crate) fn attach_state(bodies: Query<Entity, NewBodies>, mut commands: Comma
 
 pub(crate) fn advance_timers(mut bodies: Query<&mut MeleeState, Without<RetiredEntity>>) {
     for mut state in &mut bodies {
-        if state.cooldown_ticks > 0 {
-            state.cooldown_ticks -= 1;
+        if let Some(running) = state.combo {
+            state.combo = running.advanced(1);
         }
     }
 }

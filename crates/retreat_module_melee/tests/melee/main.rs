@@ -2,6 +2,8 @@
 //! it is swept towards it within reach (the engine's real casts are checked by the testbed's
 //! scripts).
 
+mod combo;
+
 use bevy::prelude::*;
 use retreat_engine_api::{
     CastHit, CommandRegistry, CommandResult, LagCaster, NetCommandSender, RayCast, RetiredEntity,
@@ -152,9 +154,19 @@ fn ok(app: &mut App, line: &str) {
         .unwrap_or_else(|error| panic!("`{line}` failed: {error}"));
 }
 
+fn not_ready(app: &mut App) {
+    let error = run_command_line(app.world_mut(), "assert.melee_ready ada")
+        .expect_err("the weapon should not be ready");
+    assert!(error.to_string().contains("chain window"), "{error}");
+}
+
 fn hits(app: &App) -> Vec<(Entity, u32)> {
     app.world().resource::<Hits>().0.clone()
 }
+
+/// Bare hands' 0.6 s is 39 ticks; a swing not chained recovers twice that (the combo's default
+/// `final_recover_percent` 200).
+const FISTS_LONG_RECOVERY: u32 = 78;
 
 /// Yaw 0 looks along -Z, where the rat is; yaw pi looks away.
 const AT_RAT: &str = "melee.swing 0 0 0";
@@ -167,7 +179,8 @@ fn bare_hands_hit_what_the_swing_touches_and_cost_stamina() {
     assert!(hits(&app).is_empty(), "the rat is behind");
     ok(&mut app, "assert.melee_swings ada 1");
     assert_eq!(app.world().get::<Vitals>(ada).unwrap().stamina(), 25);
-    for _ in 0..64 {
+    // Without a combo every swing takes the long recovery: 2 x 0.6 s.
+    for _ in 0..FISTS_LONG_RECOVERY {
         tick(&mut app);
     }
     send(&mut app, AT_RAT).unwrap();
@@ -267,7 +280,7 @@ fn a_shield_raises_the_guard_which_drains_stamina_and_stops_swings() {
 }
 
 #[test]
-fn a_swing_while_sprinting_stops_the_sprint_and_slows_the_swinger() {
+fn a_swing_while_sprinting_stops_the_sprint_and_holds_the_swinger_still() {
     let (mut app, ada) = app();
     app.world_mut().entity_mut(ada).insert(Sprinting(true));
     send(&mut app, AT_RAT).unwrap();
@@ -277,8 +290,11 @@ fn a_swing_while_sprinting_stops_the_sprint_and_slows_the_swinger() {
         "the sprint is asked to stop"
     );
     let slow = *app.world().get::<AttackSlow>(ada).unwrap();
-    // 0.45 s at 64 ticks per second, at half speed.
-    assert_eq!((slow.ticks_left, slow.speed_percent), (29, 50));
+    // No moving until the step ends: no wind-up (no hit time) plus the long recovery.
+    assert_eq!(
+        (slow.ticks_left, slow.speed_percent),
+        (FISTS_LONG_RECOVERY, 0)
+    );
 }
 
 #[test]
@@ -316,7 +332,7 @@ fn each_swing_is_heard_once_from_the_swinger() {
     assert!(heard(&mut app).is_empty());
     send(&mut app, AWAY).unwrap();
     assert_eq!(heard(&mut app), ["swing/ada/1"]);
-    for _ in 0..64 {
+    for _ in 0..FISTS_LONG_RECOVERY {
         tick(&mut app);
     }
     assert!(heard(&mut app).is_empty(), "a swing is heard once");
@@ -430,4 +446,131 @@ fn a_swinger_hit_before_the_hit_time_loses_the_swing() {
     }
     assert!(hits(&app).is_empty(), "the interrupted swing never lands");
     ok(&mut app, "assert.melee_landed ada 0");
+}
+
+/// Bare hands chain 4 steps, with the hit at a third of their 0.6 s (13 ticks).
+fn combo_app() -> (App, Entity) {
+    let (mut app, ada) = app_with(MeleeConfig {
+        combo: MeleeCombo {
+            bare_hands_steps: 4,
+            ..MeleeCombo::default()
+        },
+        ..MeleeConfig::default()
+    });
+    with_hit_time(&mut app);
+    app.world_mut().entity_mut(ada).insert(Vitals::full(100, 0));
+    let rat = rat(app.world_mut()).unwrap().0;
+    app.world_mut().entity_mut(rat).insert(Health::full(1000));
+    (app, ada)
+}
+
+/// Opening wind-up 13 ticks, chained 40% of it (5); short recovery 39 - 13 = 26, long 52; the
+/// window 0.2 s (13 ticks) after the chain point.
+const OPENING_WINDUP: u32 = 13;
+const CHAINED_WINDUP: u32 = 5;
+const SHORT_RECOVERY: u32 = 26;
+const LONG_RECOVERY: u32 = 52;
+
+fn ticks(app: &mut App, count: u32) {
+    for _ in 0..count {
+        tick(app);
+    }
+}
+
+#[test]
+fn four_chained_swings_hit_10_10_10_15_in_ratio_and_the_last_recovers_long() {
+    let (mut app, ada) = combo_app();
+    let rat = rat(app.world_mut()).unwrap().0;
+    // Step 1: the command's tick is the first of its wind-up.
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_step ada 1");
+    ticks(&mut app, OPENING_WINDUP - 1 + SHORT_RECOVERY);
+    for step in 2..=4 {
+        ok(&mut app, "assert.melee_ready ada");
+        send(&mut app, AT_RAT).unwrap();
+        ok(&mut app, &format!("assert.melee_step ada {step}"));
+        let slow = *app.world().get::<AttackSlow>(ada).unwrap();
+        assert_eq!(slow.speed_percent, 0, "no moving during step {step}");
+        ticks(&mut app, CHAINED_WINDUP - 1 + SHORT_RECOVERY);
+    }
+    ok(&mut app, "assert.melee_swings ada 4");
+    ok(&mut app, "assert.melee_landed ada 4");
+    assert_eq!(
+        hits(&app),
+        [(rat, 4), (rat, 4), (rat, 4), (rat, 6)],
+        "the finisher deals 150%"
+    );
+    let shown = *app.world().get::<ShownActions>(ada).unwrap();
+    assert_eq!(shown.attack_step, 3, "the animation knows the step");
+    // The last step recovers long: still running after the short recovery, never chains.
+    ok(&mut app, "assert.melee_step ada 4");
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_swings ada 4");
+    ticks(&mut app, LONG_RECOVERY - SHORT_RECOVERY);
+    ok(&mut app, "assert.melee_step ada none");
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_step ada 1");
+}
+
+#[test]
+fn a_chained_swing_hits_after_the_short_wind_up() {
+    let (mut app, _) = combo_app();
+    send(&mut app, AT_RAT).unwrap();
+    ticks(&mut app, OPENING_WINDUP - 1 + SHORT_RECOVERY);
+    let before = hits(&app).len();
+    send(&mut app, AT_RAT).unwrap();
+    ticks(&mut app, CHAINED_WINDUP - 1);
+    assert_eq!(hits(&app).len(), before, "not one tick early");
+    tick(&mut app);
+    assert_eq!(hits(&app).len(), before + 1, "the chained hit");
+}
+
+#[test]
+fn a_swing_before_the_chain_point_is_refused_and_one_after_the_window_too() {
+    let (mut app, _) = combo_app();
+    ok(&mut app, "assert.melee_ready ada");
+    send(&mut app, AT_RAT).unwrap();
+    ticks(&mut app, OPENING_WINDUP - 1 + SHORT_RECOVERY - 2);
+    not_ready(&mut app);
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_swings ada 1");
+    // Past the window: the long recovery runs out and the combo ends.
+    ticks(&mut app, 2 + 13 + 1);
+    not_ready(&mut app);
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_swings ada 1");
+    ok(&mut app, "assert.melee_step ada 1");
+    ticks(&mut app, LONG_RECOVERY);
+    ok(&mut app, "assert.melee_step ada none");
+    ok(&mut app, "assert.melee_ready ada");
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_step ada 1");
+}
+
+#[test]
+fn damage_ends_the_combo_and_frees_the_swinger() {
+    let (mut app, ada) = combo_app();
+    send(&mut app, AT_RAT).unwrap();
+    ticks(&mut app, OPENING_WINDUP + 2);
+    app.world_mut().write_message(HitApplied {
+        target: ada,
+        attacker: None,
+        amount: 1,
+        kind: HitKind::Melee,
+        blocked: false,
+        remaining: 99,
+    });
+    tick(&mut app);
+    ok(&mut app, "assert.melee_step ada none");
+    assert!(app.world().get::<AttackSlow>(ada).is_none(), "free to move");
+}
+
+#[test]
+fn raising_the_guard_ends_the_combo() {
+    let (mut app, ada) = combo_app();
+    equip(&mut app, "shield", EquipSlot::OffHand);
+    send(&mut app, AT_RAT).unwrap();
+    send(&mut app, "melee.guard 1").unwrap();
+    ok(&mut app, "assert.melee_step ada none");
+    assert!(app.world().get::<AttackSlow>(ada).is_none());
 }

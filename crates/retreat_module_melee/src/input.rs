@@ -5,12 +5,16 @@ use retreat_combat_kit::{PressMemory, aim_from_view, is_alive, local_body, view_
 use retreat_engine_api::{CursorCapture, InputActions, NetInputQueue, NetReplaying};
 use retreat_gameplay_api::{Guard, MILLI, Vitals, holds_shield, issue};
 
+use crate::combo::next_step;
 use crate::commands::melee_weapon;
 use crate::state::MeleeState;
 
 #[derive(Default)]
 pub(crate) struct InputMemory {
     attack: PressMemory,
+    /// A press seen while no swing could start (during a combo step): it chains the next step
+    /// when the chain window opens.
+    attack_buffered: bool,
     /// The guard state last asked for and not yet seen.
     guard_asked: Option<bool>,
 }
@@ -26,15 +30,19 @@ pub(crate) fn send_input(world: &mut World, mut memory: Local<InputMemory>) {
     let actions = world.resource::<InputActions>();
     let attack_down = actions.is_held("melee_attack");
     let block_down = actions.is_held("melee_block");
-    let (attack_held, _) = memory.attack.update(attack_down, cursor_wanted);
+    let (attack_held, attack_pressed) = memory.attack.update(attack_down, cursor_wanted);
+    memory.attack_buffered |= attack_pressed;
     let Some(body) = local_body(world) else {
         memory.guard_asked = None;
+        memory.attack_buffered = false;
         return;
     };
     if !is_alive(world, body) {
+        memory.attack_buffered = false;
         return;
     }
     let Some(weapon) = melee_weapon(world, body) else {
+        memory.attack_buffered = false;
         return;
     };
     let raised = world.get::<Guard>(body).is_some_and(|guard| guard.raised);
@@ -45,7 +53,11 @@ pub(crate) fn send_input(world: &mut World, mut memory: Local<InputMemory>) {
         memory.guard_asked = Some(want_guard);
         issue(world, format!("melee.guard {}", u8::from(want_guard)));
     }
-    if !attack_held || raised || want_guard {
+    if raised || want_guard {
+        memory.attack_buffered = false;
+        return;
+    }
+    if !attack_held && !memory.attack_buffered {
         return;
     }
     let Some(state) = world.get::<MeleeState>(body).copied() else {
@@ -53,13 +65,17 @@ pub(crate) fn send_input(world: &mut World, mut memory: Local<InputMemory>) {
     };
     // A queued line runs at the start of the next tick, after this tick's timers.
     let ticks_until_run = u32::from(world.resource::<NetInputQueue>().accepting);
-    if state.cooldown_ticks > ticks_until_run {
+    let combo_then = state
+        .combo
+        .and_then(|running| running.advanced(ticks_until_run));
+    if next_step(combo_then.as_ref()).is_none() {
         return;
     }
     if world
         .get::<Vitals>(body)
         .is_some_and(|vitals| vitals.stamina_milli < weapon.profile.cost * MILLI)
     {
+        memory.attack_buffered = false;
         return;
     }
     let from = world
@@ -69,6 +85,7 @@ pub(crate) fn send_input(world: &mut World, mut memory: Local<InputMemory>) {
     let Some(aim) = aim_from_view(world, body, from, weapon.profile.reach, view_tick) else {
         return;
     };
+    memory.attack_buffered = false;
     issue(
         world,
         format!("melee.swing {} {} {view_tick}", aim.yaw, aim.pitch),

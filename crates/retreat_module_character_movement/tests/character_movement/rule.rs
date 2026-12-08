@@ -210,3 +210,27 @@ fn a_slowed_character_walks_at_its_percent_and_cannot_sprint() {
         "{velocity}"
     );
 }
+
+#[test]
+fn an_attack_at_zero_percent_holds_a_running_character_still_at_once() {
+    let mut body = Body::standing();
+    body.run(forward(), 64);
+    let jump_dash_forward = PlayerInput {
+        advance: 1.0,
+        jump: true,
+        dash: true,
+        ..Default::default()
+    };
+    let held = body.tick_slowed(jump_dash_forward, true, 0);
+    assert_eq!(held, Vec3::ZERO, "no slide, no jump, no dash");
+    assert_eq!((body.state.jumps, body.state.dashes), (0, 0));
+}
+
+#[test]
+fn a_character_held_still_in_the_air_still_falls() {
+    let mut body = Body::standing();
+    body.height = 2.0;
+    let held = body.tick_slowed(forward(), true, 0);
+    assert_eq!((held.x, held.z), (0.0, 0.0));
+    assert!(held.y < 0.0, "{held}");
+}

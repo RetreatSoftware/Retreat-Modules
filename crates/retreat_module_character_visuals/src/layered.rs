@@ -22,6 +22,8 @@ pub struct ClipInfo {
     pub looping: bool,
     /// Locomotion: the ground speed (m/s) the clip was made for; 0 for others.
     pub speed: f32,
+    /// Attacks: seconds into the clip where the hit lands; 0 for others.
+    pub hit_time: f32,
 }
 
 /// A gait's four directions (clip names) and the speed they were made for.
@@ -43,11 +45,22 @@ pub struct FourWays {
     pub right: String,
 }
 
-/// What one way of fighting looks like: the stance held on the arms and the attack.
+/// What one way of fighting looks like: the stance held on the arms and the attack of each
+/// combo step (the melee combo, 2026-12-08: the opening attack first; a ranged weapon has one).
 #[derive(Debug, Clone, PartialEq)]
 pub struct WeaponClips {
     pub stance: String,
-    pub attack: String,
+    pub attacks: Vec<String>,
+}
+
+impl WeaponClips {
+    /// The attack of combo step `step` (0 first); past the list, the steps wrap around.
+    pub fn attack(&self, step: u32) -> &str {
+        if self.attacks.is_empty() {
+            return "";
+        }
+        &self.attacks[step as usize % self.attacks.len()]
+    }
 }
 
 /// Every clip name and number of a layered character. A game builds it from its animation file's
@@ -160,13 +173,26 @@ impl LayeredAnimations {
             ("staff", &self.staff),
         ] {
             named.push((field, weapon.stance.as_str()));
-            named.push((field, weapon.attack.as_str()));
+            for attack in &weapon.attacks {
+                named.push((field, attack.as_str()));
+            }
         }
         named
     }
 
     /// What is wrong, naming the field.
     pub fn validate(&self) -> Result<(), String> {
+        for (field, weapon) in [
+            ("bare_hands", &self.bare_hands),
+            ("one_handed", &self.one_handed),
+            ("two_handed", &self.two_handed),
+            ("bow", &self.bow),
+            ("staff", &self.staff),
+        ] {
+            if weapon.attacks.is_empty() {
+                return Err(format!("{field}: attacks must name at least one clip"));
+            }
+        }
         for (field, clip) in self.named_clips() {
             if self.clip(clip).is_none() {
                 return Err(format!(
@@ -281,6 +307,67 @@ pub struct Action {
     pub rate: f32,
     /// Hold its last frame instead of ending (death).
     pub hold: bool,
+    /// A combo step: at the hit the rate changes to the recovery's (`None`: one rate throughout).
+    pub split: Option<ActionSplit>,
+}
+
+/// Where a combo step's clip changes rate: its part before the hit plays over the step's wind-up,
+/// the rest over its longest recovery (a chained step cuts it by starting the next clip).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActionSplit {
+    /// Seconds into the clip.
+    pub hit_time: f32,
+    /// The rate from the hit on.
+    pub after_rate: f32,
+}
+
+impl Action {
+    /// A one-shot of `clip` from its start at one `rate`.
+    pub fn new(clip: impl Into<String>, rate: f32) -> Self {
+        Self {
+            clip: clip.into(),
+            time: 0.0,
+            rate,
+            hold: false,
+            split: None,
+        }
+    }
+
+    /// Moves on by `dt` seconds, changing rate at the split when it is passed.
+    pub fn advance(&mut self, dt: f32) {
+        let mut left = dt;
+        if let Some(split) = self.split
+            && self.time < split.hit_time
+        {
+            let to_hit = (split.hit_time - self.time) / self.rate.max(1e-6);
+            if left <= to_hit {
+                self.time += left * self.rate;
+                return;
+            }
+            self.time = split.hit_time;
+            left -= to_hit;
+            self.rate = split.after_rate;
+            self.split = None;
+        }
+        self.time += left * self.rate;
+    }
+}
+
+/// How a melee attack of the combo plays its clip (pure): the rate to the hit, so the clip's hit
+/// lands at the end of the wind-up, and the rate after it, so the follow-through fills the
+/// recovery. `None` when the clip has no hit time or the attack no wind-up (one rate then).
+pub fn combo_attack_action(clip: &ClipInfo, windup: f32, recover: f32) -> Option<Action> {
+    let hit = clip.hit_time;
+    if !(hit > 0.0 && hit < clip.duration && windup > 0.0 && recover > 0.0) {
+        return None;
+    }
+    Some(Action {
+        split: Some(ActionSplit {
+            hit_time: hit,
+            after_rate: ((clip.duration - hit) / recover).clamp(0.1, 4.0),
+        }),
+        ..Action::new(clip.name.clone(), (hit / windup).clamp(0.25, 8.0))
+    })
 }
 
 /// Every layered character's animation state on this machine (render only, not shared).
@@ -366,7 +453,7 @@ impl Animator {
         // Actions already running move on; finished ones end.
         for action in [&mut self.base_action, &mut self.upper_action] {
             if let Some(running) = action {
-                running.time += dt * running.rate;
+                running.advance(dt);
                 if !running.hold && running.time >= animations.duration(&running.clip) {
                     *action = None;
                 }
@@ -386,6 +473,7 @@ impl Animator {
                     time: 0.0,
                     rate: 1.0,
                     hold: true,
+                    split: None,
                 });
             }
             self.upper_action = None;
@@ -400,6 +488,7 @@ impl Animator {
                     time: 0.0,
                     rate: 1.0,
                     hold: false,
+                    split: None,
                 });
             } else if seen.grounded && !input.grounded && input.velocity.y > 1.0 {
                 self.base_action = Some(Action {
@@ -407,6 +496,7 @@ impl Animator {
                     time: 0.0,
                     rate: 1.0,
                     hold: false,
+                    split: None,
                 });
             } else if !seen.grounded
                 && input.grounded
@@ -419,6 +509,7 @@ impl Animator {
                     time: 0.0,
                     rate: 1.0,
                     hold: false,
+                    split: None,
                 });
             }
             // Damage wins over an attack or a cast seen in the same frame: it cancels them (the
@@ -434,22 +525,28 @@ impl Animator {
                     time: 0.0,
                     rate: 1.0,
                     hold: false,
+                    split: None,
                 });
             } else if input.shown.attacks != seen.attacks {
                 let weapon = animations.weapon(input.shown.attack_style);
-                let seconds = input.shown.attack_millis as f32 / 1000.0;
-                let duration = animations.duration(&weapon.attack);
-                let rate = if seconds > 0.0 {
-                    (duration / seconds).clamp(0.25, 4.0)
-                } else {
-                    1.0
-                };
-                self.upper_action = Some(Action {
-                    clip: weapon.attack.clone(),
-                    time: 0.0,
-                    rate,
-                    hold: false,
+                let clip = weapon.attack(input.shown.attack_step);
+                let combo = animations.clip(clip).and_then(|info| {
+                    combo_attack_action(
+                        info,
+                        input.shown.attack_windup_millis as f32 / 1000.0,
+                        input.shown.attack_recover_millis as f32 / 1000.0,
+                    )
                 });
+                self.upper_action = Some(combo.unwrap_or_else(|| {
+                    let seconds = input.shown.attack_millis as f32 / 1000.0;
+                    let duration = animations.duration(clip);
+                    let rate = if seconds > 0.0 {
+                        (duration / seconds).clamp(0.25, 4.0)
+                    } else {
+                        1.0
+                    };
+                    Action::new(clip, rate)
+                }));
                 if input.shown.attack_style.is_none() {
                     self.fists_up = animations.bare_hands_guard_seconds;
                 }
@@ -463,6 +560,7 @@ impl Animator {
                     time: 0.0,
                     rate: 1.0,
                     hold: false,
+                    split: None,
                 });
             }
         }

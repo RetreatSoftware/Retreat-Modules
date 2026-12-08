@@ -15,7 +15,6 @@ use retreat_gameplay_api::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::looks::play_swing;
 use crate::{Monster, MonstersConfig};
 
 /// What a monster is doing.
@@ -653,7 +652,6 @@ pub(crate) fn think(world: &mut World) {
                 kind: HitKind::Melee,
             };
             swing_hits(world, &swing, 0.0);
-            play_swing(world, &name, position, forward, &kind, next.swings);
         }
     }
 }

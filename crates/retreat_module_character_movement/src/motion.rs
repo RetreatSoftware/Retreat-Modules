@@ -53,6 +53,9 @@ pub fn step_movement(
     if state.grounded {
         state.air_dash_used = false;
     }
+    if step.can_act && step.speed_percent == 0 {
+        return held_still(state, step, config, dt);
+    }
 
     let (forward, right) = horizontal_axes(step.yaw);
     let wish = (right * input.strafe + forward * input.advance).clamp_length_max(1.0);
@@ -135,6 +138,25 @@ pub fn step_movement(
         );
     }
     Vec3::new(flat.x, vertical, flat.y)
+}
+
+/// An attack that holds its swinger still (`speed_percent` 0, the melee combo, 2026-12-08): no
+/// slide, no steering, no jump and no dash (a dash in progress ends); in the air it still falls.
+/// Friction alone let the character slide on for several metres, which read as moving while
+/// attacking.
+fn held_still(
+    state: &mut MovementState,
+    step: MovementStep,
+    config: &MovementConfig,
+    dt: f32,
+) -> Vec3 {
+    state.dash_ticks_left = 0;
+    let vertical = if state.grounded {
+        0.0
+    } else {
+        (step.velocity.y - config.gravity * dt).max(-config.max_fall_speed)
+    };
+    Vec3::new(0.0, vertical, 0.0)
 }
 
 fn apply_friction(velocity: Vec2, config: &MovementConfig, dt: f32) -> Vec2 {
