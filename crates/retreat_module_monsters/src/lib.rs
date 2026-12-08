@@ -115,7 +115,7 @@ pub use brain::{
 };
 pub use burst::{BurstFragment, MonsterTelegraphOf, fragment_flights, in_burst};
 pub use life::{DROP_STREAM, drop_stream_key, split_xp};
-pub use looks::monster_glow;
+pub use looks::{monster_drawn_here, monster_glow};
 pub use shots::{muzzle, projectile_name};
 pub use sounds::{
     MonsterSound, MonsterSoundMemory, chitter_gap_ticks, chitter_variant, chitters_while,

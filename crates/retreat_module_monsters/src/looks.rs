@@ -9,9 +9,9 @@ use bevy::prelude::*;
 use retreat_engine_api::{
     AnimationSetup, CharacterVisual, ClipPlayback, EffectTime, EntityColor, EntityColorFlat,
     HitFlash, MaterialGlow, MaterialGlowFactor, NetLocalClient, NetReplaying, RemoteInterpolation,
-    RenderSmoothing, RetiredEntity, VisualEffect, VisualEffects, arc_directions,
+    RenderSmoothing, RetiredEntity, VisualEffect, VisualEffects, WantedArtZones, arc_directions,
 };
-use retreat_gameplay_api::{CharacterSize, Health, LookAngles};
+use retreat_gameplay_api::{CharacterSize, Health, LookAngles, MapAreas};
 
 use crate::animate::MonsterAnimator;
 use crate::brain::Mode;
@@ -116,6 +116,7 @@ type Monsters<'w, 's> = Query<
     (
         Entity,
         &'static Monster,
+        &'static Transform,
         Option<&'static LookAngles>,
         Option<&'static MonsterAnimator>,
         Option<&'static CharacterVisual>,
@@ -129,14 +130,42 @@ type Monsters<'w, 's> = Query<
     Without<RetiredEntity>,
 >;
 
+/// Scaling plan S2: whether a monster is drawn on this machine. Only where the art of its area is
+/// wanted (the engine's [`WantedArtZones`]; an art zone's id is an area's id, the `areas` module's
+/// rule), so a machine that holds a dungeon's monsters while its art is freed (a solo game in the
+/// city, whose own server keeps the open dungeons) loads no monster model. A monster outside every
+/// area, or a game without art zones ([`WantedArtZones::All`]), is always drawn.
+pub fn monster_drawn_here(wanted: Option<&WantedArtZones>, area: Option<&str>) -> bool {
+    match (wanted, area) {
+        (Some(wanted), Some(area)) => wanted.is_wanted(area),
+        _ => true,
+    }
+}
+
 pub(crate) fn dress_monsters(
     monsters: Monsters,
     config: Res<MonstersConfig>,
     client: Res<NetLocalClient>,
     size: Res<CharacterSize>,
+    wanted: Option<Res<WantedArtZones>>,
+    areas: Option<Res<MapAreas>>,
     mut commands: Commands,
 ) {
-    for (entity, monster, look, animator, visual, color, (remote, smoothed, flat)) in &monsters {
+    for (entity, monster, at, look, animator, visual, color, (remote, smoothed, flat)) in &monsters
+    {
+        let area = areas
+            .as_deref()
+            .and_then(|areas| areas.at(at.translation))
+            .map(|area| area.id.0.as_str());
+        if !monster_drawn_here(wanted.as_deref(), area) {
+            // Its model and colour go (the engine removes the visual child, so the model is freed).
+            if visual.is_some() || color.is_some() {
+                commands
+                    .entity(entity)
+                    .remove::<(CharacterVisual, EntityColor)>();
+            }
+            continue;
+        }
         let kind = config.kind(&monster.kind);
         let model = kind.and_then(|kind| config.model_of(kind));
         let yaw = look.map_or(0.0, |look| look.yaw);

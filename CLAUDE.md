@@ -132,6 +132,11 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   screens, servers) only the home area. Required is the own character's area: the engine shows its
   loading screen until it is drawn (a client-side wait; the server never waits). An art zone's id is the
   area's id; the game registers each area's art. Rules in `src/art.rs`, tests in `tests/areas/main.rs`.
+  **Monsters follow the same zones (2026-12-08):** `monsters` dresses a monster (its `CharacterVisual` and
+  `EntityColor`) only while its area (`MapAreas::at` its position) is wanted, and takes the look off when it is
+  not (pure `monster_drawn_here`; no `WantedArtZones` or no area: drawn). Why: in a solo browser run the page is
+  also the server and holds every open dungeon's monsters, so their models (9.5 MB in Dungeon-Crawler) were
+  downloaded at the login screen. Tests `tests/monsters/art_zones.rs`.
 - **Manifest v2 (decided 2026-11-28):** adds the optional key `conflicts` (module ids a game must not select with this one); everything else is v1, and v1 manifests stay valid. The checker reads 1 and 2; `conflicts` in a v1 manifest is an error. The resolver refuses a selection that holds both sides of a conflict (declared on either side).
 - **Looks are not shared state:** a render-only module derives them from synced components every frame (an entity a replay respawns gets them again) and never changes the simulation. Assets belong to the game (paths in the module's config, credits in the game's `assets/CREDITS.md`).
 - **Tuning values** (decided 2026-11-25): a module with numbers exposes a `<Name>Config` resource whose `Default` holds the numbers; a game overrides it by inserting the resource before adding the plugin. Manifest v1 `config` stays empty; declaring config in the manifest needs v2.

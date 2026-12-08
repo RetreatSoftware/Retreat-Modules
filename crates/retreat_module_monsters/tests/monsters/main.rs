@@ -11,6 +11,7 @@ use retreat_engine_api::{
 use retreat_gameplay_api::*;
 use retreat_module_monsters::*;
 
+mod art_zones;
 mod burst;
 mod sounds;
 mod special;
