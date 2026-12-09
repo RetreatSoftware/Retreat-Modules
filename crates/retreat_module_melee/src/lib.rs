@@ -38,6 +38,11 @@
 //! [`MeleeConfig::guard_stamina_per_second`]; without stamina, the guard drops. No swing while the
 //! guard is up; raising it ends a combo.
 //!
+//! **Hit stun** (the user's rule, 2026-12-09): while the body has an active contract `HitStun`
+//! (its hit reaction) no swing and no guard starts (`melee.swing` and `melee.guard 1` are refused,
+//! this machine's buttons send nothing and a press then is not kept for later) and a raised guard
+//! drops.
+//!
 //! **Sound** (crawler phase 6): [`MeleeConfig::swing_sound`] (default `None`: silent) is heard
 //! from the swinger on every machine when its synced swing count rises (`sounds.rs`).
 //!

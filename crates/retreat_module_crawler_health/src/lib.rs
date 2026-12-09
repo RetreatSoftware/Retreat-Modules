@@ -28,6 +28,12 @@
 //!   [`CrawlerHealthConfig::recovery_percent`] of what it lost, very slowly
 //!   ([`CrawlerHealthConfig::recovery_per_second`]), then it stops ([`HealthRecovery`], shared so
 //!   every machine recovers the same); the rest needs healing (abilities, later consumables).
+//! - **Hit stun** (the user's rule, 2026-12-09): a hit that takes hit points from a player without
+//!   killing it gives the contract's `HitStun` for [`CrawlerHealthConfig::hit_stun_seconds`] (the
+//!   game's hit reaction clip length; 0, the default: none). It is counted down on every machine at
+//!   the start of each tick's damage; another hit starts it again in full. Monsters are never
+//!   stunned (their own flinch rules are `monsters`'). What a stun forbids is the contract's rule
+//!   (`HitStun`), applied by the movement, weapon and ability modules.
 //! - **Sounds** (crawler phase 6): [`CrawlerHealthConfig::hit_sound`], `block_sound` and
 //!   `death_sound` (default `None`: silent), heard where they happen on every machine from the
 //!   synced [`CombatSoundCounts`] (see `sounds.rs`; a death with a killer is heard from the killer).
@@ -65,6 +71,9 @@ pub struct CrawlerHealthConfig {
     pub recovery_percent: u32,
     /// Hit points per second that recovery gives back (placeholder; very slow).
     pub recovery_per_second: f32,
+    /// Seconds a player is stunned by a hit that took hit points (contract `HitStun`; the game
+    /// gives its hit reaction clip's length). 0: never stunned.
+    pub hit_stun_seconds: f32,
     /// A hit that took hit points without killing, heard from the one hit.
     pub hit_sound: Option<SoundCue>,
     /// A hit a raised guard stopped, heard from the one who blocked.
@@ -80,6 +89,7 @@ impl Default for CrawlerHealthConfig {
             test_commands: false,
             recovery_percent: 30,
             recovery_per_second: 0.5,
+            hit_stun_seconds: 0.0,
             hit_sound: None,
             block_sound: None,
             death_sound: None,
@@ -107,6 +117,12 @@ impl Plugin for CrawlerHealthModulePlugin {
         }
         if !(config.recovery_per_second.is_finite() && config.recovery_per_second >= 0.0) {
             panic!("invalid CrawlerHealthConfig: recovery_per_second must be 0 or more");
+        }
+        if !(config.hit_stun_seconds.is_finite() && config.hit_stun_seconds >= 0.0) {
+            panic!(
+                "invalid CrawlerHealthConfig: hit_stun_seconds must be 0 or more seconds, got {}",
+                config.hit_stun_seconds
+            );
         }
         for (field, cue) in [
             ("hit_sound", &config.hit_sound),
@@ -164,6 +180,7 @@ impl Plugin for CrawlerHealthModulePlugin {
                     rules::attach_player_health,
                     sounds::attach_sound_counts,
                     rules::follow_max_health,
+                    rules::count_down_hit_stun,
                     rules::apply_hits,
                     recovery::recover,
                     sounds::play_combat_sounds,

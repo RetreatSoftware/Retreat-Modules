@@ -258,3 +258,22 @@ fn a_caster_hit_before_the_effect_time_casts_nothing() {
     }
     assert!(app.world().resource::<Hits>().0.is_empty());
 }
+
+/// The hit reaction (the user's rule, 2026-12-09): no ability starts while the contract's
+/// `HitStun` holds, and its cost is not spent.
+#[test]
+fn no_ability_is_cast_while_reeling_from_a_hit() {
+    let (mut app, ada, _) = app();
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(HitStun { ticks_left: 20 });
+    cast(&mut app, "nova").unwrap();
+    ok(&mut app, "assert.ability_casts ada 0");
+    assert!(app.world().resource::<Hits>().0.is_empty());
+    assert_eq!(app.world().get::<Vitals>(ada).unwrap().mana(), 20);
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(HitStun { ticks_left: 0 });
+    cast(&mut app, "nova").unwrap();
+    ok(&mut app, "assert.ability_casts ada 1");
+}

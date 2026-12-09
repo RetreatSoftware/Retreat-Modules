@@ -5,10 +5,10 @@ use retreat_engine_api::{
     Intangible, NetLocalClient, RemovePhysicsBody, RetiredEntity, UiHud, UiPanels,
 };
 use retreat_gameplay_api::{
-    CharacterStats, CombatFaction, CombatantDied, Guard, Health, HitApplied, HitRequested,
+    CharacterStats, CombatFaction, CombatantDied, Guard, Health, HitApplied, HitRequested, HitStun,
     LookAngles, MILLI, MapAreas, PartyMember, PlayerId, PlayingCharacter, Protection,
     ReviveRequested, SoloPlayer, Vitals, can_harm, guard_blocks, local_player_id, playing_body,
-    same_party,
+    same_party, ticks_from_seconds,
 };
 use retreat_gameplay_api::{ReadoutFact, readout_covered};
 
@@ -93,7 +93,17 @@ impl HitOutputs<'_, '_> {
     }
 }
 
+/// One tick off every hit stun (on every machine, so the stun ends in the same tick everywhere).
+pub(crate) fn count_down_hit_stun(mut stuns: Query<&mut HitStun, Without<RetiredEntity>>) {
+    for mut stun in &mut stuns {
+        if stun.active() {
+            stun.ticks_left -= 1;
+        }
+    }
+}
+
 /// Judges every hit of this tick (see the module docs).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn apply_hits(
     mut requests: MessageReader<HitRequested>,
     mut targets: Targets,
@@ -101,8 +111,10 @@ pub(crate) fn apply_hits(
     parties: Query<&PartyMember, Without<RetiredEntity>>,
     areas: Res<MapAreas>,
     config: Res<CrawlerHealthConfig>,
+    time: Res<Time<Fixed>>,
     mut out: HitOutputs,
 ) {
+    let stun_ticks = ticks_from_seconds(config.hit_stun_seconds, time.timestep());
     for request in requests.read().copied() {
         let attacker_faction = request
             .attacker
@@ -180,6 +192,12 @@ pub(crate) fn apply_hits(
             }
         } else if outcome.applied > 0 {
             out.count(request.target, |counts| counts.hits += 1);
+            if *faction == CombatFaction::Player && stun_ticks > 0 {
+                // The hit reaction: nothing else for the player until it ends (contract `HitStun`).
+                out.commands.entity(request.target).insert(HitStun {
+                    ticks_left: stun_ticks,
+                });
+            }
         }
         if outcome.killed {
             out.died.write(CombatantDied {

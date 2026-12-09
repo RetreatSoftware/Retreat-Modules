@@ -18,7 +18,8 @@
 //!   takes hit points interrupts weapon attacks and abilities alike; cost and cooldown stay spent;
 //!   a blocked hit takes none). Each attacking module reads `HitApplied` in
 //!   `GameplaySystems::Rewards`, so a hit due in the very tick of the damage still lands. The
-//!   character's hit reaction replaces the attack's animation.
+//!   character's hit reaction replaces the attack's animation, and while it lasts (`HitStun`, the
+//!   user's rule 2026-12-09) no attack, guard or ability starts and the character cannot move.
 
 use bevy::prelude::*;
 use retreat_engine_api::{NetCommandSender, NetInputTick};

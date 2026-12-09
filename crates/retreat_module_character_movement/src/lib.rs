@@ -23,6 +23,9 @@
 //!    button is let go and pressed again. Every tick the contract's `Sprinting` says whether the
 //!    body sprints. **At 0% the body is held still** (the melee combo, 2026-12-08): no slide, no
 //!    steering, no jump and no dash (a dash in progress ends); in the air it still falls.
+//!    **Hit stun** (the user's rule, 2026-12-09): while a body has an active contract `HitStun`
+//!    (its hit reaction), it is held still the same way, cannot sprint, and forced motion in
+//!    progress ends.
 //! 3. A player that respawned (`PlayerRespawned`) is teleported to its spawn point, facing its way.
 //!
 //! All three run after the gameplay sets, so the tick's spawns, deaths and respawns are known.

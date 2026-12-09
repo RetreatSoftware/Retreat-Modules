@@ -10,6 +10,8 @@
 //!    cooldown, counts the attack in the contract's `ShownActions` (the draw animation starts) and
 //!    keeps the shot pending until its **release time** (the contract's `AttackTiming` share of the
 //!    attack time; the default 0 releases at once; a shooter that dies or takes damage first loses the shot).
+//!    No shot starts while the shooter reels from a hit (contract `HitStun`, the user's rule
+//!    2026-12-09).
 //!    Then, from where the shooter stands along the aim it sent, it makes a contract `Projectile`
 //!    (source `Ranged`) with the engine's `spawn_predicted` (under the command's input tick plus
 //!    the delay), so the shooter sees it at that moment: an arrow ([`RangedConfig::arrow_speed`]) or

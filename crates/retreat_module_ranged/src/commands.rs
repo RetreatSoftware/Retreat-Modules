@@ -1,7 +1,9 @@
 //! `ranged.shoot`, its input and assertions.
 
 use bevy::prelude::*;
-use retreat_combat_kit::{PressMemory, aim_from_view, is_alive, local_body, named, power_of};
+use retreat_combat_kit::{
+    PressMemory, aim_from_view, is_alive, is_hit_stunned, local_body, named, power_of,
+};
 use retreat_engine_api::{
     CommandArgs, CommandOutcome, CommandResult, CursorCapture, InputActions, NetInputQueue,
     NetPose, NetReplaying, RetiredEntity, spawn_predicted,
@@ -54,6 +56,9 @@ pub(crate) fn shoot_command(world: &mut World, args: &CommandArgs) -> CommandRes
     };
     if !is_alive(world, body) {
         return refused(world, args, "the dead do not shoot");
+    }
+    if is_hit_stunned(world, body) {
+        return refused(world, args, "reeling from a hit");
     }
     let Some((_, profile)) = ranged_weapon(world, body) else {
         return refused(world, args, "the main hand holds no bow or staff");
@@ -218,7 +223,9 @@ pub(crate) fn send_input(world: &mut World, mut memory: Local<PressMemory>) {
     if !held {
         return;
     }
-    let Some(body) = local_body(world).filter(|body| is_alive(world, *body)) else {
+    let Some(body) =
+        local_body(world).filter(|body| is_alive(world, *body) && !is_hit_stunned(world, *body))
+    else {
         return;
     };
     let Some((_, profile)) = ranged_weapon(world, body) else {

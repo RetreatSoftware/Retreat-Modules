@@ -116,7 +116,8 @@ pub use area::{Area, AreaId, AreaRules, InArea, MapAreas};
 pub use attack_timing::{AttackTiming, PendingHit, as_hit_input};
 pub use combat::{
     AttackSlow, CombatFaction, CombatantDied, ForcedMotion, Guard, HitApplied, HitKind,
-    HitRequested, MILLI, Sprinting, StopSprint, Vitals, can_harm, guard_blocks,
+    HitRequested, HitStun, MILLI, Sprinting, StopSprint, Vitals, can_harm, guard_blocks,
+    is_stunned,
 };
 pub use container::{
     ContainerFooter, ContainerId, ContainerKind, ContainerLayout, ItemContainer, ItemPlace,
@@ -278,6 +279,7 @@ pub fn add_gameplay_contract(app: &mut App) {
         .register_net_state::<Sprinting>()
         .register_net_state::<StopSprint>()
         .register_net_state::<AttackSlow>()
+        .register_net_state::<HitStun>()
         .register_net_state::<CharacterProgress>()
         .register_net_state::<KnownAbilities>()
         .register_net_state::<LootPile>()

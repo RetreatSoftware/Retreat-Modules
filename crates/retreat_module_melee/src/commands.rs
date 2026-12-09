@@ -1,7 +1,7 @@
 //! `melee.*` and its assertions. Clients may send `melee.swing` and `melee.guard`.
 
 use bevy::prelude::*;
-use retreat_combat_kit::{Swing, is_alive, named, power_of, swing_hits};
+use retreat_combat_kit::{Swing, is_alive, is_hit_stunned, named, power_of, swing_hits};
 use retreat_engine_api::{
     CommandArgs, CommandError, CommandOutcome, CommandResult, NetLocalClient, RetiredEntity,
 };
@@ -63,6 +63,9 @@ pub(crate) fn swing_command(world: &mut World, args: &CommandArgs) -> CommandRes
     };
     if !is_alive(world, body) {
         return refused(world, args, "the dead do not swing");
+    }
+    if is_hit_stunned(world, body) {
+        return refused(world, args, "reeling from a hit");
     }
     if world.get::<Guard>(body).is_some_and(|guard| guard.raised) {
         return refused(world, args, "lower the shield to swing");
@@ -234,6 +237,9 @@ pub(crate) fn guard_command(world: &mut World, args: &CommandArgs) -> CommandRes
     if raised {
         if !is_alive(world, body) {
             return refused(world, args, "the dead do not block");
+        }
+        if is_hit_stunned(world, body) {
+            return refused(world, args, "reeling from a hit");
         }
         if !holds_shield(world, body) {
             return refused(world, args, "there is no shield in the off hand");

@@ -19,7 +19,15 @@ and for layered characters `visuals.freeze <player|me> <on|off>` (the pose holds
 |---|---|---|
 | base (whole body) | idle; walk / jog / run / sprint by ground speed, the four directions of jog and run blended by the angle to the facing (walk and sprint forward only, other directions use jog and run); jump start, air, land; a dodge in four directions; death (held) | velocity, `CharacterGround`, `ShownActions::dodges`, `Health` |
 | arms | the weapon's stance while alive and not dodging (bare hands: only for a few seconds after a punch or a hit) | `ShownActions::main_hand` |
-| upper (spine and above) | the attack of the last attack's weapon at rate = clip length / attack time; a melee combo step (2026-12-08) plays its own clip (`WeaponClips::attacks`, step by `ShownActions::attack_step`, wrapping) with its part before `ClipInfo::hit_time` over the step's wind-up and the rest over its longest recovery (`combo_attack_action`; a chained step cuts it); block raise then hold; cast or buff; a hit flinch (never cutting an attack or cast short) | `ShownActions::attacks`, `Guard`, `ShownActions::abilities`, a drop of `Health` |
+| upper (spine and above) | the attack of the last attack's weapon at rate = clip length / attack time; a melee combo step (2026-12-08) plays its own clip (`WeaponClips::attacks`, step by `ShownActions::attack_step`, wrapping) with its part before `ClipInfo::hit_time` over the step's wind-up and the rest over its longest recovery (`combo_attack_action`; a chained step cuts it); block raise then hold; cast or buff; a hit flinch | `ShownActions::attacks`, `Guard`, `ShownActions::abilities`, a drop of `Health` |
+
+**The hit reaction cancels everything else (the user's rule, 2026-12-09):** a drop of `Health` (alive)
+plays the hit flinch on the upper body at once, cutting an attack, cast or buff there, and ends a dodge,
+jump start or landing on the base; while the flinch plays nothing new starts on either layer (attack,
+cast, buff, dodge, jump), and counts that rise meanwhile are passed over. The game holds the character
+still and refuses every action for the same time (contract `HitStun`, given by `crawler_health` for its
+`hit_stun_seconds`, which the game sets to the flinch clip's length). Test
+`a_hit_cancels_a_dodge_and_nothing_starts_over_the_flinch`.
 
 Rules: the character faces where its player looks (`LookAngles`), so it walks backwards and sideways.
 Locomotion clips share one phase (the left foot touches down at phase 0 in every gait), so a crossfade

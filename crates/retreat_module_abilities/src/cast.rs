@@ -2,8 +2,8 @@
 
 use bevy::prelude::*;
 use retreat_combat_kit::{
-    Swing, aim_from_view, is_alive, local_body, may_harm, named, power_of, swing_hits,
-    view_tick_for,
+    Swing, aim_from_view, is_alive, is_hit_stunned, local_body, may_harm, named, power_of,
+    swing_hits, view_tick_for,
 };
 use retreat_engine_api::{
     CommandArgs, CommandError, CommandOutcome, CommandResult, EffectTime, NetInputQueue,
@@ -59,6 +59,9 @@ pub(crate) fn cast_command(world: &mut World, args: &CommandArgs) -> CommandResu
     };
     if !is_alive(world, body) {
         return refused(world, args, "the dead cast nothing");
+    }
+    if is_hit_stunned(world, body) {
+        return refused(world, args, "reeling from a hit");
     }
     let knows = world
         .get::<KnownAbilities>(body)
@@ -381,7 +384,10 @@ pub(crate) fn slot_command(world: &mut World, args: &CommandArgs) -> CommandResu
     if !(1..=crate::ABILITY_SLOTS).contains(&slot) {
         return Err(args.failure("give a slot from 1 to 4"));
     }
-    let Some(body) = local_body(world).filter(|body| is_alive(world, *body)) else {
+    // Nothing starts while dead or reeling from a hit (contract `HitStun`).
+    let Some(body) =
+        local_body(world).filter(|body| is_alive(world, *body) && !is_hit_stunned(world, *body))
+    else {
         return Ok(CommandOutcome::Continue);
     };
     let Some(id) = world

@@ -1,7 +1,9 @@
 //! This machine's attack and block buttons, turned into command lines.
 
 use bevy::prelude::*;
-use retreat_combat_kit::{PressMemory, aim_from_view, is_alive, local_body, view_tick_for};
+use retreat_combat_kit::{
+    PressMemory, aim_from_view, is_alive, is_hit_stunned, local_body, view_tick_for,
+};
 use retreat_engine_api::{CursorCapture, InputActions, NetInputQueue, NetReplaying};
 use retreat_gameplay_api::{Guard, MILLI, Vitals, holds_shield, issue};
 
@@ -39,6 +41,13 @@ pub(crate) fn send_input(world: &mut World, mut memory: Local<InputMemory>) {
     };
     if !is_alive(world, body) {
         memory.attack_buffered = false;
+        return;
+    }
+    if is_hit_stunned(world, body) {
+        // Reeling from a hit: nothing is asked, and a press now does not swing after it. The
+        // guard is asked for again once the stun ends (the stun dropped it).
+        memory.attack_buffered = false;
+        memory.guard_asked = None;
         return;
     }
     let Some(weapon) = melee_weapon(world, body) else {

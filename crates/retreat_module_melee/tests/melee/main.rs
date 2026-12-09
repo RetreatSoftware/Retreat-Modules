@@ -574,3 +574,29 @@ fn raising_the_guard_ends_the_combo() {
     ok(&mut app, "assert.melee_step ada none");
     assert!(app.world().get::<AttackSlow>(ada).is_none());
 }
+
+/// The hit reaction (the user's rule, 2026-12-09): while the contract's `HitStun` holds, no swing
+/// and no guard starts, and a raised guard drops; once it ends both work again.
+#[test]
+fn a_hit_stun_refuses_swings_and_the_guard_and_drops_a_raised_guard() {
+    let (mut app, ada) = app();
+    equip(&mut app, "shield", EquipSlot::OffHand);
+    send(&mut app, "melee.guard 1").unwrap();
+    ok(&mut app, "assert.guard ada up");
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(HitStun { ticks_left: 20 });
+    tick(&mut app);
+    ok(&mut app, "assert.guard ada down");
+    send(&mut app, "melee.guard 1").unwrap();
+    ok(&mut app, "assert.guard ada down");
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_swings ada 0");
+    assert!(hits(&app).is_empty(), "no swing while reeling");
+    // The stun over (its owner, the health module, counts it down).
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(HitStun { ticks_left: 0 });
+    send(&mut app, AT_RAT).unwrap();
+    ok(&mut app, "assert.melee_swings ada 1");
+}

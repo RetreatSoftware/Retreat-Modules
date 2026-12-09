@@ -35,8 +35,13 @@ fn count_deaths(mut died: MessageReader<CombatantDied>, mut deaths: ResMut<Death
 }
 
 fn app() -> App {
+    app_with(CrawlerHealthConfig::default())
+}
+
+fn app_with(config: CrawlerHealthConfig) -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
+        .insert_resource(config)
         .init_resource::<CommandRegistry>()
         .insert_resource(SimulationRng::from_seed(1))
         .add_plugins(CrawlerHealthModulePlugin)
@@ -306,4 +311,68 @@ fn the_health_line_steps_aside_for_a_hud_that_draws_hit_points() {
         .push(ReadoutFact::Health);
     app.update();
     assert!(!shown(&app), "covered by the HUD");
+}
+
+fn stun(app: &App, entity: Entity) -> u32 {
+    app.world()
+        .get::<HitStun>(entity)
+        .map_or(0, |stun| stun.ticks_left)
+}
+
+/// The hit reaction (the user's rule, 2026-12-09): a hit that takes hit points stuns a player for
+/// `hit_stun_seconds` (0.5 s = 32 ticks at 64 Hz), counted down every tick; another hit starts it
+/// again in full. Monsters, blocked hits and the dead are never stunned.
+#[test]
+fn a_hit_stuns_a_player_for_its_reaction_and_another_hit_starts_it_again() {
+    let mut app = app_with(CrawlerHealthConfig {
+        hit_stun_seconds: 0.5,
+        ..Default::default()
+    });
+    let ada = player(&mut app, "ada", 500.0);
+    let rat = monster(&mut app, "rat", 502.0);
+    tick(&mut app);
+    hit(&mut app, ada, Some(rat), 10, Vec3::new(502.0, 1.0, 0.0));
+    assert_eq!(stun(&app, ada), 32, "stunned in the hit's tick");
+    tick(&mut app);
+    assert_eq!(stun(&app, ada), 31);
+    for _ in 0..10 {
+        tick(&mut app);
+    }
+    assert_eq!(stun(&app, ada), 21);
+    hit(&mut app, ada, Some(rat), 10, Vec3::new(502.0, 1.0, 0.0));
+    assert_eq!(stun(&app, ada), 32, "a new hit starts the reaction again");
+    for _ in 0..40 {
+        tick(&mut app);
+    }
+    assert_eq!(stun(&app, ada), 0, "over");
+    assert!(!is_stunned(app.world().get::<HitStun>(ada)));
+
+    hit(&mut app, rat, Some(ada), 10, Vec3::new(500.0, 1.0, 0.0));
+    assert!(
+        app.world().get::<HitStun>(rat).is_none(),
+        "monsters keep their own flinch rules"
+    );
+
+    // A blocked hit takes nothing and does not stun.
+    app.world_mut().entity_mut(ada).insert((
+        Guard {
+            raised: true,
+            arc_degrees: 120.0,
+            stamina_per_block: 1,
+        },
+        Vitals::full(30, 0),
+    ));
+    hit(&mut app, ada, Some(rat), 10, Vec3::new(500.0, 1.0, -3.0));
+    assert_eq!(stun(&app, ada), 0, "blocked: no reaction");
+}
+
+#[test]
+fn without_a_stun_time_nobody_is_stunned() {
+    let mut app = app();
+    let ada = player(&mut app, "ada", 500.0);
+    let rat = monster(&mut app, "rat", 502.0);
+    tick(&mut app);
+    hit(&mut app, ada, Some(rat), 10, Vec3::new(502.0, 1.0, 0.0));
+    assert_eq!(health(&app, ada), 90);
+    assert_eq!(stun(&app, ada), 0);
 }

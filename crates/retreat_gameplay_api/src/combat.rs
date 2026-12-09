@@ -360,3 +360,31 @@ pub struct AttackSlow {
 impl NetState for AttackSlow {
     const ID: &'static str = "gameplay.attack_slow";
 }
+
+/// A character reeling from a hit (shared; the user's rule 2026-12-09: the player's hit reaction
+/// cancels everything else and nothing new starts during it). Written by the health module where
+/// the game is decided when a hit takes hit points from a player and counted down by it on every
+/// machine. While [`HitStun::active`]: no moving, steering, jumping, dodging or sprinting
+/// (character movement holds the body still, a dash or forced motion in progress ends), no
+/// attack, guard or ability may start (each module refuses it) and a raised guard drops. A hit
+/// during a stun starts it again in full.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HitStun {
+    pub ticks_left: u32,
+}
+
+impl NetState for HitStun {
+    const ID: &'static str = "gameplay.hit_stun";
+}
+
+impl HitStun {
+    /// Whether the stun still holds.
+    pub fn active(&self) -> bool {
+        self.ticks_left > 0
+    }
+}
+
+/// Whether a body with this (maybe absent) [`HitStun`] is stunned now.
+pub fn is_stunned(stun: Option<&HitStun>) -> bool {
+    stun.is_some_and(HitStun::active)
+}

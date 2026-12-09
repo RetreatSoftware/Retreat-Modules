@@ -482,44 +482,21 @@ impl Animator {
                 // Alive again (a respawn).
                 self.base_action = None;
             }
-            if input.shown.dodges != seen.dodges {
-                self.base_action = Some(Action {
-                    clip: dodge_clip(animations, input.shown.dodge_direction).to_string(),
-                    time: 0.0,
-                    rate: 1.0,
-                    hold: false,
-                    split: None,
-                });
-            } else if seen.grounded && !input.grounded && input.velocity.y > 1.0 {
-                self.base_action = Some(Action {
-                    clip: animations.jump_start.clone(),
-                    time: 0.0,
-                    rate: 1.0,
-                    hold: false,
-                    split: None,
-                });
-            } else if !seen.grounded
-                && input.grounded
-                && seen.airborne_seconds > 0.25
-                && speed < animations.jog_from
-                && self.base_action.is_none()
-            {
-                self.base_action = Some(Action {
-                    clip: animations.jump_land.clone(),
-                    time: 0.0,
-                    rate: 1.0,
-                    hold: false,
-                    split: None,
-                });
-            }
-            // Damage wins over an attack or a cast seen in the same frame: it cancels them (the
-            // contract's attack timing rules), so the flinch replaces their clip.
+            // Damage wins over everything seen in the same frame, and the hit reaction cancels
+            // every other clip: a dodge, jump or landing on the base and an attack, cast or buff on
+            // the upper body (the user's rule, 2026-12-09; the game holds the character still and
+            // starts nothing meanwhile, contract `HitStun`).
             let hurt =
                 matches!((seen.health, input.health), (Some(before), Some(now)) if now < before);
+            let reacting = self
+                .upper_action
+                .as_ref()
+                .is_some_and(|action| action.clip == animations.hit);
             if hurt {
                 if input.shown.main_hand.is_none() {
                     self.fists_up = animations.bare_hands_guard_seconds;
                 }
+                self.base_action = None;
                 self.upper_action = Some(Action {
                     clip: animations.hit.clone(),
                     time: 0.0,
@@ -527,41 +504,74 @@ impl Animator {
                     hold: false,
                     split: None,
                 });
-            } else if input.shown.attacks != seen.attacks {
-                let weapon = animations.weapon(input.shown.attack_style);
-                let clip = weapon.attack(input.shown.attack_step);
-                let combo = animations.clip(clip).and_then(|info| {
-                    combo_attack_action(
-                        info,
-                        input.shown.attack_windup_millis as f32 / 1000.0,
-                        input.shown.attack_recover_millis as f32 / 1000.0,
-                    )
-                });
-                self.upper_action = Some(combo.unwrap_or_else(|| {
-                    let seconds = input.shown.attack_millis as f32 / 1000.0;
-                    let duration = animations.duration(clip);
-                    let rate = if seconds > 0.0 {
-                        (duration / seconds).clamp(0.25, 4.0)
-                    } else {
-                        1.0
-                    };
-                    Action::new(clip, rate)
-                }));
-                if input.shown.attack_style.is_none() {
-                    self.fists_up = animations.bare_hands_guard_seconds;
+            } else if !reacting {
+                // Nothing new starts over a running hit reaction.
+                if input.shown.dodges != seen.dodges {
+                    self.base_action = Some(Action {
+                        clip: dodge_clip(animations, input.shown.dodge_direction).to_string(),
+                        time: 0.0,
+                        rate: 1.0,
+                        hold: false,
+                        split: None,
+                    });
+                } else if seen.grounded && !input.grounded && input.velocity.y > 1.0 {
+                    self.base_action = Some(Action {
+                        clip: animations.jump_start.clone(),
+                        time: 0.0,
+                        rate: 1.0,
+                        hold: false,
+                        split: None,
+                    });
+                } else if !seen.grounded
+                    && input.grounded
+                    && seen.airborne_seconds > 0.25
+                    && speed < animations.jog_from
+                    && self.base_action.is_none()
+                {
+                    self.base_action = Some(Action {
+                        clip: animations.jump_land.clone(),
+                        time: 0.0,
+                        rate: 1.0,
+                        hold: false,
+                        split: None,
+                    });
                 }
-            } else if input.shown.abilities != seen.abilities {
-                let clip = match input.shown.ability {
-                    AbilityLook::Cast => &animations.cast,
-                    AbilityLook::Buff => &animations.buff,
-                };
-                self.upper_action = Some(Action {
-                    clip: clip.clone(),
-                    time: 0.0,
-                    rate: 1.0,
-                    hold: false,
-                    split: None,
-                });
+                if input.shown.attacks != seen.attacks {
+                    let weapon = animations.weapon(input.shown.attack_style);
+                    let clip = weapon.attack(input.shown.attack_step);
+                    let combo = animations.clip(clip).and_then(|info| {
+                        combo_attack_action(
+                            info,
+                            input.shown.attack_windup_millis as f32 / 1000.0,
+                            input.shown.attack_recover_millis as f32 / 1000.0,
+                        )
+                    });
+                    self.upper_action = Some(combo.unwrap_or_else(|| {
+                        let seconds = input.shown.attack_millis as f32 / 1000.0;
+                        let duration = animations.duration(clip);
+                        let rate = if seconds > 0.0 {
+                            (duration / seconds).clamp(0.25, 4.0)
+                        } else {
+                            1.0
+                        };
+                        Action::new(clip, rate)
+                    }));
+                    if input.shown.attack_style.is_none() {
+                        self.fists_up = animations.bare_hands_guard_seconds;
+                    }
+                } else if input.shown.abilities != seen.abilities {
+                    let clip = match input.shown.ability {
+                        AbilityLook::Cast => &animations.cast,
+                        AbilityLook::Buff => &animations.buff,
+                    };
+                    self.upper_action = Some(Action {
+                        clip: clip.clone(),
+                        time: 0.0,
+                        rate: 1.0,
+                        hold: false,
+                        split: None,
+                    });
+                }
             }
         }
         // Guard: raise, then hold.

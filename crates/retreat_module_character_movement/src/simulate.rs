@@ -7,8 +7,8 @@ use crate::state::MovementState;
 use bevy::prelude::*;
 use retreat_engine_api::{CharacterGround, PhysicsVelocity, PhysicsVelocitySet, RetiredEntity};
 use retreat_gameplay_api::{
-    AttackSlow, ForcedMotion, Health, LookAngles, MILLI, PlayerId, ShownActions, Sprinting,
-    StopSprint, Vitals, horizontal_axes, ticks_from_seconds,
+    AttackSlow, ForcedMotion, Health, HitStun, LookAngles, MILLI, PlayerId, ShownActions,
+    Sprinting, StopSprint, Vitals, horizontal_axes, is_stunned, ticks_from_seconds,
 };
 
 type Characters<'w, 's> = Query<
@@ -28,6 +28,7 @@ type Characters<'w, 's> = Query<
         Option<&'static Sprinting>,
         Has<StopSprint>,
         Option<&'static ShownActions>,
+        Option<&'static HitStun>,
     ),
     Without<RetiredEntity>,
 >;
@@ -56,8 +57,11 @@ pub(crate) fn move_characters(
         sprinting,
         stop,
         shown,
+        stun,
     ) in &mut characters
     {
+        // Reeling from a hit (contract `HitStun`): held still, a push in progress ends.
+        let stunned = is_stunned(stun);
         if stop {
             // An attack or ability started: the sprint ends until the button is pressed again.
             state.sprint_cancelled = true;
@@ -68,8 +72,8 @@ pub(crate) fn move_characters(
             && forced.ticks_left > 0
         {
             let push = *forced;
-            forced.ticks_left -= 1;
-            if can_act {
+            forced.ticks_left = if stunned { 0 } else { forced.ticks_left - 1 };
+            if can_act && !stunned {
                 commands
                     .entity(entity)
                     .insert(PhysicsVelocitySet(push.velocity));
@@ -83,6 +87,7 @@ pub(crate) fn move_characters(
             }
             _ => 100,
         };
+        let speed_percent = if stunned { 0 } else { speed_percent };
         let stamina = vitals.as_ref().map(|vitals| vitals.stamina_milli);
         let step = MovementStep {
             velocity: velocity.linear,

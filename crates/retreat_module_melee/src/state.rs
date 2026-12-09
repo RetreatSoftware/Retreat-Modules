@@ -3,7 +3,8 @@
 use bevy::prelude::*;
 use retreat_engine_api::{NetState, RemovePhysicsBody, RetiredEntity};
 use retreat_gameplay_api::{
-    Guard, Health, MILLI, PendingHit, PlayerId, PlayingCharacter, Vitals, ticks_from_seconds,
+    Guard, Health, HitStun, MILLI, PendingHit, PlayerId, PlayingCharacter, Vitals, is_stunned,
+    ticks_from_seconds,
 };
 use serde::{Deserialize, Serialize};
 
@@ -65,9 +66,11 @@ type Guards = (
     &'static mut Guard,
     Option<&'static mut Vitals>,
     Option<&'static Health>,
+    Option<&'static HitStun>,
 );
 
-/// A raised guard drains stamina; it drops when the stamina is gone or the character died.
+/// A raised guard drains stamina; it drops when the stamina is gone, the character died or it
+/// reels from a hit (contract `HitStun`).
 pub(crate) fn drain_guards(
     mut bodies: Query<Guards, Without<RetiredEntity>>,
     config: Res<MeleeConfig>,
@@ -76,12 +79,12 @@ pub(crate) fn drain_guards(
     let drain = (config.guard_stamina_per_second * MILLI as f32 * time.timestep().as_secs_f32())
         .round() as u32;
     let rest = ticks_from_seconds(config.stamina_rest_seconds, time.timestep());
-    for (mut guard, vitals, health) in &mut bodies {
+    for (mut guard, vitals, health, stun) in &mut bodies {
         if !guard.raised {
             continue;
         }
         let dead = health.is_some_and(|health| !health.is_alive());
-        let mut drop = dead;
+        let mut drop = dead || is_stunned(stun);
         if let Some(mut vitals) = vitals {
             let mut next = *vitals;
             if !next.drain_stamina(drain, rest) || next.stamina_milli == 0 {

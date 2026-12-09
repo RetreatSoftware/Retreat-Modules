@@ -355,3 +355,58 @@ fn a_click_takes_the_cursor_only_while_this_machines_player_has_a_character() {
     run(&mut app, "movement.capture_cursor").unwrap();
     assert!(wanted(&app));
 }
+
+/// The hit reaction (the user's rule, 2026-12-09): while the contract's `HitStun` holds, a running
+/// character stands still at once, does not sprint, jump or dash, and a push (forced motion) ends;
+/// once the stun is over it moves again.
+#[test]
+fn a_hit_stun_holds_the_character_still_with_no_sprint_jump_dash_or_push() {
+    let mut app = app();
+    let entity = character(&mut app, 0);
+    tick(&mut app);
+    as_player(&mut app, "movement.input 0 1 0 0 1 0 0").unwrap();
+    for _ in 0..32 {
+        tick(&mut app);
+    }
+    assert_eq!(app.world().get::<Sprinting>(entity), Some(&Sprinting(true)));
+    app.world_mut().entity_mut(entity).insert((
+        HitStun { ticks_left: 20 },
+        ForcedMotion {
+            velocity: Vec3::new(20.0, 0.0, 0.0),
+            ticks_left: 10,
+        },
+    ));
+    tick(&mut app);
+    assert_eq!(
+        app.world().get::<PhysicsVelocitySet>(entity).unwrap().0,
+        Vec3::ZERO,
+        "held still at once, the push ignored"
+    );
+    assert_eq!(
+        app.world().get::<ForcedMotion>(entity).unwrap().ticks_left,
+        0,
+        "the push ended"
+    );
+    assert_eq!(
+        app.world().get::<Sprinting>(entity),
+        Some(&Sprinting(false))
+    );
+    // Jump and dash pressed during the stun: neither starts.
+    as_player(&mut app, "movement.input 0 1 0 0 0 1 1").unwrap();
+    tick(&mut app);
+    let state = *app.world().get::<MovementState>(entity).unwrap();
+    assert_eq!((state.jumps, state.dashes), (0, 0));
+    assert_eq!(
+        app.world().get::<PhysicsVelocitySet>(entity).unwrap().0,
+        Vec3::ZERO
+    );
+    // The stun over (its owner, the health module, counts it down): walking again.
+    app.world_mut()
+        .entity_mut(entity)
+        .insert(HitStun { ticks_left: 0 });
+    as_player(&mut app, "movement.input 0 1 0 0 0 0 0").unwrap();
+    tick(&mut app);
+    tick(&mut app);
+    let velocity = app.world().get::<PhysicsVelocitySet>(entity).unwrap().0;
+    assert!(velocity.z < 0.0, "moving again: {velocity}");
+}

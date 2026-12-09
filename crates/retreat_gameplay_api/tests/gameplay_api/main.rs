@@ -130,6 +130,7 @@ fn the_contract_registers_the_shared_net_state() {
             "gameplay.grid_item",
             "gameplay.guard",
             "gameplay.health",
+            "gameplay.hit_stun",
             "gameplay.in_area",
             "gameplay.inventory",
             "gameplay.item_container",

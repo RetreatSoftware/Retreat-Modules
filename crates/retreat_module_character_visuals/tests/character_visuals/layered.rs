@@ -572,3 +572,34 @@ fn item_looks_need_a_layered_model_and_each_base_once() {
     };
     assert!(twice.validate().unwrap_err().contains("`sword` twice"));
 }
+
+/// The hit reaction (the user's rule, 2026-12-09): a hit cancels every other clip (a dodge on the
+/// base, an attack on the upper body) and nothing new starts until the flinch has played out.
+#[test]
+fn a_hit_cancels_a_dodge_and_nothing_starts_over_the_flinch() {
+    let mut animator = Animator::default();
+    let mut input = moving(0.0, 0.0);
+    input.shown.main_hand = Some(WeaponStyle::OneHanded);
+    run_frames(&mut animator, &input, 8);
+    input.shown.dodges = 1;
+    run_frames(&mut animator, &input, 2);
+    assert_eq!(animator.base_action.as_ref().unwrap().clip, "dodge_forward");
+    input.health = Some(90);
+    run_frames(&mut animator, &input, 1);
+    assert_eq!(animator.base_action, None, "the dodge is cancelled");
+    assert_eq!(animator.upper_action.as_ref().unwrap().clip, "hit_flinch");
+    // An attack, a cast and a dodge counted during the flinch start nothing.
+    input.shown.count_attack(Some(WeaponStyle::OneHanded), 0.55);
+    input.shown.abilities += 1;
+    input.shown.dodges += 1;
+    run_frames(&mut animator, &input, 4);
+    assert_eq!(animator.base_action, None);
+    assert_eq!(animator.upper_action.as_ref().unwrap().clip, "hit_flinch");
+    assert_eq!(only(&animator, AnimationLayer::Base), "idle");
+    // The flinch (0.3 s) over: an attack plays again.
+    run_frames(&mut animator, &input, 20);
+    assert_eq!(animator.upper_action, None);
+    input.shown.count_attack(Some(WeaponStyle::OneHanded), 0.55);
+    run_frames(&mut animator, &input, 1);
+    assert_eq!(animator.upper_action.as_ref().unwrap().clip, "sword_slash");
+}

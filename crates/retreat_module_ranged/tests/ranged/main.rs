@@ -363,3 +363,22 @@ fn a_shooter_hit_before_the_release_shoots_nothing() {
     ok(&mut app, "assert.projectiles 0");
     ok(&mut app, "assert.ranged_shots ada 0");
 }
+
+/// The hit reaction (the user's rule, 2026-12-09): no shot starts while the contract's `HitStun`
+/// holds, and nothing is spent.
+#[test]
+fn no_shot_starts_while_reeling_from_a_hit() {
+    let (mut app, ada) = app("bow");
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(HitStun { ticks_left: 20 });
+    send(&mut app, "ranged.shoot 0 0").unwrap();
+    ok(&mut app, "assert.ranged_shots ada 0");
+    ok(&mut app, "assert.projectiles 0");
+    assert_eq!(app.world().get::<Vitals>(ada).unwrap().stamina(), 20);
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(HitStun { ticks_left: 0 });
+    send(&mut app, "ranged.shoot 0 0").unwrap();
+    ok(&mut app, "assert.ranged_shots ada 1");
+}

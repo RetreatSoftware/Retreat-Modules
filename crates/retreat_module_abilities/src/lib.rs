@@ -11,7 +11,8 @@
 //! HUD can show them), counts it in the contract's `ShownActions` (the cast or buff animation
 //! starts) and keeps it in `PendingCast` until its **effect time** (the contract's
 //! `AttackTiming::cast_seconds` or `buff_seconds`; default 0: at once; a caster that dies or takes
-//! damage first loses it). Then, from where the caster stands along the aim it sent, it does the effect:
+//! damage first loses it). Nothing starts while the caster reels from a hit (contract `HitStun`,
+//! the user's rule 2026-12-09). Then, from where the caster stands along the aim it sent, it does the effect:
 //! - `Strike`: a swing in front (the combat kit's lag-compensated arc), damage by melee power;
 //! - `Burst`: everything the caster may hurt within the radius, damage by spell power;
 //! - `Bolt`: a flying contract `Projectile` (source `Ability`), damage by spell power;

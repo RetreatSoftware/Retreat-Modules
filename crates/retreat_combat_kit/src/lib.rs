@@ -19,4 +19,6 @@ pub use flight::{PROJECTILE_LINGER_TICKS, fly_projectiles};
 pub use press::PressMemory;
 pub use readout::{READOUT_PANEL, set_readout};
 pub use strike::{Swing, swing_hits};
-pub use who::{area_rules_at, dead_combatants, is_alive, local_body, may_harm, named, power_of};
+pub use who::{
+    area_rules_at, dead_combatants, is_alive, is_hit_stunned, local_body, may_harm, named, power_of,
+};

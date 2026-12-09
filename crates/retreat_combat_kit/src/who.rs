@@ -3,8 +3,8 @@
 use bevy::prelude::*;
 use retreat_engine_api::{NetLocalClient, RemoveNetEntity, RetiredEntity};
 use retreat_gameplay_api::{
-    AreaRules, CharacterStats, CombatFaction, Health, MapAreas, PlayerId, SoloPlayer,
-    local_player_id,
+    AreaRules, CharacterStats, CombatFaction, Health, HitStun, MapAreas, PlayerId, SoloPlayer,
+    is_stunned, local_player_id,
 };
 
 /// This machine's player's body, if it has one (`None` on a server).
@@ -21,6 +21,11 @@ pub fn local_body(world: &mut World) -> Option<Entity> {
 /// Alive: has hit points left (a combatant without `Health` counts as alive).
 pub fn is_alive(world: &World, entity: Entity) -> bool {
     world.get::<Health>(entity).is_none_or(Health::is_alive)
+}
+
+/// Whether `entity` is reeling from a hit (the contract's `HitStun`): it may start nothing.
+pub fn is_hit_stunned(world: &World, entity: Entity) -> bool {
+    is_stunned(world.get::<HitStun>(entity))
 }
 
 /// Every live combatant without hit points (what a cast should pass through).
