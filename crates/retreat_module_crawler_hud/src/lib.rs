@@ -3,9 +3,13 @@
 //! the game; each part is hidden when its state is absent (no module gives it), so the layout
 //! re-flows.
 //!
-//! - **Bottom center** (lowest first, by widget id): the experience bar ([`XP_WIDGET`]: level, XP
-//!   and the next level's need, from `CharacterProgress`), mana and stamina (`Vitals`), health
-//!   (`Health`). **Bottom left:** the ability line ([`ABILITIES_WIDGET`]: each known ability with
+//! - **Bottom center: the vitals, one compact unit** (decided with the user 2026-12-09: four bars of
+//!   equal height with "Health 148 / 164" in each were hard to read and took too much room). The
+//!   engine stack [`VITALS_STACK`] holds, in one frame from the top: health ([`HEALTH_WIDGET`],
+//!   thick, the only one with numbers: "148 / 164", from `Health`), stamina and mana (`Vitals`, thin,
+//!   no text) and experience ([`XP_WIDGET`], thinnest, no text, from `CharacterProgress`); a diamond
+//!   badge left of it ([`LEVEL_WIDGET`]) shows the level. Each bar's height is
+//!   [`CrawlerHudConfig`]; a missing pool (no mana) closes its gap. **Bottom left:** the ability line ([`ABILITIES_WIDGET`]: each known ability with
 //!   its key 1 to 4 and "ready" or its cooldown in seconds, from `KnownAbilities`,
 //!   `AbilityCooldowns` and the game's `AbilityCatalog`); beside the bars it takes no height from
 //!   the item windows (above them it pushed the windows over it, seen in `combat_gear.png`).
@@ -37,6 +41,10 @@ use retreat_gameplay_api::{
     Vitals, ability_key_labels, add_gameplay_contract, local_player_id, playing_body,
 };
 
+/// The engine stack the vitals bars share (`HudKind::Bar::stack`).
+pub const VITALS_STACK: &str = "chud_vitals";
+/// The level badge beside the vitals (sorts before the bars; a badge is placed by its stack).
+pub const LEVEL_WIDGET: &str = "chud_0_level";
 pub const XP_WIDGET: &str = "chud_1_xp";
 pub const MANA_WIDGET: &str = "chud_2_mana";
 pub const STAMINA_WIDGET: &str = "chud_3_stamina";
@@ -52,10 +60,16 @@ pub const ANNOUNCEMENT_WIDGET: &str = "chud_announcement";
 /// Sizes and colors (insert before adding the plugin to change).
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub struct CrawlerHudConfig {
-    /// Width of the health, stamina and mana bars; the experience bar is as wide.
+    /// Width of the vitals bars (all four are as wide).
     pub bar_width: f32,
+    /// Height of the health bar (it carries the numbers) and of the channel bar.
     pub bar_height: f32,
+    pub stamina_height: f32,
+    pub mana_height: f32,
     pub xp_height: f32,
+    /// The level badge's width and height.
+    pub level_badge_size: f32,
+    pub level_color: Color,
     pub health_color: Color,
     pub stamina_color: Color,
     pub mana_color: Color,
@@ -71,9 +85,13 @@ pub struct CrawlerHudConfig {
 impl Default for CrawlerHudConfig {
     fn default() -> Self {
         Self {
-            bar_width: 320.0,
+            bar_width: 260.0,
             bar_height: 18.0,
-            xp_height: 12.0,
+            stamina_height: 7.0,
+            mana_height: 7.0,
+            xp_height: 4.0,
+            level_badge_size: 46.0,
+            level_color: Color::srgb(0.95, 0.85, 0.5),
             health_color: Color::srgb(0.78, 0.16, 0.16),
             stamina_color: Color::srgb(0.85, 0.7, 0.15),
             mana_color: Color::srgb(0.2, 0.38, 0.9),
@@ -110,11 +128,17 @@ impl Plugin for CrawlerHudModulePlugin {
         let bar = |height: f32| HudKind::Bar {
             width: config.bar_width,
             height,
+            stack: Some(VITALS_STACK),
+        };
+        let badge = HudKind::Badge {
+            size: config.level_badge_size,
+            stack: VITALS_STACK,
         };
         for (id, kind) in [
+            (LEVEL_WIDGET, badge),
             (XP_WIDGET, bar(config.xp_height)),
-            (MANA_WIDGET, bar(config.bar_height)),
-            (STAMINA_WIDGET, bar(config.bar_height)),
+            (MANA_WIDGET, bar(config.mana_height)),
+            (STAMINA_WIDGET, bar(config.stamina_height)),
             (HEALTH_WIDGET, bar(config.bar_height)),
         ] {
             app.register_hud_widget(HudWidget {
@@ -137,6 +161,7 @@ impl Plugin for CrawlerHudModulePlugin {
             kind: HudKind::Bar {
                 width: config.channel_width,
                 height: config.bar_height,
+                stack: None,
             },
             visible: false,
         })
@@ -301,7 +326,7 @@ fn show_hud(world: &mut World) {
         HEALTH_WIDGET,
         health.map(|health| {
             bar(
-                format!("Health {} / {}", health.current(), health.max()),
+                format!("{} / {}", health.current(), health.max()),
                 bar_fill(health.current(), health.max()),
                 config.health_color,
             )
@@ -312,7 +337,7 @@ fn show_hud(world: &mut World) {
         STAMINA_WIDGET,
         vitals.map(|vitals| {
             bar(
-                format!("Stamina {} / {}", vitals.stamina(), vitals.stamina_max),
+                String::new(),
                 bar_fill(vitals.stamina(), vitals.stamina_max),
                 config.stamina_color,
             )
@@ -322,7 +347,7 @@ fn show_hud(world: &mut World) {
         MANA_WIDGET,
         vitals.filter(|vitals| vitals.mana_max > 0).map(|vitals| {
             bar(
-                format!("Mana {} / {}", vitals.mana(), vitals.mana_max),
+                String::new(),
                 bar_fill(vitals.mana(), vitals.mana_max),
                 config.mana_color,
             )
@@ -331,14 +356,23 @@ fn show_hud(world: &mut World) {
     let progress = bottom.and_then(|body| world.get::<CharacterProgress>(body).cloned());
     lines.push((
         XP_WIDGET,
-        progress.map(|progress| {
-            let need = progress.xp_to_next;
-            let label = if need == 0 {
-                format!("Level {}", progress.level)
-            } else {
-                format!("Level {}   XP {} / {need}", progress.level, progress.xp)
-            };
-            bar(label, bar_fill(progress.xp, need), config.xp_color)
+        progress.as_ref().map(|progress| {
+            bar(
+                String::new(),
+                bar_fill(progress.xp, progress.xp_to_next),
+                config.xp_color,
+            )
+        }),
+    ));
+    lines.push((
+        LEVEL_WIDGET,
+        progress.map(|progress| Line {
+            text: progress.level.to_string(),
+            fill: None,
+            style: HudStyle {
+                color: config.level_color,
+                panel: None,
+            },
         }),
     ));
     let known = body

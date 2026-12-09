@@ -123,13 +123,35 @@ fn the_hud_follows_the_character_and_hides_what_it_lacks() {
     app.update();
     let health = widget(&app, HEALTH_WIDGET);
     assert!(health.visible);
-    assert_eq!(health.text, "Health 90 / 120");
+    assert_eq!(health.text, "90 / 120", "numbers only on health");
+    assert!(widget(&app, STAMINA_WIDGET).text.is_empty());
     assert_eq!(health.fill, 0.75);
     assert_eq!(widget(&app, STAMINA_WIDGET).fill, 1.0);
     assert!(!widget(&app, MANA_WIDGET).visible, "no mana pool: no bar");
     let xp = widget(&app, XP_WIDGET);
-    assert_eq!(xp.text, "Level 3   XP 15 / 60");
+    assert!(xp.text.is_empty(), "the level is the badge's");
     assert_eq!(xp.fill, 0.25);
+    assert_eq!(widget(&app, LEVEL_WIDGET).text, "3");
+    // One stack with its badge: the bars share one frame, the badge beside it.
+    for id in [HEALTH_WIDGET, STAMINA_WIDGET, MANA_WIDGET, XP_WIDGET] {
+        assert!(
+            matches!(
+                widget(&app, id).widget.kind,
+                retreat_engine_api::HudKind::Bar {
+                    stack: Some(VITALS_STACK),
+                    ..
+                }
+            ),
+            "{id} is in the vitals stack"
+        );
+    }
+    assert!(matches!(
+        widget(&app, LEVEL_WIDGET).widget.kind,
+        retreat_engine_api::HudKind::Badge {
+            stack: VITALS_STACK,
+            ..
+        }
+    ));
     assert!(!widget(&app, ABILITIES_WIDGET).visible, "no abilities yet");
     assert_eq!(widget(&app, PROTECTION_WIDGET).text, "Protected 1 s");
     assert_eq!(
@@ -162,7 +184,13 @@ fn the_hud_follows_the_character_and_hides_what_it_lacks() {
     );
     app.insert_resource(grids);
     app.update();
-    for id in [HEALTH_WIDGET, STAMINA_WIDGET, XP_WIDGET, ABILITIES_WIDGET] {
+    for id in [
+        LEVEL_WIDGET,
+        HEALTH_WIDGET,
+        STAMINA_WIDGET,
+        XP_WIDGET,
+        ABILITIES_WIDGET,
+    ] {
         assert!(!widget(&app, id).visible, "{id} steps aside");
     }
     assert!(widget(&app, ANNOUNCEMENT_WIDGET).visible);
