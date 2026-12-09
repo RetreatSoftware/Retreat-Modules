@@ -333,6 +333,8 @@ fn a_hit_stuns_a_player_for_its_reaction_and_another_hit_starts_it_again() {
     tick(&mut app);
     hit(&mut app, ada, Some(rat), 10, Vec3::new(502.0, 1.0, 0.0));
     assert_eq!(stun(&app, ada), 32, "stunned in the hit's tick");
+    ok(&mut app, "assert.hit_stun ada on");
+    assert!(run_command_line(app.world_mut(), "assert.hit_stun ada off").is_err());
     tick(&mut app);
     assert_eq!(stun(&app, ada), 31);
     for _ in 0..10 {
@@ -345,6 +347,8 @@ fn a_hit_stuns_a_player_for_its_reaction_and_another_hit_starts_it_again() {
         tick(&mut app);
     }
     assert_eq!(stun(&app, ada), 0, "over");
+    ok(&mut app, "assert.hit_stun ada off");
+    assert!(run_command_line(app.world_mut(), "assert.hit_stun ada on").is_err());
     assert!(!is_stunned(app.world().get::<HitStun>(ada)));
 
     hit(&mut app, rat, Some(ada), 10, Vec3::new(500.0, 1.0, 0.0));

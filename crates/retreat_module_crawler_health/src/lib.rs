@@ -41,8 +41,8 @@
 //! Commands: `crawler_health.hurt <entity> <amount>` (a hit from the world, for scripts),
 //! `crawler_health.test_heal` (a player request: full health and alive again; clients may send it
 //! only with [`CrawlerHealthConfig::test_commands`]), `assert.crawler_health <entity> <points>`,
-//! `assert.crawler_dead <entity>`. Readout: "Health 90 / 100" at the top right (HUD widget
-//! `hud_1_health`; the crawler readouts are ordered by their `hud_<n>_` ids).
+//! `assert.crawler_dead <entity>`, `assert.hit_stun <entity> <on|off>`. Readout: "Health 90 / 100"
+//! at the top right (HUD widget `hud_1_health`; the crawler readouts are ordered by their `hud_<n>_` ids).
 
 mod commands;
 mod recovery;
@@ -159,6 +159,11 @@ impl Plugin for CrawlerHealthModulePlugin {
                 "assert.crawler_dead",
                 "assert.crawler_dead <entity>",
                 commands::assert_dead_command,
+            )
+            .register_command(
+                "assert.hit_stun",
+                "assert.hit_stun <entity> <on|off>",
+                commands::assert_hit_stun_command,
             )
             .register_panel(UiPanel {
                 id: TEST_PANEL,
