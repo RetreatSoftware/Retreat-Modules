@@ -354,11 +354,14 @@ pub(crate) fn assert_step_command(world: &mut World, args: &CommandArgs) -> Comm
     Ok(CommandOutcome::Continue)
 }
 
-/// `assert.melee_ready <entity>`: a swing would start now (no step running, or the running one's
-/// chain window is open and it is not the last). Scripts wait on it to chain at the chain point.
+/// `assert.melee_ready <entity>`: a swing would start now (not reeling from a hit, and no step
+/// running or the running one's chain window is open and it is not the last). Scripts wait on it to chain at the chain point.
 pub(crate) fn assert_ready_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(1)?;
     let body = entity(world, args)?;
+    if is_hit_stunned(world, body) {
+        return Err(args.failure("the swinger reels from a hit (contract `HitStun`)"));
+    }
     let combo = world.get::<MeleeState>(body).and_then(|state| state.combo);
     if next_step(combo.as_ref()).is_none() {
         let running = combo.expect("a missing combo is always ready");

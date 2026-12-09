@@ -593,10 +593,14 @@ fn a_hit_stun_refuses_swings_and_the_guard_and_drops_a_raised_guard() {
     send(&mut app, AT_RAT).unwrap();
     ok(&mut app, "assert.melee_swings ada 0");
     assert!(hits(&app).is_empty(), "no swing while reeling");
+    let error = run_command_line(app.world_mut(), "assert.melee_ready ada")
+        .expect_err("not ready while reeling");
+    assert!(error.to_string().contains("reels from a hit"), "{error}");
     // The stun over (its owner, the health module, counts it down).
     app.world_mut()
         .entity_mut(ada)
         .insert(HitStun { ticks_left: 0 });
+    ok(&mut app, "assert.melee_ready ada");
     send(&mut app, AT_RAT).unwrap();
     ok(&mut app, "assert.melee_swings ada 1");
 }
