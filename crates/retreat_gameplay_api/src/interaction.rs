@@ -7,7 +7,7 @@
 //!
 //! | Type | Written by | Read by |
 //! |---|---|---|
-//! | [`Channel`] (component, shared, on a body) | the module that owns the object (entry portals, extraction portals, world loot) | crawler HUD (the bar), the owning module (counts down, completes, cancels) |
+//! | [`Channel`] (component, shared, on a body) | the module that owns the object (entry portals, extraction portals, world loot, hidden doors) | crawler HUD (the bar), the owning module (counts down, completes, cancels) |
 //! | [`ChannelNotice`] (component, shared, on a body) | the module that ends a channel early | crawler HUD (the line under the bar) |
 //!
 //! The interaction **session** (the channel) is separate from the object's persistent state: a
@@ -30,6 +30,8 @@ pub enum ChannelAction {
     Extract,
     /// A loot pile outside the safe areas: a chest, a monster's drop, a corpse (`world_loot`).
     OpenLoot,
+    /// A hidden door: a map wall piece that rolls aside to free a passage (`hidden_doors`).
+    OpenDoor,
 }
 
 impl ChannelAction {
@@ -40,6 +42,7 @@ impl ChannelAction {
             ChannelAction::LeaveEntrance => "Leaving the dungeon",
             ChannelAction::Extract => "Extracting",
             ChannelAction::OpenLoot => "Looting",
+            ChannelAction::OpenDoor => "Opening the wall",
         }
     }
 }

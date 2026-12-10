@@ -1,0 +1,30 @@
+[package]
+name = "retreat_module_hidden_doors"
+description = "Retreat module: map wall pieces that hide a passage; a player in reach channels the interaction key and the wall rolls aside."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+serde.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "hidden_doors"
+display_name = "Hidden doors"
+summary = "Turns chosen fixed map pieces into hidden doors: a living character within reach presses the interaction key (F) and channels (a progress bar; moving, being hit or attacking cancels it); then the wall becomes pass-through and visibly rolls to one side, freeing the passage until the area is reset."
+plugin = "retreat_module_hidden_doors::HiddenDoorsModulePlugin"
+commands = ["door.use", "door.open_now", "door.close_now", "assert.door", "assert.door_rolled"]
+actions = ["door_use"]
+requires = ["audio", "input", "networking", "physics"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "both"

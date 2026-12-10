@@ -63,7 +63,7 @@ pub(crate) fn channel_ticks(world: &World, action: ChannelAction) -> u32 {
     let seconds = match action {
         ChannelAction::EnterDungeon => config.enter_seconds,
         ChannelAction::LeaveEntrance => config.leave_seconds,
-        ChannelAction::Extract | ChannelAction::OpenLoot => 0.0,
+        ChannelAction::Extract | ChannelAction::OpenLoot | ChannelAction::OpenDoor => 0.0,
     };
     ticks_from_seconds(seconds, world.resource::<Time<Fixed>>().timestep())
 }
