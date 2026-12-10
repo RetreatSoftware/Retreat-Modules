@@ -4757,7 +4757,7 @@ dependencies = [
 [[package]]
 name = "retreat_engine_api"
 version = "0.1.0"
-source = "git+https://github.com/RetreatSoftware/Retreat-Engine-3D#12e7ff4409a63e30a0b7273ba5c99fb03aecd752"
+source = "git+https://github.com/RetreatSoftware/Retreat-Engine-3D#e3842134148e314ef5999dc49e19b7b97dab8007"
 dependencies = [
  "bevy",
  "postcard",

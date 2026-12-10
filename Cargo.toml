@@ -33,8 +33,9 @@ serde = { version = "1", features = ["derive"] }
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"
-# No incremental caches: they were a third of `target/` (cargo uses only this workspace's profiles).
-incremental = false
+# Incremental on (decided with the user 2026-12-10): an edit builds in 7 s instead of 11-18 s for
+# about 150 MB of cache per workspace member (root CLAUDE.md, "Build size rules").
+incremental = true
 
 [profile.dev.package."*"]
 opt-level = 3
