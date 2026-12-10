@@ -1,0 +1,28 @@
+[package]
+name = "retreat_module_match_rewards"
+description = "Retreat module: platform items obtained at the end of a match (items, trigger and recipients from the game's config), declared and granted through the engine's platform adapter."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "match_rewards"
+display_name = "Match rewards"
+summary = "Players obtain platform items (website items they own and can trade) when a match ends: which items, when and to whom come from the game's config."
+plugin = "retreat_module_match_rewards::MatchRewardsModulePlugin"
+commands = ["assert.match_rewards_granted"]
+requires = ["networking"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "server"
