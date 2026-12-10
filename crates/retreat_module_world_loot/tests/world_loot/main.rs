@@ -214,6 +214,26 @@ fn nothing_in_reach_or_someone_else_looting_is_a_notice() {
     assert!(notice.contains("someone else"), "{notice}");
 }
 
+/// F is every interaction module's key: pressed with no pile in reach it is another module's press
+/// (a portal, a hidden door), so `loot.use` says nothing; in reach it opens as before.
+#[test]
+fn the_f_key_with_nothing_in_reach_is_silent() {
+    let mut app = app();
+    let ada = body(&mut app, "ada", 0, 10.0);
+    pile(&mut app, vec![sword()]);
+    ok(&mut app, "loot.use");
+    ok(&mut app, "assert.loot_closed");
+    assert!(app.world().get::<ItemNotice>(ada).is_none());
+    app.world_mut()
+        .entity_mut(ada)
+        .insert(Transform::from_xyz(0.5, 0.9, 0.0));
+    ok(&mut app, "loot.use");
+    for _ in 0..400 {
+        tick(&mut app);
+    }
+    ok(&mut app, "assert.loot_open");
+}
+
 #[test]
 fn closing_puts_back_what_was_dropped_into_the_window() {
     let mut app = app();

@@ -3,7 +3,8 @@
 //! corpse) and takes its items.
 //!
 //! - **Opening is a channel outside the safe areas** (the user's rule 2026-12-02, reference
-//!   `World_Interactions_Reference.md`): `loot.open` (key `F` toggles with `loot.use`, or the "Loot"
+//!   `World_Interactions_Reference.md`): `loot.open` (key `F` toggles with `loot.use`, silent with no
+//!   pile in reach since F is every interaction module's key; or the "Loot"
 //!   panel's button) starts the contract's `Channel` with a progress bar for
 //!   [`WorldLootConfig::chest_seconds`] / `drop_seconds` / `corpse_seconds` (3 / 1.5 / 4 s,
 //!   placeholders) and the window opens when it completes (`channel.rs`); moving, a hit, an attack,

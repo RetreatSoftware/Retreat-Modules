@@ -205,10 +205,16 @@ pub(crate) fn close_command(world: &mut World, args: &CommandArgs) -> CommandRes
     Ok(CommandOutcome::Continue)
 }
 
-/// `loot.use` (key `F`): closes the open pile, or opens the one in reach.
+/// `loot.use` (key `F`): closes the open pile, or opens the one in reach. With no pile in reach of
+/// this machine's character the press says nothing: F is every interaction module's key (portals,
+/// extraction, hidden doors), so the press was another module's (`loot.open` itself still tells the
+/// player there is nothing to loot).
 pub(crate) fn use_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(0)?;
     let open = own_loot(world).is_some_and(|id| container_entity(world, &id).is_some());
+    if !open && own_body(world).is_some_and(|body| pile_in_reach(world, body).is_none()) {
+        return Ok(CommandOutcome::Continue);
+    }
     // `loot.open` / `loot.close` route themselves (to the server from a client); a handler cannot
     // run another command line, so their handlers are called directly.
     if open {
@@ -227,6 +233,16 @@ pub(crate) fn use_command(world: &mut World, args: &CommandArgs) -> CommandResul
 /// `loot.put <uid> <x> <y> <0|1>`: a drop on the loot window.
 pub(crate) fn put_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     put_request(world, args, "loot.put", ContainerKind::Loot)
+}
+
+/// The body of this machine's player, if it plays.
+fn own_body(world: &mut World) -> Option<Entity> {
+    let player = local_player_id(
+        *world.resource::<NetLocalClient>(),
+        *world.resource::<SoloPlayer>(),
+    )?;
+    let (body, _) = playing_body(world, player)?;
+    Some(body)
 }
 
 /// The loot container id of this machine's player, if it plays.
