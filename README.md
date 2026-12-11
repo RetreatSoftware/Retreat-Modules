@@ -22,6 +22,7 @@ Modules are independent and combinable, and are designed to integrate with Retre
 | `retreat_module_player_spawn` | `spawn.join`, `spawn.solo`, `spawn.leave` | A character at a spawn point per player. |
 | `retreat_module_character_movement` | `movement.input`, `movement.look` | Walk, sprint, jump, dash, mouse look. |
 | `retreat_module_third_person_camera` | `shoulder.follow`, `shoulder.swap` | Over-the-shoulder camera that stays out of walls. |
+| `retreat_module_first_person_camera` | `first_person.follow`, `first_person.stop` | Camera at a player's eyes; the own head hidden on its screen. |
 | `retreat_module_character_visuals` | `assert.visuals_*` | Animated, colored characters; the dead hidden; other players smoothed. |
 | `retreat_module_rifle` | `rifle.fire`, `rifle.reload` | Automatic rifle with server-decided, lag-compensated hits. |
 | `retreat_module_projectile_launcher` | `launcher.fire`, `launcher.reload` | Predicted rockets with server-decided blast damage. |

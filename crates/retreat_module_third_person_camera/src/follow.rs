@@ -8,7 +8,7 @@ use retreat_engine_api::{
     ShapeCast, cast_shape,
 };
 use retreat_gameplay_api::{
-    CharacterSize, LookAngles, PlayerId, SoloPlayer, local_player_id, view_direction,
+    CameraDriver, CharacterSize, LookAngles, PlayerId, SoloPlayer, local_player_id, view_direction,
 };
 
 /// On a camera that follows a player.
@@ -41,10 +41,12 @@ pub(crate) fn place_cameras(world: &mut World) {
         *world.resource::<SoloPlayer>(),
     );
     let config = world.resource::<ShoulderConfig>().clone();
+    // Another camera module's follow command took the camera over: leave it to that module.
     let cameras: Vec<(Entity, ShoulderCamera)> = world
-        .query::<(Entity, &ShoulderCamera)>()
+        .query::<(Entity, &ShoulderCamera, Option<&CameraDriver>)>()
         .iter(world)
-        .map(|(entity, camera)| (entity, *camera))
+        .filter(|(_, _, driver)| driver.is_none_or(|driver| driver.0 == crate::MODULE_ID))
+        .map(|(entity, camera, _)| (entity, *camera))
         .collect();
     if cameras.is_empty() {
         return;

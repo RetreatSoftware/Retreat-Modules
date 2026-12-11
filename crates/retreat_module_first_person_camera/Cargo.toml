@@ -1,0 +1,29 @@
+[package]
+name = "retreat_module_first_person_camera"
+description = "Retreat module: a first-person camera at a player's eyes."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+bevy.workspace = true
+retreat_engine_api.workspace = true
+retreat_gameplay_api.workspace = true
+
+# Module manifest (schema in Retreat-Modules/CLAUDE.md).
+[package.metadata.retreat]
+manifest_version = 1
+id = "first_person_camera"
+display_name = "First-person camera"
+summary = "The view from a player's eyes, with the player's own head hidden on its screen."
+plugin = "retreat_module_first_person_camera::FirstPersonCameraModulePlugin"
+commands = ["first_person.follow", "first_person.stop", "assert.first_person_eyes"]
+actions = []
+requires = ["camera", "networking"]
+engine_api = "0.1"
+targets = ["native", "wasm"]
+network_role = "client"

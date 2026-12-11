@@ -1,10 +1,11 @@
 //! `shoulder.*`.
 
+use crate::MODULE_ID;
 use crate::config::ShoulderConfig;
 use crate::follow::ShoulderCamera;
 use bevy::prelude::*;
 use retreat_engine_api::{CommandArgs, CommandError, CommandOutcome, CommandResult, GameCamera};
-use retreat_gameplay_api::{CharacterSize, PlayerId};
+use retreat_gameplay_api::{CameraDriver, CharacterSize, PlayerId};
 
 pub(crate) fn follow_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     let has_player = !args.rest(1).is_empty();
@@ -15,9 +16,10 @@ pub(crate) fn follow_command(world: &mut World, args: &CommandArgs) -> CommandRe
     } else {
         None
     };
-    world
-        .entity_mut(camera)
-        .insert(ShoulderCamera { player, side: 1.0 });
+    world.entity_mut(camera).insert((
+        ShoulderCamera { player, side: 1.0 },
+        CameraDriver(MODULE_ID),
+    ));
     Ok(CommandOutcome::Continue)
 }
 
@@ -25,6 +27,9 @@ pub(crate) fn stop_command(world: &mut World, args: &CommandArgs) -> CommandResu
     args.expect_count(1)?;
     let camera = find_camera(world, args)?;
     world.entity_mut(camera).remove::<ShoulderCamera>();
+    if world.get::<CameraDriver>(camera) == Some(&CameraDriver(MODULE_ID)) {
+        world.entity_mut(camera).remove::<CameraDriver>();
+    }
     Ok(CommandOutcome::Continue)
 }
 

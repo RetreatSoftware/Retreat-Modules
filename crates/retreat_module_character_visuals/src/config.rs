@@ -71,6 +71,24 @@ pub struct CharacterVisualsConfig {
     /// How worn items look on a `layered` model (empty: equipment is not drawn). Each base at most
     /// once.
     pub item_looks: Vec<ItemLook>,
+    /// What is not drawn on a player seen from its own eyes (the contract's `SeenFromEyes`, a
+    /// first-person camera), on that machine only (empty: nothing is hidden).
+    pub eye_view: EyeViewHides,
+}
+
+/// The parts of a `layered` model that would cover a first-person view.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EyeViewHides {
+    /// Model nodes (glTF names, `body_head`) not drawn.
+    pub parts: Vec<String>,
+    /// Socket joints (`socket_head`) whose worn items are not drawn (a helmet).
+    pub joints: Vec<String>,
+}
+
+impl EyeViewHides {
+    pub fn is_empty(&self) -> bool {
+        self.parts.is_empty() && self.joints.is_empty()
+    }
 }
 
 impl Default for CharacterVisualsConfig {
@@ -85,6 +103,7 @@ impl Default for CharacterVisualsConfig {
             air_vertical_speed: 1.0,
             smoothing: RenderSmoothing::default(),
             item_looks: Vec::new(),
+            eye_view: EyeViewHides::default(),
         }
     }
 }
@@ -114,6 +133,9 @@ impl CharacterVisualsConfig {
             if look.model.is_empty() {
                 return Err(format!("item look `{}` has no model", look.base));
             }
+        }
+        if !self.eye_view.is_empty() && self.layered.is_none() {
+            return Err("eye_view hides parts of a `layered` model: set `layered`".to_string());
         }
         if let Some(layered) = &self.layered {
             if self.model.is_some() {

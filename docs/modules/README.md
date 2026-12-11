@@ -10,6 +10,7 @@ source of its numbers: replace the note's table with a pointer to the code.
 | [player_spawn](player_spawn.md) | `player_spawn` | `spawn.` | built | 1, 2 |
 | [character_movement](character_movement.md) | `character_movement` | `movement.` | built | 1 |
 | [third_person_camera](third_person_camera.md) | `third_person_camera` | `shoulder.` | built | 1 |
+| [first_person_camera](first_person_camera.md) | `first_person_camera` | `first_person.` | built | crawler |
 | [health](health.md) | `health` | `health.` | built | 3 |
 | [rifle](rifle.md) | `rifle` | `rifle.` | built | 3 |
 | [projectile_launcher](projectile_launcher.md) | `projectile_launcher` | `launcher.` | C1, C2, C3, C8 | 4 |

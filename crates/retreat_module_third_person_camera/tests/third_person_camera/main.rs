@@ -175,3 +175,29 @@ fn errors_name_the_missing_camera() {
         .to_string();
     assert!(error.contains("no camera named `other`"), "{error}");
 }
+
+#[test]
+fn a_camera_another_camera_module_took_over_is_left_alone() {
+    let mut app = app(nothing);
+    ok(&mut app, "shoulder.follow view 0");
+    let placed = camera(&mut app);
+    let world = app.world_mut();
+    let view = world
+        .query_filtered::<Entity, With<GameCamera>>()
+        .single(world)
+        .unwrap();
+    world
+        .entity_mut(view)
+        .insert(CameraDriver("first_person_camera"));
+    let world = app.world_mut();
+    let player = world
+        .query_filtered::<Entity, With<PlayerId>>()
+        .single(world)
+        .unwrap();
+    world
+        .entity_mut(player)
+        .insert(Transform::from_xyz(5.0, 0.9, 0.0));
+    assert_eq!(camera(&mut app), placed);
+    ok(&mut app, "shoulder.follow view 0");
+    assert!((camera(&mut app).position.x - 5.6).abs() < 1.0e-5);
+}

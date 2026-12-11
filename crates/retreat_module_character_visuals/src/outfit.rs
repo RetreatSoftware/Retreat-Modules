@@ -4,9 +4,9 @@
 
 use bevy::prelude::*;
 use retreat_engine_api::{AttachmentMount, CharacterOutfit, RetiredEntity, VisualAttachment};
-use retreat_gameplay_api::{PlayerId, ShownEquipment};
+use retreat_gameplay_api::{PlayerId, SeenFromEyes, ShownEquipment};
 
-use crate::config::CharacterVisualsConfig;
+use crate::config::{CharacterVisualsConfig, EyeViewHides};
 
 /// How one item base looks when worn: a model and the body parts it replaces. Game data.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +44,21 @@ pub fn outfit_for(worn: &ShownEquipment, looks: &[ItemLook]) -> CharacterOutfit 
     outfit
 }
 
+/// `outfit` as seen from the wearer's own eyes: the eye view's parts hidden too, and nothing worn
+/// on its joints (a helmet) drawn.
+pub fn eye_view_outfit(outfit: CharacterOutfit, hides: &EyeViewHides) -> CharacterOutfit {
+    let mut seen = outfit;
+    seen.attachments.retain(|attachment| {
+        !matches!(&attachment.mount, AttachmentMount::Joint(joint) if hides.joints.contains(joint))
+    });
+    for part in &hides.parts {
+        if !seen.hidden_parts.contains(part) {
+            seen.hidden_parts.push(part.clone());
+        }
+    }
+    seen
+}
+
 type Wearers<'w, 's> = Query<
     'w,
     's,
@@ -51,76 +66,30 @@ type Wearers<'w, 's> = Query<
         Entity,
         Option<&'static ShownEquipment>,
         Option<&'static CharacterOutfit>,
+        Has<SeenFromEyes>,
     ),
     (With<PlayerId>, Without<RetiredEntity>),
 >;
 
-/// Keeps every player's `CharacterOutfit` equal to what it wears (only when it differs).
+/// Keeps every player's `CharacterOutfit` equal to what it wears (only when it differs), as seen
+/// from its own eyes while it has `SeenFromEyes`.
 pub(crate) fn dress_outfits(
     players: Wearers,
     config: Res<CharacterVisualsConfig>,
     mut commands: Commands,
 ) {
-    if config.item_looks.is_empty() {
+    if config.item_looks.is_empty() && config.eye_view.is_empty() {
         return;
     }
-    for (entity, worn, outfit) in &players {
-        let wanted = worn.map_or_else(CharacterOutfit::default, |worn| {
+    for (entity, worn, outfit, seen_from_eyes) in &players {
+        let mut wanted = worn.map_or_else(CharacterOutfit::default, |worn| {
             outfit_for(worn, &config.item_looks)
         });
+        if seen_from_eyes {
+            wanted = eye_view_outfit(wanted, &config.eye_view);
+        }
         if outfit != Some(&wanted) {
             commands.entity(entity).insert(wanted);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use retreat_gameplay_api::EquipSlot;
-
-    fn look(base: &str, mount: AttachmentMount, hides: &[&str]) -> ItemLook {
-        ItemLook {
-            base: base.to_string(),
-            model: format!("items/{base}.glb"),
-            mount,
-            hides: hides.iter().map(|part| part.to_string()).collect(),
-        }
-    }
-
-    #[test]
-    fn worn_items_become_attachments_and_hide_what_they_replace() {
-        let looks = vec![
-            look("sword", AttachmentMount::Joint("socket_hand_r".into()), &[]),
-            look("shirt", AttachmentMount::Skinned, &["body_torso"]),
-            look(
-                "robe",
-                AttachmentMount::Skinned,
-                &["body_torso", "body_legs"],
-            ),
-        ];
-        let worn = ShownEquipment {
-            worn: vec![
-                (EquipSlot::Chest, "robe".to_string()),
-                (EquipSlot::Legs, "shirt".to_string()),
-                (EquipSlot::MainHand, "sword".to_string()),
-                (EquipSlot::OffHand, "no_look".to_string()),
-            ],
-        };
-        let outfit = outfit_for(&worn, &looks);
-        let models: Vec<&str> = outfit
-            .attachments
-            .iter()
-            .map(|a| a.model.as_str())
-            .collect();
-        assert_eq!(
-            models,
-            ["items/robe.glb", "items/shirt.glb", "items/sword.glb"]
-        );
-        assert_eq!(outfit.hidden_parts, ["body_torso", "body_legs"]);
-        assert_eq!(
-            outfit_for(&ShownEquipment::default(), &looks),
-            CharacterOutfit::default()
-        );
     }
 }

@@ -10,6 +10,9 @@
 //!   weapon aims at what the center of the screen shows.
 //! - It follows where the engine draws the player (`DrawnPose`), every frame (`Update`).
 //!
+//! - `shoulder.follow` makes it the camera's [`retreat_gameplay_api::CameraDriver`]; a camera
+//!   another camera module's follow command took over is left alone.
+//!
 //! Numbers: [`ShoulderConfig`]. Mouse look itself belongs to the module that turns the player.
 
 mod commands;
@@ -24,6 +27,9 @@ use retreat_gameplay_api::add_gameplay_contract;
 pub use config::ShoulderConfig;
 pub use follow::ShoulderCamera;
 pub use placement::{ShoulderPoints, closeness, shoulder_points, tilted};
+
+/// The manifest id, also this module's [`retreat_gameplay_api::CameraDriver`].
+pub const MODULE_ID: &str = "third_person_camera";
 
 /// Adds the camera. Insert a [`ShoulderConfig`] first to change the numbers.
 pub struct ThirdPersonCameraModulePlugin;

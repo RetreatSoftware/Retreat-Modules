@@ -62,12 +62,14 @@
 //! | [`AbilityCooldowns`] (component, shared) | abilities | HUD |
 //! | [`ReadoutsCovered`] (resource) | a HUD module (the facts it draws) | modules with a text readout |
 //! | [`PartyMember`] (component, on a body) | party | `can_harm` callers, minimap marks, chat |
+//! | [`CameraDriver`], [`SeenFromEyes`] (components, render only) | camera modules | camera modules, character visuals |
 //! | economy ([`ShopPrice`], [`ShopTakeRequested`], the balance and town chest records, paying) | see `economy.rs` | |
 
 mod account;
 mod acting;
 mod area;
 mod attack_timing;
+mod camera_view;
 mod combat;
 mod container;
 mod damage;
@@ -114,6 +116,7 @@ pub use account::{
 pub use acting::{Route, actor, character_of, issue, refused, route, route_request};
 pub use area::{Area, AreaId, AreaRules, InArea, MapAreas};
 pub use attack_timing::{AttackTiming, PendingHit, as_hit_input};
+pub use camera_view::{CameraDriver, SeenFromEyes};
 pub use combat::{
     AttackSlow, CombatFaction, CombatantDied, ForcedMotion, Guard, HitApplied, HitKind,
     HitRequested, HitStun, MILLI, Sprinting, StopSprint, Vitals, can_harm, guard_blocks,

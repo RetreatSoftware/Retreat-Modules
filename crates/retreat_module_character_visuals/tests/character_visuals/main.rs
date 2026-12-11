@@ -9,6 +9,7 @@ use retreat_module_character_visuals::*;
 use std::time::Duration;
 
 mod layered;
+mod outfit;
 
 fn clip(name: &str, matched_speed: Option<f32>) -> Clip {
     Clip {

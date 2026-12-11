@@ -29,6 +29,11 @@
 //! `ShownEquipment` (the base per slot) becomes the engine's `CharacterOutfit` through the game's
 //! [`ItemLook`]s: weapons and helmets on socket joints, armor skinned to the same skeleton,
 //! hiding the body parts it replaces (the pure [`outfit_for`]).
+//!
+//! **Seen from the eyes** (`CharacterVisualsConfig::eye_view`, 2026-12-11): a player with the
+//! contract's `SeenFromEyes` (a first-person camera on this machine looks through its eyes) is
+//! drawn without the eye view's parts (the head) and without what is worn on its joints (a
+//! helmet), so they never cover the view ([`eye_view_outfit`]). Other machines draw it whole.
 
 mod animate;
 mod commands;
@@ -43,7 +48,7 @@ use bevy::prelude::*;
 use retreat_engine_api::{AppCommandExt, DrawnPoseSystems};
 use retreat_gameplay_api::add_gameplay_contract;
 
-pub use config::{CharacterModel, CharacterVisualsConfig, Clip, LayeredModel};
+pub use config::{CharacterModel, CharacterVisualsConfig, Clip, EyeViewHides, LayeredModel};
 pub use dress::VisualMotion;
 pub use layered::{
     Action, ActionSplit, AnimationLayer, Animator, AnimatorInput, ClipInfo, DirectionalGait,
@@ -51,7 +56,7 @@ pub use layered::{
     direction_weights, dodge_clip, gait_for, relative_ground_velocity,
 };
 pub use locomotion::{Locomotion, clips_for, facing_of, locomotion_of};
-pub use outfit::{ItemLook, outfit_for};
+pub use outfit::{ItemLook, eye_view_outfit, outfit_for};
 pub use remote_facing::facing_of_drawn_movement;
 
 /// Adds the looks. Insert a [`CharacterVisualsConfig`] first to choose a model.
