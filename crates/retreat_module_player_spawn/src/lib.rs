@@ -98,6 +98,11 @@ impl Plugin for PlayerSpawnModulePlugin {
                 linger::assert_lingering_command,
             )
             .register_command(
+                "spawn.set_linger_seconds",
+                "spawn.set_linger_seconds <seconds>",
+                commands::set_linger_seconds_command,
+            )
+            .register_command(
                 "assert.spawn_count",
                 "assert.spawn_count <characters>",
                 commands::assert_count_command,

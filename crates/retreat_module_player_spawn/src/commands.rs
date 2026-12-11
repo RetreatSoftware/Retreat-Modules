@@ -43,6 +43,22 @@ pub(crate) fn leave_command(world: &mut World, args: &CommandArgs) -> CommandRes
     Ok(CommandOutcome::Continue)
 }
 
+/// `spawn.set_linger_seconds <seconds>`: sets [`crate::PlayerSpawnConfig::linger_seconds`] for lingers
+/// that start from now on (0: never). For a test that must not wait the game's full linger (decided
+/// 2026-12-10: Dungeon-Crawler's network check waited 60 s for it); never allowed for clients, so a
+/// player cannot change it.
+pub(crate) fn set_linger_seconds_command(world: &mut World, args: &CommandArgs) -> CommandResult {
+    args.expect_count(1)?;
+    let seconds: f32 = args.parse(0, "seconds")?;
+    if !(seconds.is_finite() && seconds >= 0.0) {
+        return Err(args.failure(format!("seconds must be 0 or more, got {seconds}")));
+    }
+    world
+        .resource_mut::<crate::PlayerSpawnConfig>()
+        .linger_seconds = seconds;
+    Ok(CommandOutcome::Continue)
+}
+
 pub(crate) fn assert_count_command(world: &mut World, args: &CommandArgs) -> CommandResult {
     args.expect_count(1)?;
     let expected: usize = args.parse(0, "characters")?;

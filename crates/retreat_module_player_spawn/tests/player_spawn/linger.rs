@@ -84,6 +84,24 @@ fn a_body_left_in_a_dungeon_lingers_and_logging_in_takes_it_back() {
 }
 
 #[test]
+fn a_test_sets_a_shorter_linger_for_the_lingers_that_start_after() {
+    let mut app = crawler_app();
+    let bob = bob_in_the_dungeon(&mut app);
+    run(&mut app, "spawn.set_linger_seconds 0.5").unwrap();
+    assert!(run(&mut app, "spawn.set_linger_seconds -1").is_err());
+    assert!(run(&mut app, "spawn.set_linger_seconds nan").is_err());
+    leave(&mut app, 3);
+    // Half a second at 64 ticks a second, not the two the dungeon set up.
+    for _ in 0..40 {
+        tick(&mut app);
+    }
+    assert!(
+        app.world().get::<RemovePhysicsBody>(bob).is_some(),
+        "gone after 0.5 s"
+    );
+}
+
+#[test]
 fn surviving_the_linger_is_a_safe_extraction_to_the_city() {
     let mut app = crawler_app();
     let bob = bob_in_the_dungeon(&mut app);
