@@ -1,0 +1,28 @@
+//! Golden dump of Retreat-Modules' pure rules: `dump <output dir> <Retreat-Modules root>`.
+
+mod combat;
+mod common;
+mod grid;
+mod items;
+mod manifests;
+mod progress;
+mod select;
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let out = std::path::PathBuf::from(args.next().expect("output dir"));
+    let root = std::path::PathBuf::from(args.next().expect("Retreat-Modules root"));
+    std::fs::create_dir_all(&out).expect("output dir");
+    items::item_rolls(&out);
+    items::loot(&out);
+    progress::progression(&out);
+    progress::vitals(&out);
+    combat::combat(&out);
+    combat::timing(&out);
+    combat::arena(&out);
+    grid::grid(&out);
+    grid::economy(&out);
+    select::selection(&out);
+    select::monsters(&out);
+    manifests::manifests(&out, &root);
+}

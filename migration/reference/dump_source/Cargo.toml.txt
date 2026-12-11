@@ -1,0 +1,31 @@
+[package]
+name = "dump"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bevy = { workspace = true }
+retreat_engine_api = { workspace = true }
+retreat_gameplay_api = { workspace = true }
+retreat_weapon_kit = { workspace = true }
+retreat_combat_kit = { workspace = true }
+retreat_manifest = { path = "../crates/retreat_manifest" }
+retreat_resolver = { path = "../crates/retreat_resolver" }
+serde_json = "1"
+semver = "1"
+# The games' builds have these two (Rapier's enhanced determinism turns them on).
+glam = { version = "0.33", features = ["libm", "scalar-math"] }
+retreat_module_item_rolls = { path = "../crates/retreat_module_item_rolls" }
+retreat_module_progression = { path = "../crates/retreat_module_progression" }
+retreat_module_vitals = { path = "../crates/retreat_module_vitals" }
+retreat_module_gates = { path = "../crates/retreat_module_gates" }
+retreat_module_extraction_portals = { path = "../crates/retreat_module_extraction_portals" }
+retreat_module_monsters = { path = "../crates/retreat_module_monsters" }
+retreat_module_melee = { path = "../crates/retreat_module_melee" }
+retreat_module_market = { path = "../crates/retreat_module_market" }
+retreat_module_npc_vendor = { path = "../crates/retreat_module_npc_vendor" }
+retreat_module_direct_trade = { path = "../crates/retreat_module_direct_trade" }
+retreat_module_match = { path = "../crates/retreat_module_match" }
+retreat_module_match_rewards = { path = "../crates/retreat_module_match_rewards" }
+retreat_module_projectile_launcher = { path = "../crates/retreat_module_projectile_launcher" }

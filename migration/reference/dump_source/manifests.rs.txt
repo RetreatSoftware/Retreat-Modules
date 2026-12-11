@@ -1,0 +1,63 @@
+//! Module manifests and resolver plans.
+
+use crate::common::*;
+use retreat_manifest::workspace::validate_workspace;
+use retreat_manifest::{Manifest, Problem};
+use retreat_resolver::resolve;
+use semver::Version;
+use serde_json::{Value, json};
+use std::path::Path;
+
+fn manifest_json(m: &Manifest) -> Value {
+    json!({"package": m.package_name, "id": m.id, "display_name": m.display_name, "summary": m.summary,
+        "plugin": m.plugin, "commands": m.commands, "actions": m.actions, "requires": m.requires,
+        "engine_api": m.engine_api.to_string(), "targets": m.targets.iter().map(|t| format!("{t:?}")).collect::<Vec<_>>(),
+        "network_role": m.network_role.map(|r| format!("{r:?}")), "conflicts": m.conflicts})
+}
+
+fn plan(name: &str, selection: &[String], manifests: &[Manifest], version: &str) -> Value {
+    let result = match resolve(selection, manifests, &Version::parse(version).unwrap()) {
+        Ok(p) => json!({"modules": p.modules, "plugins": p.plugins, "capabilities": p.capabilities,
+            "targets": p.targets.iter().map(|t| format!("{t:?}")).collect::<Vec<_>>(), "networked": p.networked}),
+        Err(e) => json!({"problems": e.problems.iter().map(Problem::to_string).collect::<Vec<_>>()}),
+    };
+    json!({"name": name, "engine_version": version, "selection": selection, "result": result})
+}
+
+fn game_selection(cargo_toml: &str) -> Vec<String> {
+    std::fs::read_to_string(cargo_toml)
+        .expect("a game Cargo.toml")
+        .lines()
+        .filter_map(|line| line.strip_prefix("retreat_module_"))
+        .filter_map(|rest| rest.split_once(' ').map(|(id, _)| id.to_string()))
+        .collect()
+}
+
+pub fn manifests(dir: &Path, root: &Path) {
+    let report = validate_workspace(root);
+    let manifests: Vec<Manifest> = report.modules.iter().map(|m| m.manifest.clone()).collect();
+    let all: Vec<String> = manifests.iter().map(|m| m.id.clone()).collect();
+    let mut plans = Vec::new();
+    let parent = root.parent().unwrap();
+    for (name, game) in [("arena", "Retreat-Arena"), ("dungeon_crawler", "Dungeon-Crawler")] {
+        let selection = game_selection(parent.join(game).join("Cargo.toml").to_str().unwrap());
+        assert!(selection.len() > 5, "no modules read from {game}");
+        plans.push(plan(name, &selection, &manifests, "0.1.0"));
+        let mut reversed = selection.clone();
+        reversed.reverse();
+        plans.push(plan(&format!("{name}_reversed"), &reversed, &manifests, "0.1.0"));
+    }
+    for id in &all {
+        plans.push(plan(&format!("single_{id}"), std::slice::from_ref(id), &manifests, "0.1.0"));
+    }
+    plans.push(plan("every_module", &all, &manifests, "0.1.0"));
+    plans.push(plan("empty", &[], &manifests, "0.1.0"));
+    plans.push(plan("unknown_and_repeated", &["menu".into(), "menu".into(), "nope".into()], &manifests, "0.1.0"));
+    plans.push(plan("wrong_engine", &["menu".into(), "health".into()], &manifests, "1.0.0"));
+    plans.push(plan("conflict", &["inventory".into(), "menu".into(), "grid_inventory".into()], &manifests, "0.1.0"));
+    write(dir, "modules.json", vec![
+        ("workspace_problems", json!(report.problems.iter().map(Problem::to_string).collect::<Vec<_>>())),
+        ("manifests", json!(manifests.iter().map(manifest_json).collect::<Vec<_>>())),
+        ("plans", json!(plans)),
+    ]);
+}

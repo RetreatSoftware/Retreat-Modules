@@ -1,0 +1,264 @@
+//! Seeded selection (gates, extraction portals) and monster choice rules.
+
+use crate::common::*;
+use bevy::prelude::*;
+use retreat_engine_api::{NetInputQueue, SimulationRng};
+use retreat_gameplay_api::*;
+use retreat_module_extraction_portals as extraction;
+use retreat_module_gates::{GateLife, GateSlot, GateSpot, GatesConfig, closed_slots, life, rank_text, shown_rank};
+use retreat_module_monsters::*;
+use serde_json::{Value, json};
+use std::path::Path;
+
+fn area(id: &str, x: f32, home: bool) -> Area {
+    Area {
+        id: AreaId(id.to_string()),
+        name: id.to_string(),
+        rules: AreaRules { safe: home, pvp: !home, tier: 1, max_entry_level: None },
+        min: Vec2::new(x - 40.0, -40.0),
+        max: Vec2::new(x + 40.0, 40.0),
+        home,
+    }
+}
+
+fn gate_config(slots: u32, spots: u32, misjudge: u32) -> GatesConfig {
+    GatesConfig {
+        slots: (0..slots).map(|i| GateSlot { dungeon: AreaId(format!("d{i}")), rank: GateRank::ALL[(i / 2) as usize % 6] }).collect(),
+        spots: (0..spots).map(|i| GateSpot { name: format!("s{i}"), feet: Vec3::new(i as f32, 0.0, 0.0) }).collect(),
+        misjudge_one_in: misjudge,
+        ..Default::default()
+    }
+}
+
+fn gates(out: &mut Vec<Value>) {
+    for (slots, spots, misjudge) in [(12u32, 6u32, 10u32), (12, 20, 3), (4, 4, 1), (3, 8, 0), (1, 1, 2)] {
+        for seed in [0u64, 1, 2, 3, 42, 1000] {
+            let config = gate_config(slots, spots, misjudge);
+            let mut world = World::new();
+            world.insert_resource(MapAreas((0..slots).map(|i| area(&format!("d{i}"), 200.0 * (i + 1) as f32, false)).collect()));
+            world.insert_resource(config.clone());
+            world.insert_resource(SimulationRng::from_seed(seed));
+            world.insert_resource(life::GateClock::default());
+            world.insert_resource(Time::<Fixed>::from_duration(TICK));
+            let mut ops = Vec::new();
+            let mut g = Gen::new(seed + 7000);
+            for _ in 0..40 {
+                let open = life::open_gates(&mut world);
+                if !open.is_empty() && g.below(3) == 0 {
+                    let (entity, gate) = open[g.below(open.len() as u64) as usize].clone();
+                    world.despawn(entity);
+                    ops.push(json!(["close", gate.dungeon.0]));
+                    continue;
+                }
+                let before: Vec<Entity> = open.iter().map(|(e, _)| *e).collect();
+                life::spawn_one(&mut world, &config);
+                let new: Vec<(Entity, GateLife)> = life::open_gates(&mut world).into_iter().filter(|(e, _)| !before.contains(e)).collect();
+                match new.first() {
+                    Some((entity, gate)) => {
+                        let shown = world.get::<EntryGate>(*entity).unwrap().shown_rank;
+                        ops.push(json!(["spawn", {"dungeon": gate.dungeon.0, "spot": gate.spot, "true_rank": gate.true_rank.letter(),
+                            "shown_rank": shown.letter(), "lifetime_ticks": gate.ticks_left}]));
+                    }
+                    None => ops.push(json!(["spawn", null])),
+                }
+            }
+            let end = world.resource_mut::<SimulationRng>().0.next_u64().to_string();
+            out.push(json!({"seed": seed, "slots": slots, "spots": spots, "misjudge_one_in": misjudge, "ops": ops, "next_u64_after": end}));
+        }
+    }
+}
+
+fn extraction_portals(out: &mut Vec<Value>) {
+    for (areas, per_area, chance, max_open) in [(3u32, 3u32, 50u32, 1u32), (2, 4, 100, 2), (4, 1, 20, 1), (1, 3, 0, 1)] {
+        for seed in [0u64, 1, 9, 42] {
+            let mut config = extraction::ExtractionPortalsConfig::default();
+            config.open_chance_percent = chance;
+            config.max_open_per_area = max_open;
+            config.check_seconds = 0.015625;
+            let spots: Vec<ExtractionSpot> = (0..areas).flat_map(|a| (0..per_area).map(move |s|
+                ExtractionSpot { name: format!("a{a}_p{s}"), feet: Vec3::new(200.0 * (a + 1) as f32 + s as f32, 0.0, 0.0) })).collect();
+            let mut world = World::new();
+            world.insert_resource(MapAreas((0..areas).map(|i| area(&format!("d{i}"), 200.0 * (i + 1) as f32, false)).collect()));
+            world.insert_resource(ExtractionSpots(spots));
+            world.insert_resource(config);
+            world.insert_resource(NetInputQueue::default());
+            world.insert_resource(SimulationRng::from_seed(seed));
+            world.insert_resource(extraction::PortalClock::default());
+            world.insert_resource(Time::<Fixed>::from_duration(TICK));
+            let mut g = Gen::new(seed + 8000);
+            let mut checks = Vec::new();
+            for _ in 0..30 {
+                let open = extraction::open_portals(&mut world);
+                let mut closed = Vec::new();
+                for (entity, portal, _) in open {
+                    if g.below(4) == 0 {
+                        world.despawn(entity);
+                        closed.push(portal.spot);
+                    }
+                }
+                let before: Vec<Entity> = extraction::open_portals(&mut world).iter().map(|(e, _, _)| *e).collect();
+                extraction::open_by_chance(&mut world);
+                let opened: Vec<String> = extraction::open_portals(&mut world).iter().filter(|(e, _, _)| !before.contains(e)).map(|(_, p, _)| p.spot.clone()).collect();
+                checks.push(json!({"closed_first": closed, "opened": opened}));
+            }
+            let end = world.resource_mut::<SimulationRng>().0.next_u64().to_string();
+            out.push(json!({"seed": seed, "areas": areas, "spots_per_area": per_area, "open_chance_percent": chance,
+                "max_open_per_area": max_open, "checks": checks, "next_u64_after": end}));
+        }
+    }
+}
+
+fn senses_json(s: &Senses) -> Value {
+    json!({"mode": s.mode.word(), "timer": s.timer, "position": v3(s.position), "home": v3(s.home),
+        "target": s.target.map(v3), "reach": f(s.reach), "leash": f(s.leash), "windup_ticks": s.windup_ticks,
+        "recover_ticks": s.recover_ticks, "notice_ticks": s.notice_ticks, "keep_distance": s.keep_distance.map(f),
+        "commit_aim": s.commit_aim, "cooling": s.cooling,
+        "special": s.special.map(|p| json!({"min_range": f(p.min_range), "max_range": f(p.max_range),
+            "hit_ticks": p.hit_ticks, "recover_ticks": p.recover_ticks, "ready": p.ready}))})
+}
+
+fn special(min: f32, max: f32, cooldown: [f32; 2], aim: MonsterSpecialAim, spots: Option<MonsterSpecialSpots>, stagger: f32) -> MonsterSpecial {
+    MonsterSpecial {
+        damage: 20,
+        min_range: min,
+        max_range: max,
+        hit_seconds: 1.2,
+        recover_seconds: 1.0,
+        cooldown_seconds: cooldown,
+        radius: 1.5,
+        telegraph: MonsterMarkTelegraph { color: [1.0, 0.0, 0.0], opacity: 0.5, rim: 0.1, cracks: 0, crack_color: [1.0; 3],
+            crack_glow: 1.0, crack_width: 0.05, rockfall: None, crystals: None },
+        relocate: None,
+        spots,
+        aim,
+        area: MonsterSpecialArea::Circles,
+        stagger_seconds: stagger,
+    }
+}
+
+pub fn selection(dir: &Path) {
+    let (mut gate_cases, mut portal_cases) = (Vec::new(), Vec::new());
+    gates(&mut gate_cases);
+    extraction_portals(&mut portal_cases);
+    let ranks: Vec<Value> = GateRank::ALL.iter().map(|r| json!({"rank": r.letter(), "index": r.index(),
+        "shown_when_misjudged": shown_rank(*r, true).letter(), "text": rank_text(*r, false), "text_cleared": rank_text(*r, true)})).collect();
+    let config = gate_config(6, 2, 10);
+    let open = [AreaId("d1".into()), AreaId("d4".into())];
+    let closed = json!({"slots": 6, "open": ["d1", "d4"],
+        "closed": closed_slots(&config.slots, &open).iter().map(|a| a.0.clone()).collect::<Vec<_>>()});
+    write(dir, "selection.json", vec![
+        ("gate_rules", json!("slot rank = ALL[(i/2)%6] for slot d<i>; spots s<j>; ops are applied in order; spawn_one draws slot, spot, misjudge from SimulationRng(seed)")),
+        ("gate_ranks", json!(ranks)),
+        ("closed_slots", closed),
+        ("gate_spawns", json!(gate_cases)),
+        ("extraction_rules", json!("areas d<a> hold spots a<a>_p<s>; each check: listed portals are removed, then one open_by_chance")),
+        ("extraction_openings", json!(portal_cases)),
+    ]);
+}
+
+pub fn monsters(dir: &Path) {
+    let mut g = Gen::new(707);
+    let modes = [Mode::Idle, Mode::Notice, Mode::Chase, Mode::Back, Mode::Windup, Mode::Recover, Mode::Return, Mode::Special, Mode::SpecialRecover];
+    let mut decisions = Vec::new();
+    for case in 0..1500 {
+        let home = Vec3::new(0.0, 0.0, 0.0);
+        let near = if case % 2 == 0 { 3.0 } else { 18.0 };
+        let position = if g.below(5) == 0 { Vec3::new(g.f(-0.5, 0.5), 0.0, g.f(-0.3, 0.3)) } else { g.point(near) };
+        let target = (g.below(4) != 0).then(|| position + g.point(if case % 3 == 0 { 12.0 } else { 2.5 }));
+        let senses = Senses {
+            mode: modes[case % modes.len()],
+            timer: g.u(0, 3),
+            position,
+            home,
+            target,
+            reach: *g.pick(&[1.2, 1.8, 6.0]),
+            leash: *g.pick(&[8.0, 20.0]),
+            windup_ticks: g.u(0, 30),
+            recover_ticks: g.u(0, 30),
+            notice_ticks: if g.flag() { 0 } else { g.u(1, 40) },
+            keep_distance: (g.below(4) == 0).then(|| g.f(2.0, 6.0)),
+            commit_aim: g.flag(),
+            cooling: g.below(4) == 0,
+            special: (g.below(3) == 0).then(|| SpecialSenses { min_range: g.f(0.0, 3.0), max_range: g.f(3.0, 10.0), hit_ticks: g.u(0, 80), recover_ticks: g.u(0, 60), ready: g.flag() }),
+        };
+        let d = decide(senses);
+        decisions.push(json!({"senses": senses_json(&senses), "decision": {"mode": d.mode.word(), "timer": d.timer,
+            "walk_to": d.walk_to.map(v3), "face": d.face.map(v3), "swing": d.swing, "special_hit": d.special_hit, "heal": d.heal}}));
+    }
+    let specials = vec![
+        special(4.0, 10.0, [8.0, 12.0], MonsterSpecialAim::Feet, None, 0.0),
+        special(0.0, 3.0, [5.0, 5.0], MonsterSpecialAim::Itself, None, 0.0),
+        special(2.0, 6.0, [3.0, 9.0], MonsterSpecialAim::Ahead { distance: 2.5 }, None, 0.0),
+    ];
+    let mut picks = Vec::new();
+    for _ in 0..400 {
+        let cooldowns: Vec<u32> = (0..g.u(0, 3)).map(|_| if g.flag() { 0 } else { g.u(1, 99) }).collect();
+        let gap = if g.below(5) == 0 { g.u(1, 20) } else { 0 };
+        let distance = if g.below(4) == 0 { *g.pick(&[0.0, 2.0, 3.0, 4.0, 6.0, 10.0]) } else { g.f(0.0, 12.0) };
+        picks.push(json!({"cooldowns": cooldowns, "gap": gap, "distance": f(distance), "pick": pick_special(&specials, &cooldowns, gap, distance)}));
+    }
+    let names = ["monster_den_1", "monster_boss_1", "monster_mole_room_2", "x", ""];
+    let mut cooldowns = Vec::new();
+    for (i, s) in specials.iter().enumerate() {
+        for name in names {
+            for count in 0..30u32 {
+                cooldowns.push(json!({"special": i, "name": name, "count": count, "seconds": fx(special_cooldown_seconds(s, name, count))}));
+            }
+        }
+    }
+    let spot_sets = [None, Some(MonsterSpecialSpots { max_marked: 3, extra_per_mark: 4, spacing: 1.5 }), Some(MonsterSpecialSpots { max_marked: 1, extra_per_mark: 2, spacing: 2.0 })];
+    let mut spots = Vec::new();
+    for case in 0..150 {
+        let layout = spot_sets[case % 3];
+        let s = special(2.0, 10.0, [1.0, 2.0], match case % 5 { 3 => MonsterSpecialAim::Ahead { distance: 2.0 }, 4 => MonsterSpecialAim::Itself, _ => MonsterSpecialAim::Feet },
+            layout, if case % 2 == 0 { 0.25 } else { 0.0 });
+        let feet = g.point(5.0);
+        let target = if case == 0 { feet } else { g.point(8.0) };
+        let mut players: Vec<Vec3> = (0..g.u(0, 4)).map(|_| g.point(12.0)).collect();
+        players.push(target);
+        let marks = special_marks(&s, feet, target, &players);
+        let ordered = spots_in_order(&s, feet, &marks);
+        spots.push(json!({"aim": format!("{:?}", s.aim), "max_range": 10.0,
+            "spots": layout.map(|l| json!({"max_marked": l.max_marked, "extra_per_mark": l.extra_per_mark, "spacing": f(l.spacing)})),
+            "stagger_seconds": f(s.stagger_seconds), "hit_seconds": f(s.hit_seconds), "monster_feet": v3x(feet), "target_feet": v3x(target),
+            "players_feet": players.iter().map(|p| v3x(*p)).collect::<Vec<_>>(),
+            "marks": marks.iter().map(|p| v3x(*p)).collect::<Vec<_>>(),
+            "spots_in_order": ordered.iter().map(|p| v3x(*p)).collect::<Vec<_>>(),
+            "spot_hit_seconds": (0..ordered.len()).map(|i| fx(spot_hit_seconds(&s, i))).collect::<Vec<_>>(),
+            "escape_distance": fx(escape_distance(&ordered, 1.5, target))}));
+    }
+    let mut areas = Vec::new();
+    let wave = MonsterShockwave { speed: 6.0, width: 0.8, clear_height: 0.5, color: [1.0; 3], opacity: 0.5 };
+    for _ in 0..250 {
+        let (feet, spot, point) = (g.point(4.0), g.point(4.0), g.point(6.0));
+        let since = g.f(-0.2, 2.0);
+        let front = shockwave_front(&wave, 7.0, since);
+        let (length, width) = (4.0f32, 2.0f32);
+        areas.push(json!({"feet": v3x(feet), "spot": v3x(spot), "point": v3x(point),
+            "in_box_4x2": in_special_box(feet, spot, length, width, point), "box_yaw": fx(special_box_yaw(feet, spot)),
+            "in_burst_r2": in_burst(point, 2.0, spot),
+            "since_hit": fx(since), "shockwave_front_r7": front.map(fx),
+            "shockwave_reaches": front.map(|front| shockwave_reaches(&wave, spot, front, point))}));
+    }
+    // Points on and around the ring, so both answers of the shockwave appear often.
+    let mut waves = Vec::new();
+    for _ in 0..200 {
+        let spot = g.point(4.0);
+        let front = g.f(0.0, 7.0);
+        let (angle, off, height) = (g.f(-3.1, 3.1), g.f(-1.0, 1.0), *g.pick(&[0.0, 0.3, 0.5, 0.6, 1.5]));
+        let point = Vec3::new(spot.x + (front + off) * angle.cos(), spot.y + height, spot.z + (front + off) * angle.sin());
+        waves.push(json!({"spot": v3x(spot), "point": v3x(point), "front": fx(front),
+            "reaches": shockwave_reaches(&wave, spot, front, point)}));
+    }
+    write(dir, "monsters.json", vec![
+        ("decide_note", json!("HOME_TOLERANCE 0.6; heights ignored for distances")),
+        ("decide", json!(decisions)),
+        ("pick_special_bands", json!(specials.iter().map(|s| json!([f(s.min_range), f(s.max_range), f(s.cooldown_seconds[0]), f(s.cooldown_seconds[1])])).collect::<Vec<_>>())),
+        ("pick_special", json!(picks)),
+        ("special_cooldown_seconds", json!(cooldowns)),
+        ("special_spots", json!(spots)),
+        ("hit_shapes", json!(areas)),
+        ("shockwave", json!({"speed": f(wave.speed), "width": f(wave.width), "clear_height": f(wave.clear_height)})),
+        ("shockwave_reaches", json!(waves)),
+    ]);
+}

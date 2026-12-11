@@ -1,0 +1,316 @@
+//! Grid inventory placement, containers, records, money, trade and market fees.
+
+use crate::common::*;
+use bevy::prelude::*;
+use retreat_gameplay_api::*;
+use retreat_module_direct_trade::{TradeBook, offer_signature};
+use retreat_module_market::{Listing, listing_fee, listing_from_record, listing_offered, listing_part, listing_record, listing_uid};
+use retreat_module_npc_vendor::{NpcVendorConfig, buy_price, item_value, sell_price};
+use serde_json::{Value, json};
+use std::path::Path;
+
+const SIZES: [(u32, u32); 7] = [(1, 1), (1, 2), (2, 1), (1, 3), (2, 2), (2, 3), (2, 4)];
+
+fn placed_json(p: &PlacedItem) -> Value {
+    json!([p.item.uid.0, p.item.base, p.item.quantity, p.item.size.x, p.item.size.y, p.place.x, p.place.y, p.place.rotated])
+}
+
+fn list_json(items: &[PlacedItem]) -> Value {
+    json!(items.iter().map(placed_json).collect::<Vec<_>>())
+}
+
+fn container(kind: ContainerKind, layout: ContainerLayout, safe_only: bool) -> ItemContainer {
+    let character = CharacterId("ada-1".to_string());
+    ItemContainer {
+        id: container_id(kind, &character),
+        kind,
+        title: kind.word().to_string(),
+        layout,
+        character,
+        only_in_safe_area: safe_only,
+        drop_command: format!("{}.put", kind.word()),
+        record_owner: "character/ada-1".to_string(),
+        record_part: kind.word().to_string(),
+    }
+}
+
+fn item(uid: u64, base: &ItemBase, quantity: u32, level: u32) -> GridItem {
+    GridItem {
+        uid: ItemUid(uid),
+        base: base.id.clone(),
+        rarity: "common".to_string(),
+        affixes: Vec::new(),
+        level_requirement: level,
+        quantity,
+        size: base.size,
+    }
+}
+
+/// A grid filled by dropping items at random places (kept when they fit).
+fn random_grid(g: &mut Gen, catalog: &GridItemCatalog, columns: u32, rows: u32, tries: u32, id: &ContainerId) -> Vec<PlacedItem> {
+    let mut items: Vec<PlacedItem> = Vec::new();
+    for uid in 1..=tries {
+        let base = &catalog.bases[g.below(catalog.bases.len() as u64) as usize];
+        let quantity = if base.max_stack > 1 { g.u(1, base.max_stack) } else { 1 };
+        let rotated = g.flag();
+        let at = UVec2::new(g.u(0, columns - 1), g.u(0, rows - 1));
+        let it = item(u64::from(uid), base, quantity, g.u(1, 8));
+        if fits_in_grid(columns, rows, &items, it.uid, at, placed_size(it.size, rotated)) {
+            items.push(PlacedItem { item: it, place: ItemPlace { container: id.clone(), x: at.x, y: at.y, rotated } });
+        }
+    }
+    items
+}
+
+pub fn grid(dir: &Path) {
+    let catalog = catalog();
+    let mut g = Gen::new(505);
+    let bag_id = ContainerId("bag/ada-1".to_string());
+    let (mut free, mut fits, mut stacks) = (Vec::new(), Vec::new(), Vec::new());
+    for case in 0..300 {
+        let (columns, rows) = (g.u(2, 8), g.u(2, 6));
+        let tries = g.u(0, 14);
+        let items = random_grid(&mut g, &catalog, columns, rows, tries, &bag_id);
+        let results: Vec<Value> = SIZES.iter()
+            .map(|(w, h)| json!([w, h, first_free_spot(columns, rows, &items, UVec2::new(*w, *h)).map(|(at, r)| json!([at.x, at.y, r]))]))
+            .collect();
+        free.push(json!({"case": case, "columns": columns, "rows": rows, "items": list_json(&items), "first_free_spot": results,
+            "chest_place_below": chest_place_below(&items).to_array()}));
+        let (w, h) = *g.pick(&SIZES);
+        let at = UVec2::new(g.u(0, columns), g.u(0, rows));
+        let ignore = ItemUid(u64::from(g.u(0, 4)));
+        fits.push(json!({"columns": columns, "rows": rows, "items": list_json(&items), "ignore": ignore.0, "at": [at.x, at.y], "size": [w, h],
+            "fits": fits_in_grid(columns, rows, &items, ignore, at, UVec2::new(w, h)),
+            "under": items_under(&items, ignore, at, UVec2::new(w, h)).iter().map(|p| p.item.uid.0).collect::<Vec<_>>()}));
+        let quantity = g.u(1, 450);
+        let gold = catalog.base("gold").unwrap();
+        let plan = plan_stack_add(columns, rows, &items, "gold", gold.size, gold.max_stack, quantity);
+        stacks.push(json!({"columns": columns, "rows": rows, "items": list_json(&items), "quantity": quantity, "max_stack": gold.max_stack,
+            "plan": plan.map(|(grown, new)| json!({
+                "grown": grown.iter().map(|p| json!([p.item.uid.0, p.item.quantity])).collect::<Vec<_>>(),
+                "new": new.iter().map(|n| json!([n.at.x, n.at.y, n.rotated, n.quantity])).collect::<Vec<_>>()}))}));
+    }
+    let mut arranged = Vec::new();
+    for case in 0..120 {
+        let columns = g.u(2, 8);
+        let (min_rows, max_rows) = (g.u(0, 3), g.u(1, 12));
+        let items: Vec<GridItem> = (0..g.u(0, 16)).map(|uid| {
+            let base = &catalog.bases[g.below(catalog.bases.len() as u64) as usize];
+            item(u64::from(uid + 1), base, 1, 1)
+        }).collect();
+        let (rows, placed) = arrange_items(&items, columns, min_rows, max_rows);
+        arranged.push(json!({"case": case, "columns": columns, "min_rows": min_rows, "max_rows": max_rows,
+            "items": items.iter().map(|i| json!([i.uid.0, i.base, i.size.x, i.size.y])).collect::<Vec<_>>(),
+            "rows": rows, "placed": placed.iter().map(|(i, at, r)| json!([i.uid.0, at.x, at.y, r])).collect::<Vec<_>>()}));
+    }
+    let bag = container(ContainerKind::Bag, ContainerLayout::Grid { columns: 8, rows: 5, visible_rows: 0 }, false);
+    let chest = container(ContainerKind::Chest, ContainerLayout::Grid { columns: 8, rows: 8, visible_rows: 4 }, true);
+    let equipment = container(ContainerKind::Equipment, ContainerLayout::Equipment, false);
+    let mut moves = Vec::new();
+    for case in 0..500 {
+        let to = match case % 4 { 0 | 1 => &bag, 2 => &chest, _ => &equipment };
+        let to_items = if case % 4 == 3 {
+            let mut worn: Vec<PlacedItem> = Vec::new();
+            for (n, base) in catalog.bases.iter().filter(|b| !b.slots.is_empty()).enumerate() {
+                let slot = base.slots[0];
+                if g.below(3) == 0 && !worn.iter().any(|w| w.place.x == slot.index()) {
+                    worn.push(PlacedItem { item: item(100 + n as u64, base, 1, 1),
+                        place: ItemPlace { container: equipment.id.clone(), x: slot.index(), y: 0, rotated: false } });
+                }
+            }
+            worn
+        } else {
+            random_grid(&mut g, &catalog, 8, 5, 12, &to.id)
+        };
+        let base = &catalog.bases[g.below(catalog.bases.len() as u64) as usize];
+        let quantity = if base.max_stack > 1 { g.u(1, base.max_stack) } else { 1 };
+        let moving = item(50, base, quantity, g.u(1, 8));
+        let level = g.u(1, 10);
+        let in_safe_area = g.flag();
+        let (x, y, rotated) = (if case % 4 == 3 { g.u(0, 7) } else { g.u(0, 8) }, g.u(0, 5), g.flag());
+        let context = MoveContext { catalog: &catalog, level, in_safe_area };
+        let out = match plan_move(&context, &moving, &bag, to, &to_items, x, y, rotated) {
+            Ok(MoveOutcome::Placed(p)) => json!({"placed": [p.x, p.y, p.rotated]}),
+            Ok(MoveOutcome::Stacked { into, amount }) => json!({"stacked": [into.0, amount]}),
+            Err(why) => json!({"refused": why}),
+        };
+        moves.push(json!({"case": case, "to": to.kind.word(), "to_items": list_json(&to_items), "item": [moving.uid.0, moving.base, moving.quantity, moving.level_requirement],
+            "level": level, "in_safe_area": in_safe_area, "x": x, "y": y, "rotated": rotated, "result": out}));
+    }
+    // Aimed cases the random ones rarely reach: stacking and the two-handed rule.
+    let gold = catalog.base("gold").unwrap();
+    for _ in 0..60 {
+        let (have, add) = (g.u(1, 100), g.u(1, 100));
+        let to_items = vec![PlacedItem { item: item(1, gold, have, 1),
+            place: ItemPlace { container: bag.id.clone(), x: 2, y: 1, rotated: false } }];
+        let moving = item(50, gold, add, 0);
+        let (x, y) = (*g.pick(&[2u32, 3]), 1);
+        let context = MoveContext { catalog: &catalog, level: 1, in_safe_area: true };
+        let out = match plan_move(&context, &moving, &bag, &bag, &to_items, x, y, false) {
+            Ok(MoveOutcome::Placed(p)) => json!({"placed": [p.x, p.y, p.rotated]}),
+            Ok(MoveOutcome::Stacked { into, amount }) => json!({"stacked": [into.0, amount]}),
+            Err(why) => json!({"refused": why}),
+        };
+        moves.push(json!({"case": moves.len(), "to": "bag", "to_items": list_json(&to_items), "item": [50, "gold", add, 0],
+            "level": 1, "in_safe_area": true, "x": x, "y": y, "rotated": false, "result": out}));
+    }
+    let worn_of = |id: &str, slot: EquipSlot, uid: u64| PlacedItem { item: item(uid, catalog.base(id).unwrap(), 1, 1),
+        place: ItemPlace { container: equipment.id.clone(), x: slot.index(), y: 0, rotated: false } };
+    let sets = [
+        vec![],
+        vec![worn_of("shield", EquipSlot::OffHand, 101)],
+        vec![worn_of("short_sword", EquipSlot::MainHand, 102)],
+        vec![worn_of("great_sword", EquipSlot::MainHand, 103)],
+    ];
+    for to_items in &sets {
+        for id in ["short_sword", "great_sword", "shield", "helm"] {
+            for slot in [EquipSlot::MainHand, EquipSlot::OffHand, EquipSlot::Head] {
+                for level in [1u32, 5] {
+                    let moving = item(50, catalog.base(id).unwrap(), 1, 3);
+                    let context = MoveContext { catalog: &catalog, level, in_safe_area: true };
+                    let out = match plan_move(&context, &moving, &bag, &equipment, to_items, slot.index(), 0, false) {
+                        Ok(MoveOutcome::Placed(p)) => json!({"placed": [p.x, p.y, p.rotated]}),
+                        Ok(MoveOutcome::Stacked { into, amount }) => json!({"stacked": [into.0, amount]}),
+                        Err(why) => json!({"refused": why}),
+                    };
+                    moves.push(json!({"case": moves.len(), "to": "equipment", "to_items": list_json(to_items), "item": [50, id, 1, 3],
+                        "level": level, "in_safe_area": true, "x": slot.index(), "y": 0, "rotated": false, "result": out}));
+                }
+            }
+        }
+    }
+    write(dir, "grid_inventory.json", vec![
+        ("item_order", json!("items are [uid, base, quantity, size_x, size_y, x, y, rotated]")),
+        ("catalog", catalog_json(&catalog)),
+        ("containers", json!("bag 8x5; chest 8x8 (only_in_safe_area); equipment (x is the slot index); moves come from the bag; the refusal text names the container by its kind word as title")),
+        ("first_free_spot", json!(free)),
+        ("fits_in_grid", json!(fits)),
+        ("plan_stack_add", json!(stacks)),
+        ("arrange_items", json!(arranged)),
+        ("plan_move", json!(moves)),
+    ]);
+}
+
+pub fn economy(dir: &Path) {
+    let catalog = catalog();
+    let mut g = Gen::new(606);
+    let mut fees = Vec::new();
+    let mut prices: Vec<u64> = (0..=120).collect();
+    prices.extend([199, 200, 201, 999, 1000, 1001, 12345, 99999, 1_000_000]);
+    for percent in [0u64, 1, 2, 5, 10, 33, 100] {
+        fees.push(json!({"fee_percent": percent, "price_fee": prices.iter().map(|p| json!([p, listing_fee(*p, percent)])).collect::<Vec<_>>()}));
+    }
+    let mut payments = Vec::new();
+    for price in [0u64, 1, 5, 30, 100, 250, 1000] {
+        for carried in [0u64, 1, 29, 30, 100, 2000] {
+            for balance in [0u64, 1, 20, 100, 5000] {
+                payments.push(json!([price, carried, balance, split_payment(price, carried, balance)]));
+            }
+        }
+    }
+    let gold = catalog.base("gold").unwrap();
+    let mut takes = Vec::new();
+    for case in 0..200 {
+        let bag: Vec<PlacedItem> = (0..g.u(0, 5)).map(|n| {
+            let base = if g.below(5) == 0 { &catalog.bases[0] } else { gold };
+            let quantity = if base.id == "gold" { *g.pick(&[1, 30, 50, 100]) } else { 1 };
+            PlacedItem { item: item(u64::from(g.u(1, 50) * 10 + n), base, quantity, 1),
+                place: ItemPlace { container: ContainerId("bag/ada-1".into()), x: n, y: 0, rotated: false } }
+        }).collect();
+        let amount = u64::from(g.u(0, 300));
+        takes.push(json!({"case": case, "bag": list_json(&bag), "amount": amount, "carried": carried_gold(&bag, "gold"),
+            "taken": take_gold(&bag, "gold", amount).map(|t| json!({
+                "removed": t.removed.iter().map(|u| u.0).collect::<Vec<_>>(),
+                "shrunk": t.shrunk.iter().map(|p| json!([p.item.uid.0, p.item.quantity])).collect::<Vec<_>>()}))}));
+    }
+    let vendor = NpcVendorConfig {
+        base_values: [("short_sword", 37u64), ("great_sword", 155), ("shield", 45), ("helm", 33), ("robe", 99), ("boots", 7), ("gloves", 1), ("gold", 1)]
+            .iter().map(|(b, v)| (b.to_string(), *v)).collect(),
+        rarity_percent: [("common", 100u64), ("magic", 175), ("rare", 333), ("epic", 900)].iter().map(|(b, v)| (b.to_string(), *v)).collect(),
+        ..Default::default()
+    };
+    let mut values = Vec::new();
+    for seed in 0..300u64 {
+        let mut dice = Recording::seeded(seed);
+        let mut it = if seed % 15 == 0 { item(1, gold, 40, 0) } else { roll_random(&catalog, 5, &mut dice).unwrap() };
+        if seed % 7 == 0 { it.quantity = g.u(0, 9); }
+        values.push(json!({"item": item_json(&it), "value": item_value(&vendor, &it), "buy": buy_price(&vendor, &it), "sell": sell_price(&vendor, &it)}));
+    }
+    let vendor_json = json!({"base_values": vendor.base_values, "rarity_percent": vendor.rarity_percent, "affix_percent": vendor.affix_percent,
+        "buy_percent": vendor.buy_percent, "sell_percent": vendor.sell_percent, "gold_base": vendor.gold_base});
+    let mut signatures = vec![json!({"lines": [], "fnv1a64": offer_signature(&[]).to_string()})];
+    for _ in 0..80 {
+        let lines: Vec<(String, u32, u32, u32)> = (0..g.u(1, 5))
+            .map(|_| (g.pick(&catalog.bases).id.clone(), g.u(1, 100), g.u(0, 7), g.u(0, 4))).collect();
+        signatures.push(json!({"lines": lines, "fnv1a64": offer_signature(&lines).to_string()}));
+    }
+    let names = ["ada-1", "bob-2", "cat-3", "dan-4"];
+    let who = |n: &str| CharacterId(n.to_string());
+    let mut trades = Vec::new();
+    for case in 0..60 {
+        let mut book = TradeBook::default();
+        let ops: Vec<Value> = (0..30).map(|_| {
+            let a = *g.pick(&names);
+            let b = *g.pick(&names);
+            let (op, result): (Value, Value) = match g.below(8) {
+                0 => { let t = g.u(1, 4); (json!(["request", a, b, t]), json!(book.request(&who(a), &who(b), t).err())) }
+                1 => (json!(["accept", a]), json!(book.accept(&who(a)).err())),
+                2 => (json!(["decline", a]), json!(book.decline(&who(a)).err())),
+                3 => (json!(["cancel", a]), match book.cancel(&who(a)) { Ok(p) => json!({"partner": p.0}), Err(e) => json!(e) }),
+                4 => (json!(["confirm", a]), json!(book.confirm(&who(a)).err())),
+                5 => { let mine = vec![(u64::from(g.u(1, 2)), 1)]; let theirs = vec![(u64::from(g.u(1, 2)), 1)];
+                    book.see_offers(&who(a), mine.clone(), theirs.clone()); (json!(["see_offers", a, mine, theirs]), Value::Null) }
+                6 => { book.tick(); (json!(["tick"]), Value::Null) }
+                _ => { book.unconfirm(&who(a)); (json!(["unconfirm", a]), Value::Null) }
+            };
+            json!([op, result, {
+                "requests": book.requests.iter().map(|r| json!([r.from.0, r.to.0, r.ticks_left])).collect::<Vec<_>>(),
+                "trades": book.trades.iter().map(|t| json!([t.a.0, t.b.0, t.a_confirmed, t.b_confirmed])).collect::<Vec<_>>()}])
+        }).collect();
+        trades.push(json!({"case": case, "ops": ops}));
+    }
+    // Saved JSON formats.
+    let mut records = Vec::new();
+    for seed in 0..30u64 {
+        let mut dice = Recording::seeded(seed);
+        let placed: Vec<PlacedItem> = (0..(seed % 5)).map(|n| {
+            let it = { let mut i = roll_random(&catalog, 7, &mut dice).unwrap(); i.uid = ItemUid(1000 + seed * 10 + n); i };
+            PlacedItem { item: it, place: ItemPlace { container: ContainerId("bag/ada-1".into()), x: n as u32 * 2, y: 1, rotated: n % 2 == 1 } }
+        }).collect();
+        let data = container_record(&placed);
+        let back = items_from_record(&data, &ContainerId("bag/ada-1".into())).unwrap();
+        assert_eq!(back, placed);
+        records.push(json!({"items": list_json(&placed), "record_text": serde_json::to_string(&data).unwrap()}));
+    }
+    let mut listings = Vec::new();
+    for seed in 0..20u64 {
+        let mut dice = Recording::seeded(seed);
+        let mut it = roll_random(&catalog, 9, &mut dice).unwrap();
+        it.uid = ItemUid(500 + seed);
+        let listing = Listing { item: it, seller_account: AccountId("ada".into()), seller_character: CharacterId("ada-1".into()),
+            seller_name: "Ada".into(), price: seed * 137 + 1, expires_at: 172_800 + seed };
+        let data = listing_record(&listing);
+        assert_eq!(listing_from_record(&data).unwrap(), listing);
+        listings.push(json!({"part": listing_part(listing.item.uid), "part_uid": listing_uid(&listing_part(listing.item.uid)).map(|u| u.0),
+            "record_text": serde_json::to_string(&data).unwrap(),
+            "offered_at_expiry_minus_1": listing_offered(&listing, listing.expires_at - 1), "offered_at_expiry": listing_offered(&listing, listing.expires_at)}));
+    }
+    let account = AccountId("ada".into());
+    let balance_key = balance_key(&account);
+    let chest_key = town_chest_key(&account);
+    write(dir, "economy.json", vec![
+        ("listing_fee", json!(fees)),
+        ("split_payment", json!(payments)),
+        ("take_gold", json!(takes)),
+        ("vendor_config", vendor_json),
+        ("vendor_prices", json!(values)),
+        ("offer_signature", json!(signatures)),
+        ("trade_book", json!(trades)),
+        ("container_records", json!(records)),
+        ("listing_records", json!(listings)),
+        ("record_keys", json!({"balance": [balance_key.owner, balance_key.part, BALANCE_RECORD_VERSION],
+            "town_chest": [chest_key.owner, chest_key.part, CONTAINER_RECORD_VERSION],
+            "balance_record_42": serde_json::to_string(&balance_record(42)).unwrap(),
+            "display_uid_base": DISPLAY_UID_BASE.to_string()})),
+    ]);
+}

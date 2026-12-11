@@ -1,0 +1,146 @@
+//! Item rolls, loot tables and monster drops.
+
+use crate::common::*;
+use retreat_gameplay_api::*;
+use retreat_module_monsters::{DROP_STREAM, drop_stream_key};
+use serde_json::{Value, json};
+use std::path::Path;
+
+struct One(u64);
+impl Dice for One {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 % n
+    }
+}
+
+pub fn item_rolls(dir: &Path) {
+    let catalog = catalog();
+    let total: u64 = catalog.rarities.iter().map(|r| u64::from(r.weight)).sum();
+    let pick: Vec<Value> = (0..total)
+        .map(|roll| json!({"roll": roll, "rarity": pick_rarity(&catalog.rarities, &mut One(roll)).map(|r| r.id.clone())}))
+        .collect();
+    let mut betweens = Vec::new();
+    for seed in 0..40u64 {
+        for (min, max) in [(0i64, 0i64), (1, 6), (-5, 5), (10, 1000), (-100, -1)] {
+            let mut dice = Recording::seeded(seed);
+            let values: Vec<i64> = (0..4).map(|_| between(&mut dice, min, max)).collect();
+            betweens.push(json!({"seed": seed, "min": min, "max": max, "values": values}));
+        }
+    }
+    let mut rolls = Vec::new();
+    for base in catalog.bases.iter().filter(|b| b.rollable) {
+        for rarity in &catalog.rarities {
+            for level in [0u32, 1, 2, 5, 10, 30, 60] {
+                for seed in [1u64, 42, 977] {
+                    let mut dice = Recording::seeded(seed);
+                    let item = roll_item(&catalog, base, rarity, level, &mut dice);
+                    rolls.push(json!({"seed": seed, "base": base.id, "rarity": rarity.id, "level": level,
+                        "draws": dice.draws_json(), "item": item_json(&item)}));
+                }
+            }
+        }
+    }
+    let mut random = Vec::new();
+    for seed in 0..400u64 {
+        let level = 1 + (seed % 20) as u32;
+        let mut dice = Recording::seeded(seed);
+        let item = roll_random(&catalog, level, &mut dice);
+        random.push(json!({"seed": seed, "level": level, "draws": dice.draws.len(),
+            "item": item.as_ref().map(item_json)}));
+    }
+    // `items.grant_test <count>`: level 1 + below(max level), then a random item, `count` times.
+    let mut grant = Vec::new();
+    for seed in 0..60u64 {
+        let mut dice = Recording::seeded(seed);
+        let mut items = Vec::new();
+        for _ in 0..5 {
+            let level = 1 + dice.below(10) as u32;
+            let item = roll_random(&catalog, level, &mut dice).unwrap();
+            items.push(item_json(&item));
+        }
+        grant.push(json!({"seed": seed, "count": 5, "test_max_item_level": 10, "items": items}));
+    }
+    write(dir, "item_rolls.json", vec![
+        ("dice", json!("below(n) = SimulationRng(seed).next_u64() % n; draws are [n, result]")),
+        ("catalog", catalog_json(&catalog)),
+        ("pick_rarity", json!(pick)),
+        ("between", json!(betweens)),
+        ("roll_item", json!(rolls)),
+        ("roll_random", json!(random)),
+        ("grant_test", json!(grant)),
+    ]);
+}
+
+pub fn tables() -> LootTables {
+    let table = |id: &str, items, gold, bases: &[&str]| LootTable {
+        id: id.to_string(),
+        items,
+        gold,
+        bases: bases.iter().map(|s| s.to_string()).collect(),
+    };
+    LootTables {
+        tables: vec![
+            table("rats", (0, 1), (0, 5), &[]),
+            table("spiders", (1, 2), (3, 30), &["gloves", "boots", "shield"]),
+            table("chest", (2, 4), (50, 250), &[]),
+            table("boss", (3, 6), (150, 520), &["great_sword", "robe", "helm"]),
+            table("gold_only", (0, 0), (100, 100), &[]),
+            table("nothing", (0, 0), (0, 0), &[]),
+        ],
+        gold_base: "gold".to_string(),
+    }
+}
+
+pub fn loot(dir: &Path) {
+    let catalog = catalog();
+    let tables = tables();
+    let tables_json: Vec<Value> = tables.tables.iter().map(|t| json!({
+        "id": t.id, "items": [t.items.0, t.items.1], "gold": [t.gold.0, t.gold.1], "bases": t.bases})).collect();
+    let mut rolled = Vec::new();
+    for table in &tables.tables {
+        for level in [1u32, 3, 12] {
+            for seed in 0..15u64 {
+                let mut dice = Recording::seeded(seed);
+                let items = roll_loot(&catalog, &tables, table, level, &mut dice);
+                rolled.push(json!({"table": table.id, "level": level, "seed": seed, "draws": dice.draws.len(),
+                    "items": items.iter().map(item_json).collect::<Vec<_>>()}));
+            }
+        }
+    }
+    // Several rolls from one shared generator (dungeon chests draw from `SimulationRng` in turn).
+    let mut shared = Vec::new();
+    for seed in [5u64, 99] {
+        let mut dice = Recording::seeded(seed);
+        for fill in 0..12 {
+            let table = &tables.tables[2];
+            let items = roll_loot(&catalog, &tables, table, 4, &mut dice);
+            shared.push(json!({"seed": seed, "fill": fill, "table": table.id, "level": 4,
+                "items": items.iter().map(item_json).collect::<Vec<_>>()}));
+        }
+    }
+    let mut drops = Vec::new();
+    for seed in [0u64, 1, 7, 12345] {
+        for spot in ["den", "mine_1", "rat_a", "boss_room"] {
+            for life in [1u32, 2, 3, 10] {
+                let key = drop_stream_key(spot, life);
+                let mut probe = Recording::stream(seed, DROP_STREAM, &key);
+                let first: Vec<String> = (0..3).map(|_| probe.rng.0.next_u64().to_string()).collect();
+                for table in ["spiders", "boss"] {
+                    let mut dice = Recording::stream(seed, DROP_STREAM, &key);
+                    let items = roll_loot(&catalog, &tables, tables.table(table).unwrap(), 5, &mut dice);
+                    drops.push(json!({"seed": seed, "stream": DROP_STREAM, "key": key, "spot": spot, "life": life,
+                        "first_u64": first, "table": table, "level": 5,
+                        "items": items.iter().map(item_json).collect::<Vec<_>>()}));
+                }
+            }
+        }
+    }
+    write(dir, "loot.json", vec![
+        ("catalog", catalog_json(&catalog)),
+        ("gold_base", json!(tables.gold_base)),
+        ("tables", json!(tables_json)),
+        ("roll_loot", json!(rolled)),
+        ("shared_rng", json!(shared)),
+        ("monster_drops", json!(drops)),
+    ]);
+}

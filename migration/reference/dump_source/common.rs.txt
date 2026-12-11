@@ -1,0 +1,213 @@
+//! Shared helpers of the golden dump: deterministic JSON writing, float encoding, scenario RNG
+//! and dice that record every draw.
+
+use bevy::prelude::*;
+use retreat_engine_api::{SimulationRng, SimulationSeed};
+use retreat_gameplay_api::*;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+/// The engine's fixed tick (64 Hz).
+pub const TICK: Duration = Duration::from_micros(15_625);
+
+/// An f32 as its shortest round-trip decimal (a string for non-finite) .
+pub fn f(x: f32) -> Value {
+    if x.is_finite() {
+        let text = format!("{x}");
+        serde_json::from_str::<Value>(&text).expect("a float literal")
+    } else {
+        Value::String(format!("{x}"))
+    }
+}
+
+/// An f32 with its bit pattern, for values computed with float math.
+pub fn fx(x: f32) -> Value {
+    json!([f(x), format!("0x{:08x}", x.to_bits())])
+}
+
+pub fn v2(v: Vec2) -> Value {
+    json!([f(v.x), f(v.y)])
+}
+
+pub fn v3(v: Vec3) -> Value {
+    json!([f(v.x), f(v.y), f(v.z)])
+}
+
+pub fn v3x(v: Vec3) -> Value {
+    json!([fx(v.x), fx(v.y), fx(v.z)])
+}
+
+/// Writes `{ "key": value, "list": [ one element per line ] }`.
+pub fn write(dir: &Path, name: &str, sections: Vec<(&str, Value)>) {
+    let mut out = String::from("{\n");
+    for (index, (key, value)) in sections.iter().enumerate() {
+        out.push_str(&format!("{}: ", serde_json::to_string(key).unwrap()));
+        match value {
+            Value::Array(items) if !items.is_empty() => {
+                out.push_str("[\n");
+                for (i, item) in items.iter().enumerate() {
+                    out.push_str(&serde_json::to_string(item).unwrap());
+                    out.push_str(if i + 1 < items.len() { ",\n" } else { "\n" });
+                }
+                out.push(']');
+            }
+            other => out.push_str(&serde_json::to_string(other).unwrap()),
+        }
+        out.push_str(if index + 1 < sections.len() { ",\n" } else { "\n" });
+    }
+    out.push_str("}\n");
+    serde_json::from_str::<Value>(&out).expect("valid JSON");
+    std::fs::write(dir.join(name), out).expect("write");
+}
+
+/// Scenario generator (inputs only; the inputs are written out, so a replay never needs it).
+pub struct Gen(pub SimulationRng);
+
+impl Gen {
+    pub fn new(seed: u64) -> Self {
+        Gen(SimulationRng::from_seed(seed))
+    }
+    pub fn below(&mut self, n: u64) -> u64 {
+        self.0.0.next_u64() % n
+    }
+    pub fn u(&mut self, lo: u32, hi: u32) -> u32 {
+        lo + self.below(u64::from(hi - lo) + 1) as u32
+    }
+    pub fn flag(&mut self) -> bool {
+        self.below(2) == 1
+    }
+    pub fn f(&mut self, lo: f32, hi: f32) -> f32 {
+        self.0.0.range_f32(lo, hi)
+    }
+    pub fn pick<'a, T>(&mut self, list: &'a [T]) -> &'a T {
+        &list[self.below(list.len() as u64) as usize]
+    }
+    pub fn point(&mut self, range: f32) -> Vec3 {
+        let x = self.f(-range, range);
+        let y = self.f(0.0, 2.0);
+        let z = self.f(-range, range);
+        Vec3::new(x, y, z)
+    }
+}
+
+/// `SimulationRng` dice that remember `[n, result]` of every draw.
+pub struct Recording {
+    pub rng: SimulationRng,
+    pub draws: Vec<(u64, u64)>,
+}
+
+impl Recording {
+    pub fn seeded(seed: u64) -> Self {
+        Recording {
+            rng: SimulationRng::from_seed(seed),
+            draws: Vec::new(),
+        }
+    }
+    pub fn stream(seed: u64, stream: &str, key: &str) -> Self {
+        Recording {
+            rng: SimulationRng(SimulationSeed(seed).stream(stream, key)),
+            draws: Vec::new(),
+        }
+    }
+    pub fn draws_json(&self) -> Value {
+        json!(self.draws)
+    }
+}
+
+impl Dice for Recording {
+    fn below(&mut self, n: u64) -> u64 {
+        let value = SimulationDice(&mut self.rng).below(n);
+        self.draws.push((n, value));
+        value
+    }
+}
+
+pub fn item_json(item: &GridItem) -> Value {
+    json!({
+        "uid": item.uid.0,
+        "base": item.base,
+        "rarity": item.rarity,
+        "affixes": item.affixes.iter().map(|a| json!([a.affix, a.value])).collect::<Vec<_>>(),
+        "level": item.level_requirement,
+        "quantity": item.quantity,
+        "size": [item.size.x, item.size.y],
+    })
+}
+
+pub fn base(id: &str, size: (u32, u32), slots: Vec<EquipSlot>, two: bool, stack: u32, rollable: bool, pool: &[&str]) -> ItemBase {
+    ItemBase {
+        id: id.to_string(),
+        name: id.to_string(),
+        size: UVec2::new(size.0, size.1),
+        slots,
+        two_handed: two,
+        max_stack: stack,
+        rollable,
+        affix_pool: pool.iter().map(|s| s.to_string()).collect(),
+        color: [0.5; 3],
+        ..Default::default()
+    }
+}
+
+/// The item data every item dump uses.
+pub fn catalog() -> GridItemCatalog {
+    use EquipSlot::*;
+    let affix = |id: &str, min, max, per_level| ItemAffix {
+        id: id.to_string(),
+        text: format!("+{{}} {id}"),
+        min,
+        max,
+        per_level,
+    };
+    let rarity = |id: &str, weight, affixes| ItemRarity {
+        id: id.to_string(),
+        name: id.to_string(),
+        weight,
+        affixes,
+        color: [1.0; 3],
+    };
+    GridItemCatalog {
+        bases: vec![
+            base("short_sword", (1, 3), vec![MainHand], false, 1, true, &["strength", "agility", "vitality"]),
+            base("great_sword", (2, 4), vec![MainHand], true, 1, true, &["strength", "vitality", "intelligence", "agility", "speed"]),
+            base("shield", (2, 2), vec![OffHand], false, 1, true, &["vitality", "strength"]),
+            base("helm", (2, 2), vec![Head], false, 1, true, &["vitality", "intelligence"]),
+            base("robe", (2, 3), vec![Chest], false, 1, true, &["intelligence", "vitality", "speed"]),
+            base("gloves", (2, 2), vec![Hands], false, 1, true, &["agility"]),
+            base("greaves", (2, 2), vec![Legs], false, 1, true, &[]),
+            base("boots", (2, 2), vec![Feet], false, 1, true, &["agility", "speed", "strength", "vitality"]),
+            base("gold", (1, 1), vec![], false, 100, false, &[]),
+        ],
+        rarities: vec![
+            rarity("common", 60, (0, 0)),
+            rarity("magic", 25, (1, 2)),
+            rarity("rare", 12, (2, 3)),
+            rarity("epic", 3, (3, 4)),
+        ],
+        affixes: vec![
+            affix("strength", 1, 3, 2),
+            affix("agility", 1, 4, 1),
+            affix("intelligence", 2, 5, 1),
+            affix("vitality", 1, 6, 3),
+            affix("speed", -2, 2, 0),
+        ],
+    }
+}
+
+pub fn catalog_json(catalog: &GridItemCatalog) -> Value {
+    json!({
+        "bases": catalog.bases.iter().map(|b| json!({
+            "id": b.id, "size": [b.size.x, b.size.y],
+            "slots": b.slots.iter().map(|s| s.index()).collect::<Vec<_>>(),
+            "two_handed": b.two_handed, "max_stack": b.max_stack, "rollable": b.rollable,
+            "affix_pool": b.affix_pool,
+        })).collect::<Vec<_>>(),
+        "rarities": catalog.rarities.iter().map(|r| json!({
+            "id": r.id, "weight": r.weight, "affixes": [r.affixes.0, r.affixes.1],
+        })).collect::<Vec<_>>(),
+        "affixes": catalog.affixes.iter().map(|a| json!({
+            "id": a.id, "min": a.min, "max": a.max, "per_level": a.per_level,
+        })).collect::<Vec<_>>(),
+    })
+}

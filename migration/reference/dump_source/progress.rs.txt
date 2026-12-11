@@ -1,0 +1,184 @@
+//! Progression, stats and vitals.
+
+use crate::common::*;
+use retreat_gameplay_api::*;
+use retreat_module_monsters::{scaled, split_xp, tier_strength};
+use retreat_module_progression::{ProgressionConfig, XpCurve, gain_xp};
+use retreat_module_vitals::{VitalsConfig, milli_per_tick, regenerate};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+fn stats_json(s: Stats) -> Value {
+    json!([s.strength, s.agility, s.intelligence, s.vitality])
+}
+
+fn progress_json(p: &CharacterProgress) -> Value {
+    json!({"level": p.level, "xp": p.xp, "xp_to_next": p.xp_to_next})
+}
+
+fn rules_json(r: &StatRules) -> Value {
+    json!({"base": stats_json(r.base), "per_level": stats_json(r.per_level), "base_health": r.base_health,
+        "health_per_vitality": r.health_per_vitality, "base_stamina": r.base_stamina,
+        "stamina_per_agility": r.stamina_per_agility, "base_mana": r.base_mana,
+        "mana_per_intelligence": r.mana_per_intelligence, "power_percent_per_point": r.power_percent_per_point})
+}
+
+pub fn progression(dir: &Path) {
+    let config = ProgressionConfig::default();
+    let curves = [config.curve, XpCurve { first: 100, per_level: 0 }, XpCurve { first: 1, per_level: 7 }];
+    let mut needed = Vec::new();
+    for curve in curves {
+        needed.push(json!({"first": curve.first, "per_level": curve.per_level,
+            "needed_levels_0_to_61": (0..=61).map(|l| curve.needed(l)).collect::<Vec<_>>()}));
+    }
+    let mut sequences = Vec::new();
+    let mut g = Gen::new(101);
+    for case in 0..120 {
+        let curve = curves[case % 3];
+        let max_level = [60u32, 10, 3, 1][case % 4];
+        let mut p = CharacterProgress { level: g.u(0, 12), xp: g.u(0, 30), ..Default::default() };
+        let start = progress_json(&p);
+        let steps: Vec<Value> = (0..8)
+            .map(|_| {
+                let amount = match g.below(4) { 0 => 0, 1 => g.u(1, 50), 2 => g.u(50, 800), _ => g.u(800, 100_000) };
+                let gained = gain_xp(&mut p, amount, curve, max_level);
+                json!({"amount": amount, "gained": gained, "after": progress_json(&p)})
+            })
+            .collect();
+        sequences.push(json!({"first": curve.first, "per_level": curve.per_level, "max_level": max_level,
+            "start": start, "steps": steps}));
+    }
+    let mut derived = Vec::new();
+    let mut other = config.stat_rules;
+    other.base = Stats::new(3, 9, 0, 1);
+    other.per_level = Stats::new(0, 2, 1, 0);
+    other.base_health = 0;
+    other.health_per_vitality = 0;
+    other.power_percent_per_point = 7;
+    for case in 0..500 {
+        let rules = if case % 3 == 2 { other } else { config.stat_rules };
+        let mut st = || Stats::new(g.u(0, 40) as i32 - 20, g.u(0, 40) as i32 - 20, g.u(0, 40) as i32 - 20, g.u(0, 40) as i32 - 20);
+        let (class, gear, buffs) = (st(), st(), st());
+        let level = g.u(0, 60);
+        let s = derive_stats(&rules, level, class, gear, buffs);
+        derived.push(json!({"rules": if case % 3 == 2 { 1 } else { 0 }, "level": level,
+            "class_per_level": stats_json(class), "gear": stats_json(gear), "buffs": stats_json(buffs),
+            "stats": stats_json(s.stats), "max_health": s.max_health, "max_stamina": s.max_stamina,
+            "max_mana": s.max_mana, "melee": s.melee_power, "ranged": s.ranged_power, "spell": s.spell_power,
+            "describe": s.stats.describe()}));
+    }
+    let catalog = catalog();
+    let mut gear = Vec::new();
+    for seed in 0..40u64 {
+        let mut dice = Recording::seeded(seed);
+        let items: Vec<GridItem> = (0..4).map(|_| roll_random(&catalog, 5, &mut dice).unwrap()).collect();
+        gear.push(json!({"items": items.iter().map(item_json).collect::<Vec<_>>(),
+            "gear_stats": stats_json(gear_stats(items.iter()))}));
+    }
+    let learn = |level, ability: &str, enabled| ClassAbility { level, ability: ability.to_string(), enabled };
+    let class = ClassDef {
+        id: "warrior".into(), name: "Warrior".into(), per_level: Stats::new(1, 0, 0, 1),
+        abilities: vec![learn(15, "rally", true), learn(10, "cleave", true), learn(30, "storm", false),
+            learn(20, "dash", true), learn(20, "roar", true), learn(25, "slam", true)],
+    };
+    let unlocked: Vec<Value> = (0..=61)
+        .map(|level| json!({"level": level, "abilities": unlocked_abilities(&class, level)}))
+        .collect();
+    let class_json = json!(class.abilities.iter().map(|a| json!([a.level, a.ability, a.enabled])).collect::<Vec<_>>());
+    let mut cooldowns = Vec::new();
+    for case in 0..30 {
+        let mut c = AbilityCooldowns::default();
+        let ids = ["cleave", "rally", "storm", "dash"];
+        let ops: Vec<Value> = (0..14)
+            .map(|_| {
+                let op = if g.below(3) == 0 {
+                    let id = *g.pick(&ids);
+                    let ticks = g.u(0, 4);
+                    c.start(id, ticks);
+                    json!(["start", id, ticks])
+                } else {
+                    c.advance();
+                    json!(["advance"])
+                };
+                json!({"op": op, "cooldowns": c.cooldowns})
+            })
+            .collect();
+        cooldowns.push(json!({"case": case, "ops": ops}));
+    }
+    let mut xp_split = Vec::new();
+    for case in 0..250 {
+        let mut dealt = BTreeMap::new();
+        for who in 0..g.u(0, 5) {
+            dealt.insert(format!("player_{who}"), if case % 5 == 0 { 10 } else { g.u(0, 200) });
+        }
+        let xp = if case % 11 == 0 { 0 } else { g.u(1, 1000) };
+        xp_split.push(json!({"xp": xp, "dealt": dealt, "shares": split_xp(xp, &dealt)}));
+    }
+    let mut tiers = Vec::new();
+    for per_tier in [1.0f32, 1.1, 1.25, 1.35, 1.5, 2.0] {
+        for tier in 0..=7u32 {
+            let strength = tier_strength(per_tier, tier);
+            let amounts = [0u32, 1, 2, 3, 7, 10, 25, 33, 100, 999];
+            tiers.push(json!({"per_tier": f(per_tier), "tier": tier, "strength": fx(strength),
+                "amounts": amounts, "scaled": amounts.map(|a| scaled(a, strength))}));
+        }
+    }
+    write(dir, "progression.json", vec![
+        ("xp_needed", json!(needed)),
+        ("gain_xp", json!(sequences)),
+        ("stat_rules", json!([rules_json(&config.stat_rules), rules_json(&other)])),
+        ("derive_stats_order", json!("stats arrays are [strength, agility, intelligence, vitality]")),
+        ("derive_stats", json!(derived)),
+        ("gear_stats", json!(gear)),
+        ("class_abilities", class_json),
+        ("unlocked_abilities", json!(unlocked)),
+        ("ability_cooldowns", json!(cooldowns)),
+        ("split_xp", json!(xp_split)),
+        ("tier_strength_and_scaled", json!(tiers)),
+    ]);
+}
+
+fn vitals_json(v: &Vitals) -> Value {
+    json!([v.stamina_milli, v.stamina_max, v.mana_milli, v.mana_max, v.stamina_rest_ticks])
+}
+
+pub fn vitals(dir: &Path) {
+    let config = VitalsConfig::default();
+    let mut per_tick = Vec::new();
+    for rate in [0.0f32, 0.1, 1.0, 2.0, 3.3, 5.0, 12.5, 25.0, 33.333, 100.0, 1000.0] {
+        for micros in [15_625u64, 16_667, 50_000] {
+            let tick = std::time::Duration::from_micros(micros);
+            per_tick.push(json!({"per_second": f(rate), "tick_micros": micros, "milli": milli_per_tick(rate, tick)}));
+        }
+    }
+    let mut g = Gen::new(202);
+    let stamina_rate = milli_per_tick(config.stamina_per_second, TICK);
+    let mana_rate = milli_per_tick(config.mana_per_second, TICK);
+    let mut sequences = Vec::new();
+    for case in 0..80 {
+        let mut v = Vitals::full(g.u(0, 150), g.u(0, 80));
+        let start = vitals_json(&v);
+        let ops: Vec<Value> = (0..40)
+            .map(|_| {
+                let (op, ok) = match g.below(6) {
+                    0 => { let (m, r) = (g.u(0, 60) * 1000, g.u(0, 6)); let ok = v.try_spend_stamina(m, r); (json!(["try_spend_stamina", m, r]), json!(ok)) }
+                    1 => { let (m, r) = (g.u(0, 3000), g.u(0, 6)); let ok = v.drain_stamina(m, r); (json!(["drain_stamina", m, r]), json!(ok)) }
+                    2 => { let m = g.u(0, 40) * 1000; let ok = v.try_spend_mana(m); (json!(["try_spend_mana", m]), json!(ok)) }
+                    3 => { let (s, m) = (g.u(0, 150), g.u(0, 80)); v.set_maximums(s, m); (json!(["set_maximums", s, m]), Value::Null) }
+                    _ => { let n = g.u(1, 90); for _ in 0..n { regenerate(&mut v, stamina_rate, mana_rate); } (json!(["regenerate_ticks", n]), Value::Null) }
+                };
+                json!([op, ok, vitals_json(&v)])
+            })
+            .collect();
+        sequences.push(json!({"case": case, "start": start, "ops": ops}));
+    }
+    write(dir, "vitals.json", vec![
+        ("state_order", json!("[stamina_milli, stamina_max, mana_milli, mana_max, stamina_rest_ticks]")),
+        ("config", json!({"base_stamina": config.base_stamina, "base_mana": config.base_mana,
+            "stamina_per_second": f(config.stamina_per_second), "mana_per_second": f(config.mana_per_second),
+            "tick_micros": 15625, "stamina_milli_per_tick": stamina_rate, "mana_milli_per_tick": mana_rate})),
+        ("milli_per_tick", json!(per_tick)),
+        ("sequences", json!(sequences)),
+    ]);
+}

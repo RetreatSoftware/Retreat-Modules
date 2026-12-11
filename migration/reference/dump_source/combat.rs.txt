@@ -1,0 +1,291 @@
+//! Combat and damage math, attack/ability timing and the arena weapon and match rules.
+
+use crate::common::*;
+use bevy::prelude::*;
+use retreat_gameplay_api::*;
+use retreat_module_match::MatchConfig;
+use retreat_module_match_rewards::{MatchReward, MatchRewardRecipients, grant_idempotency_key, recipients_of, reward_is_due};
+use retreat_module_melee::combo::{ComboProgress, MeleeCombo, next_step, step_timing};
+use retreat_module_projectile_launcher::{LauncherConfig, blast_damage, distance_to_body};
+use retreat_weapon_kit as kit;
+use serde_json::{Value, json};
+use std::path::Path;
+
+pub fn combat(dir: &Path) {
+    let factions = [None, Some(CombatFaction::Player), Some(CombatFaction::Monster)];
+    let rules = [None, Some((false, false)), Some((false, true)), Some((true, false))];
+    let mut harm = Vec::new();
+    for attacker in factions {
+        for target in [CombatFaction::Player, CombatFaction::Monster] {
+            for r in rules {
+                for party in [false, true] {
+                    let area = r.map(|(safe, pvp)| AreaRules { safe, pvp, tier: 1, max_entry_level: None });
+                    harm.push(json!({"attacker": attacker.map(|a| format!("{a:?}")), "target": format!("{target:?}"),
+                        "area_safe_pvp": r, "same_party": party,
+                        "can_harm": can_harm(attacker, target, area.as_ref(), party)}));
+                }
+            }
+        }
+    }
+    let mut g = Gen::new(303);
+    let mut guards = Vec::new();
+    for _ in 0..400 {
+        let guard = Guard { raised: g.below(8) != 0, arc_degrees: *g.pick(&[0.0, 60.0, 90.0, 120.0, 180.0, 270.0, 360.0]), stamina_per_block: 5 };
+        let (position, yaw) = (g.point(5.0), g.f(-7.0, 7.0));
+        let from = if g.below(10) == 0 { position + Vec3::Y } else { g.point(5.0) };
+        guards.push(json!({"raised": guard.raised, "arc_degrees": f(guard.arc_degrees), "position": v3(position),
+            "yaw": f(yaw), "from": v3(from), "blocks": guard_blocks(&guard, position, yaw, from)}));
+    }
+    let mut health = Vec::new();
+    for case in 0..60 {
+        let max = g.u(0, 200);
+        let mut h = Health::full(max);
+        let ops: Vec<Value> = (0..12)
+            .map(|_| {
+                let (op, out) = match g.below(5) {
+                    0 | 1 => { let a = g.u(0, 90); let o = h.apply_damage(a); (json!(["damage", a]), json!([o.applied, o.killed])) }
+                    2 => { let a = g.u(0, 90); let o = h.heal(a); (json!(["heal", a]), json!(o)) }
+                    3 => { let a = g.u(0, 250); h.set_max(a); (json!(["set_max", a]), Value::Null) }
+                    _ => { h.restore(); (json!(["restore"]), Value::Null) }
+                };
+                json!([op, out, [h.current(), h.max()]])
+            })
+            .collect();
+        health.push(json!({"case": case, "full": max, "ops": ops}));
+    }
+    let damages = [0u32, 1, 2, 3, 7, 10, 13, 25, 100, 999, 65535, 4_000_000];
+    let powers: Vec<u32> = (0..=40).map(|i| i * 10).chain([101, 103, 115, 133, 1000]).collect();
+    let scaled: Vec<Value> = powers.iter()
+        .map(|p| json!({"power_percent": p, "scaled": damages.map(|d| scaled_damage(d, *p))}))
+        .collect();
+    let mut directions = Vec::new();
+    for i in -16..=16 {
+        for pitch in [-1.2f32, -0.5, 0.0, 0.3, 1.4] {
+            let yaw = i as f32 * 0.4;
+            let (forward, right) = horizontal_axes(yaw);
+            directions.push(json!({"yaw": fx(yaw), "pitch": fx(pitch), "forward": v3x(forward), "right": v3x(right),
+                "view": v3x(view_direction(LookAngles { yaw, pitch }))}));
+        }
+    }
+    let mut aims = Vec::new();
+    for n in 0..150 {
+        let eye = g.point(10.0);
+        let target = if n == 0 { eye } else { g.point(10.0) };
+        let aim = retreat_combat_kit::aim_angles(eye, target);
+        aims.push(json!({"eye": v3x(eye), "target": v3x(target), "yaw_pitch": aim.map(|a| json!([fx(a.yaw), fx(a.pitch)]))}));
+    }
+    let mut spawns = Vec::new();
+    for _ in 0..150 {
+        let points: Vec<SpawnPoint> = (0..g.u(0, 5)).map(|_| SpawnPoint { feet: g.point(20.0), yaw: 0.0 }).collect();
+        let occupied: Vec<Vec3> = (0..g.u(0, 4)).map(|_| g.point(20.0)).collect();
+        spawns.push(json!({"points": points.iter().map(|p| v3(p.feet)).collect::<Vec<_>>(),
+            "occupied": occupied.iter().map(|p| v3(*p)).collect::<Vec<_>>(),
+            "chosen": choose_spawn_point(&points, &occupied)}));
+    }
+    let launcher = LauncherConfig::default();
+    let size = CharacterSize::default();
+    let mut blast = Vec::new();
+    for i in 0..=320 {
+        let d = i as f32 * 0.01;
+        blast.push(json!([f(d), blast_damage(&launcher, d)]));
+    }
+    let mut bodies = Vec::new();
+    for _ in 0..200 {
+        let (point, center) = (g.point(3.0), g.point(1.0));
+        let distance = distance_to_body(point, center, size);
+        bodies.push(json!({"point": v3x(point), "center": v3x(center), "distance": fx(distance),
+            "blast_damage": blast_damage(&launcher, distance)}));
+    }
+    let mut interruptions = Vec::new();
+    for moved in [0.0f32, 0.29, 0.3, 0.31, 2.0] {
+        for bits in 0..8u32 {
+            let (alive, hurt, attacked) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+            let out = channel_interruption(Vec2::ZERO, Vec3::new(moved, 1.0, 0.0), 0.3, alive, hurt, attacked);
+            interruptions.push(json!({"moved": f(moved), "tolerance": 0.3, "alive": alive, "hurt": hurt,
+                "attacked": attacked, "interruption": out.map(|i| format!("{i:?}"))}));
+        }
+    }
+    write(dir, "combat.json", vec![
+        ("float_note", json!("[value, f32 bits]; trig results come from the platform libm (see README)")),
+        ("can_harm", json!(harm)),
+        ("guard_blocks", json!(guards)),
+        ("health", json!(health)),
+        ("scaled_damage_inputs", json!(damages)),
+        ("scaled_damage", json!(scaled)),
+        ("view_directions", json!(directions)),
+        ("aim_angles", json!(aims)),
+        ("choose_spawn_point", json!(spawns)),
+        ("channel_interruption", json!(interruptions)),
+        ("launcher", json!({"damage": launcher.damage, "edge_damage": launcher.edge_damage,
+            "blast_radius": f(launcher.blast_radius), "character_radius": f(size.radius), "character_height": f(size.height)})),
+        ("blast_damage", json!(blast)),
+        ("blast_body_distance", json!(bodies)),
+    ]);
+}
+
+pub fn timing(dir: &Path) {
+    let mut ticks = Vec::new();
+    let mut seconds: Vec<f32> = (0..=400).map(|i| i as f32 * 0.05).collect();
+    seconds.extend([-1.0, 0.001, 0.015625, 0.03125, 0.353 * 0.55, 600.0, 7200.0, f32::NAN]);
+    for s in seconds {
+        ticks.push(json!([f(s), ticks_from_seconds(s, TICK)]));
+    }
+    let timing = AttackTiming { bare_hands: 0.3, one_handed: 0.353, two_handed: 0.45, bow: 0.55, staff: 0.5, cast_seconds: 0.35, buff_seconds: 0.5 };
+    let styles = [None, Some(WeaponStyle::OneHanded), Some(WeaponStyle::TwoHanded), Some(WeaponStyle::Bow), Some(WeaponStyle::Staff)];
+    let mut delays = Vec::new();
+    for style in styles {
+        for attack in [0.1f32, 0.4, 0.55, 0.6, 0.9, 1.0, 1.3, 2.0] {
+            delays.push(json!({"style": style.map(|s| format!("{s:?}")), "attack_seconds": f(attack),
+                "delay_ticks": timing.weapon_delay_ticks(style, attack, TICK)}));
+        }
+    }
+    let ability: Vec<Value> = [("Cast", AbilityLook::Cast), ("Buff", AbilityLook::Buff)].iter()
+        .map(|(n, l)| json!({"look": n, "delay_ticks": timing.ability_delay_ticks(*l, TICK)}))
+        .collect();
+    let mut pending = Vec::new();
+    for delay in [0u32, 1, 2, 5, 13] {
+        for view in [0.0f64, 100.0, 250.5] {
+            let mut hit = PendingHit { ticks_left: delay, delay_ticks: delay, yaw: 0.0, pitch: 0.0, view_tick: view, input_tick: Some(7), owner: Some(1) };
+            let lands: Vec<bool> = (0..delay + 2).map(|_| hit.tick()).collect();
+            pending.push(json!({"delay": delay, "view_tick": view, "tick_results": lands, "hit_view_tick": hit.hit_view_tick()}));
+        }
+    }
+    let combos = [
+        MeleeCombo::default(),
+        MeleeCombo { bare_hands_steps: 2, one_handed_steps: 3, two_handed_steps: 2, ..Default::default() },
+        MeleeCombo { one_handed_steps: 4, chained_windup_percent: 55, final_recover_percent: 137, finisher_damage_percent: 175, window_seconds: 0.33, ..Default::default() },
+    ];
+    let mut steps_out = Vec::new();
+    for combo in &combos {
+        for steps in 1..=4u32 {
+            for index in 0..steps {
+                for (windup, attack) in [(0u32, 20u32), (13, 36), (29, 64), (7, 5), (23, 58)] {
+                    let window = ticks_from_seconds(combo.window_seconds, TICK);
+                    let t = step_timing(combo, steps, index, windup, attack, window);
+                    steps_out.push(json!({"chained_windup_percent": combo.chained_windup_percent,
+                        "final_recover_percent": combo.final_recover_percent, "finisher_damage_percent": combo.finisher_damage_percent,
+                        "window_ticks": window, "steps": steps, "index": index, "opening_windup": windup, "attack_ticks": attack,
+                        "out": {"windup": t.windup, "chain_at": t.chain_at, "window_end": t.window_end, "ends_at": t.ends_at, "damage_percent": t.damage_percent}}));
+                }
+            }
+        }
+    }
+    let mut next = vec![json!({"progress": null, "next": next_step(None)})];
+    for step in 0..3u32 {
+        for elapsed in [0u32, 9, 10, 11, 15, 16, 17] {
+            let p = ComboProgress { step, steps: 3, elapsed, chain_at: 10, window_end: 16, ends_at: 30 };
+            next.push(json!({"progress": {"step": step, "steps": 3, "elapsed": elapsed, "chain_at": 10, "window_end": 16, "ends_at": 30},
+                "next": next_step(Some(&p))}));
+        }
+    }
+    write(dir, "timing.json", vec![
+        ("tick_micros", json!(15625)),
+        ("ticks_from_seconds", json!(ticks)),
+        ("attack_timing", json!({"bare_hands": f(timing.bare_hands), "one_handed": f(timing.one_handed), "two_handed": f(timing.two_handed),
+            "bow": f(timing.bow), "staff": f(timing.staff), "cast_seconds": f(timing.cast_seconds), "buff_seconds": f(timing.buff_seconds)})),
+        ("weapon_delay_ticks", json!(delays)),
+        ("ability_delay_ticks", json!(ability)),
+        ("pending_hit", json!(pending)),
+        ("melee_step_timing", json!(steps_out)),
+        ("melee_next_step", json!(next)),
+    ]);
+}
+
+fn weapon_json(w: &WeaponStatus, cooldown: u32) -> Value {
+    json!([w.ammo, w.magazine, w.reload_ticks_left, cooldown])
+}
+
+pub fn arena(dir: &Path) {
+    let mut g = Gen::new(404);
+    let catalog = ItemCatalog(vec![
+        ItemDefinition::new("rifle_ammo", "Rifle ammo", ItemKind::Ammo(WeaponKind::Rifle), 90),
+        ItemDefinition::new("kit", "Health kit", ItemKind::Heal(40), 3),
+        ItemDefinition::new("rockets", "Rockets", ItemKind::Ammo(WeaponKind::Launcher), 12),
+    ]);
+    let mut weapons = Vec::new();
+    for case in 0..80 {
+        let interval = *g.pick(&[0.1f32, 0.125, 0.9]);
+        let reload = *g.pick(&[0.5f32, 1.5, 2.0]);
+        let ticks = kit::WeaponTicks::of(interval, reload, TICK);
+        let limited = case % 2 == 0;
+        let mut inventory = Inventory::new(4);
+        let reserve_start = g.u(0, 20);
+        inventory.add(&catalog.0[0], reserve_start);
+        let mut weapon = kit::loaded(WeaponKind::Rifle, g.u(1, 5));
+        let magazine = weapon.magazine;
+        let mut cooldown = 0u32;
+        let mut ops = Vec::new();
+        for _ in 0..60 {
+            let mut source = AmmoSource { inventory: limited.then_some(&mut inventory), catalog: &catalog, weapon: WeaponKind::Rifle };
+            let (op, ok) = match g.below(5) {
+                0 | 1 => ("fire", json!(kit::try_fire(&mut weapon, &mut cooldown, ticks, &mut source))),
+                2 => ("reload", json!(kit::try_reload(&mut weapon, ticks, source.reserve()))),
+                _ => {
+                    let alive = g.below(6) != 0;
+                    let n = g.u(1, 20);
+                    for _ in 0..n { kit::advance_weapon(&mut weapon, &mut cooldown, ticks, alive, &mut source); }
+                    ops.push(json!(["advance", n, alive, source.reserve(), weapon_json(&weapon, cooldown)]));
+                    continue;
+                }
+            };
+            let until = g.u(0, 8);
+            let ready = kit::ready_to_send(&weapon, cooldown, until, source.reserve());
+            ops.push(json!([op, ok, source.reserve(), weapon_json(&weapon, cooldown), {"ticks_until_run": until, "ready_to_send": ready}]));
+        }
+        weapons.push(json!({"fire_interval_ticks": ticks.fire_interval, "reload_ticks": ticks.reload,
+            "reserve_limited": limited, "reserve_start": if limited { json!(reserve_start) } else { Value::Null },
+            "magazine": magazine, "ops": ops}));
+    }
+    let mut inventories = Vec::new();
+    for case in 0..60 {
+        let slots = g.u(0, 3);
+        let mut inventory = Inventory::new(slots);
+        let ops: Vec<Value> = (0..14)
+            .map(|_| {
+                let item = g.pick(&catalog.0).clone();
+                let count = g.u(0, 50);
+                let (op, out) = if g.below(3) == 0 { ("take", inventory.take(&item.id, count)) } else { ("add", inventory.add(&item, count)) };
+                json!([op, item.id.0, count, out, inventory.stacks().iter().map(|s| json!([s.item.0, s.count])).collect::<Vec<_>>()])
+            })
+            .collect();
+        inventories.push(json!({"case": case, "slots": slots, "ops": ops}));
+    }
+    let config = MatchConfig::default();
+    let mut matches = Vec::new();
+    let mut rewards = Vec::new();
+    for case in 0..120 {
+        let players: Vec<PlayerId> = (0..g.u(0, 4)).map(PlayerId).collect();
+        let mut board = retreat_module_match::scoreboard_for(&players);
+        let deaths: Vec<Value> = (0..g.u(0, 8))
+            .map(|_| {
+                let victim = PlayerId(g.u(0, 4));
+                let killer = (g.below(4) != 0).then(|| PlayerId(g.u(0, 4)));
+                retreat_module_match::score_death(&mut board, PlayerDied { victim, killer, cause: DamageCause::World }, &config);
+                json!([victim.0, killer.map(|k| k.0)])
+            })
+            .collect();
+        let standings = board.standings();
+        matches.push(json!({"case": case, "players": players.iter().map(|p| p.0).collect::<Vec<_>>(), "deaths_victim_killer": deaths,
+            "standings": standings.iter().map(|e| json!([e.player.0, e.points, e.kills, e.deaths])).collect::<Vec<_>>(),
+            "winner": board.winner().map(|p| p.0)}));
+        let (name, recipients) = match case % 3 {
+            0 => ("winner".to_string(), MatchRewardRecipients::Winner),
+            1 => ("everyone".to_string(), MatchRewardRecipients::EveryPlayer),
+            _ => { let n = g.u(0, 3); (format!("top_{n}"), MatchRewardRecipients::TopPlayers(n)) }
+        };
+        let reward = MatchReward { type_key: "trophy".into(), recipients, min_players: g.u(0, 3) };
+        rewards.push(json!({"match_case": case, "recipients_rule": name, "min_players": reward.min_players,
+            "due": reward_is_due(&reward, standings.len()),
+            "recipients": recipients_of(&reward, board.winner(), &standings).iter().map(|p| p.0).collect::<Vec<_>>()}));
+    }
+    write(dir, "arena_rules.json", vec![
+        ("weapon_state", json!("[ammo, magazine, reload_ticks_left, cooldown]; ops: fire/reload [op, ok, reserve, state, ready], advance [op, ticks, alive, reserve, state]")),
+        ("weapons", json!(weapons)),
+        ("stack_inventory", json!(inventories)),
+        ("points_per_kill", json!(config.points_per_kill)),
+        ("points_per_self_kill", json!(config.points_per_self_kill)),
+        ("scoreboard", json!(matches)),
+        ("match_rewards", json!(rewards)),
+        ("idempotency_key", json!({"args": ["run-7", 3, "trophy", "player-9"], "key": grant_idempotency_key("run-7", 3, "trophy", "player-9")})),
+    ]);
+}
