@@ -82,10 +82,18 @@ impl Plugin for PvpRulesModulePlugin {
                 "assert.kill_reveals_seen <count>",
                 assert_seen_command,
             )
+            // In the tick too (fixed 2026-12-10, Dungeon-Crawler's browser full loop in the check
+            // queue): a loaded real-time server runs several ticks in one frame, so a script line
+            // in the tick after the kill ran before `Last` had noted the reveal. `Last` stays for
+            // reveals that reach a client between ticks.
             .add_systems(Last, remember_seen_reveals)
             .add_systems(
                 FixedUpdate,
-                (reveal_killers, follow_and_age_reveals)
+                (
+                    reveal_killers,
+                    follow_and_age_reveals,
+                    remember_seen_reveals,
+                )
                     .chain()
                     .in_set(GameplaySystems::Rewards),
             );

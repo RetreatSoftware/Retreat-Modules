@@ -56,6 +56,16 @@ fn reveals(app: &mut App) -> Vec<Vec3> {
 }
 
 #[test]
+fn a_reveal_is_seen_in_its_tick_without_waiting_for_the_frame_to_end() {
+    let mut app = app();
+    let killer = fighter(&mut app, CombatFaction::Player, 510.0);
+    let victim = fighter(&mut app, CombatFaction::Player, 512.0);
+    die(&mut app, victim, CombatFaction::Player, Some(killer));
+    // No `Last`: a loaded server runs the next tick's script line in the same frame.
+    run_command_line(app.world_mut(), "assert.kill_reveals_seen 1").unwrap();
+}
+
+#[test]
 fn a_player_kill_reveals_the_killer_for_a_while_and_the_mark_follows_it() {
     let mut app = app();
     let killer = fighter(&mut app, CombatFaction::Player, 510.0);
