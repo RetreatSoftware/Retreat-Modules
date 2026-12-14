@@ -1,0 +1,25 @@
+{
+  "manifest_version": 1,
+  "id": "orbit_camera",
+  "display_name": "Orbit camera",
+  "summary": "Rotates a game camera around its target while the orbit keys are held.",
+  "plugin": "retreat::modules_orbit_camera::install_orbit_camera",
+  "commands": [
+    "orbit.start",
+    "orbit.stop",
+    "orbit.set_angle"
+  ],
+  "actions": [
+    "orbit_left",
+    "orbit_right"
+  ],
+  "requires": [
+    "input",
+    "camera"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ]
+}

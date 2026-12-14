@@ -1,0 +1,23 @@
+{
+  "manifest_version": 1,
+  "id": "music",
+  "display_name": "Music",
+  "summary": "Crossfading music and ambience loops for the menu, safe areas, dungeons, fights and boss fights, on each player's own machine.",
+  "plugin": "retreat::modules_music::install_music",
+  "commands": [
+    "music.toggle",
+    "music.volume",
+    "assert.music"
+  ],
+  "actions": [
+    "music_toggle"
+  ],
+  "requires": [
+    "audio"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ]
+}

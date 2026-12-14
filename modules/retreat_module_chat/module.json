@@ -1,0 +1,29 @@
+{
+  "manifest_version": 1,
+  "id": "chat",
+  "display_name": "Chat",
+  "summary": "Text chat for players: world, local (nearby), party and whisper channels that work everywhere, with a rate limit; each player receives only the lines meant for them.",
+  "plugin": "retreat::modules_chat::install_chat",
+  "commands": [
+    "chat.say",
+    "chat.world",
+    "chat.local",
+    "chat.party",
+    "chat.whisper",
+    "assert.chat_line",
+    "assert.chat_no_line"
+  ],
+  "actions": [
+    "chat_focus"
+  ],
+  "requires": [
+    "networking",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

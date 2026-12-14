@@ -1,0 +1,31 @@
+{
+  "manifest_version": 1,
+  "id": "abilities",
+  "display_name": "Abilities",
+  "summary": "Casts the abilities a character knows (keys 1 to 4): strikes, bursts, bolts, heals, buffs and dashes from data, paid with mana or stamina, each with its cooldown.",
+  "plugin": "retreat::modules_abilities::install_abilities",
+  "commands": [
+    "abilities.cast",
+    "abilities.slot",
+    "assert.ability_casts",
+    "assert.buff"
+  ],
+  "actions": [
+    "ability_1",
+    "ability_2",
+    "ability_3",
+    "ability_4"
+  ],
+  "requires": [
+    "input",
+    "networking",
+    "physics",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

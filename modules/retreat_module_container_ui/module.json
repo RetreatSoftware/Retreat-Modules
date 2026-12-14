@@ -1,0 +1,27 @@
+{
+  "manifest_version": 1,
+  "id": "container_ui",
+  "display_name": "Container UI",
+  "summary": "Shows the character's bag, equipment and town chest as item grids with icons, tooltips, scrolling and drag and drop (R turns an item); drops run each container's own command.",
+  "plugin": "retreat::modules_container_ui::install_container_ui",
+  "commands": [
+    "container_ui.toggle",
+    "container_ui.open",
+    "container_ui.close",
+    "assert.items_visible",
+    "assert.item_notice"
+  ],
+  "actions": [
+    "container_ui_toggle",
+    "container_ui_close"
+  ],
+  "requires": [
+    "input",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ]
+}

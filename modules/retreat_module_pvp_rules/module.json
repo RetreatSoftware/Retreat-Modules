@@ -1,0 +1,20 @@
+{
+  "manifest_version": 1,
+  "id": "pvp_rules",
+  "display_name": "PvP rules",
+  "summary": "Who may hurt whom stays the contract's rule (no harm in the city, players fight players where the area allows it, no hit lands on a protected arrival); when a player kills a player, a faint mark follows the killer on the minimap of everyone in that place for a few seconds.",
+  "plugin": "retreat::modules_pvp_rules::install_pvp_rules",
+  "commands": [
+    "assert.kill_reveals",
+    "assert.kill_reveals_seen"
+  ],
+  "requires": [
+    "networking"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "server"
+}

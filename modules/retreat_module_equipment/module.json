@@ -1,0 +1,24 @@
+{
+  "manifest_version": 1,
+  "id": "equipment",
+  "display_name": "Equipment",
+  "summary": "Lets characters wear items in seven slots, checking the slot, the level requirement and two-handed weapons; saved on the server with every change.",
+  "plugin": "retreat::modules_equipment::install_equipment",
+  "commands": [
+    "equipment.put",
+    "equipment.test_level",
+    "equipment.test_level_up",
+    "assert.equipped"
+  ],
+  "requires": [
+    "networking",
+    "storage",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

@@ -45,6 +45,32 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   `find_by_name`, which fails on a retired and a live entity of one name); `add`/`remove` happen at once (Rust queued
   them), so do not keep a component reference across them.
 
+### Module manifest (C++): `module.json` (decided 2026-12-14, migration task M2)
+
+- **File:** `modules/retreat_module_<id>/module.json`, beside the module's `CMakeLists.txt`. The keys, their meaning,
+  `manifest_version` (1, or 2 with `conflicts`), capabilities and the `engine_api` rules are those of manifest v1/v2
+  ("Layout and decisions" below), as JSON. Unknown or repeated keys and wrong JSON types are errors. There is no
+  package name key: it is the folder name.
+- **`plugin`** is the module's entry point, exactly `retreat::modules_<id>::install_<id>`: a
+  `void install_<id>(engine_api::App&)` declared in `retreat_module_<id>/module.hpp`.
+- **`engine_api`** takes `^ ~ = > >= < <=` and comma lists; wildcards and pre-releases are refused. The C++ engine has
+  no `retreat_engine_api` version yet: the caller of `resolve` names it (Forge, task F1, must add the one source).
+- **Libraries:** `retreat_manifest` (`parse_manifest`, `validate_workspace`) and `retreat_resolver` (`resolve`, a
+  `Plan` in selection order or every problem). Both need only `nlohmann_json`, so Forge can use them without the engine.
+- **The manifest check** is the unit test `RealModules.EveryModuleInThisRepositoryIsValid` of `retreat_manifest_test`
+  (native presets). A folder with only `module.json` is a module not ported yet (`LoadedModule::has_library` false).
+  Once it has a `CMakeLists.txt` its source is checked: ids registered with `register_command(app, "area.verb", ...)`
+  and `register_action(app, {.id = "name", ...})` as **string literals at the call**, `void install_<id>(...)` defined,
+  and only allowed libraries linked and included (`retreat_manifest/src/dependencies.cpp`: contracts, kits, CoreSDK
+  math and RNG, `nlohmann_json`, GoogleTest; a new one is a decision recorded there). Each module's own test calls
+  `install_<id>` through its header: the scan cannot prove the namespace.
+- After a module is ported, `--fast` does not run the manifest check for a change to it alone; run
+  `node scripts/cpp/cpp.mjs test native-debug` after changing a `module.json` or its registrations (the queue always does).
+- **Proof of parity:** `retreat_resolver/tests/golden_test.cpp` replays `migration/reference/modules.json` (every Rust
+  manifest and 64 Rust resolver plans, Arena and Dungeon-Crawler included). A deliberate manifest change after the port
+  updates that test with the reason; the golden file is not edited. `modules/tools/convert_manifests.py` wrote the
+  `module.json` files from `Cargo.toml`; delete it at cutover.
+
 ## Layout and decisions
 
 - **What is a module** (FRAMEWORK.md §12, engine/module split): gameplay that is a design choice differing between games, built on engine capabilities. Camera controllers, character controllers, which sound or animation plays when, menus and what gets saved are modules; audio/animation playback, input mapping, storage, UI toolkit, physics simulation and networking are engine capabilities. A module never contains platform-specific (`cfg(target_arch = "wasm32")`) code. When a module needs a capability the contract crate lacks, add a library-neutral entry to `retreat_engine_api` in Retreat-Engine-3D first.

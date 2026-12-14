@@ -1,0 +1,22 @@
+{
+  "manifest_version": 1,
+  "id": "spawner",
+  "display_name": "Spawner",
+  "summary": "Drops physics boxes from the sky.",
+  "plugin": "retreat::modules_spawner::install_spawner",
+  "commands": [
+    "spawner.rain"
+  ],
+  "actions": [
+    "rain"
+  ],
+  "requires": [
+    "physics",
+    "input"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ]
+}

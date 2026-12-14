@@ -1,0 +1,19 @@
+{
+  "manifest_version": 1,
+  "id": "match_rewards",
+  "display_name": "Match rewards",
+  "summary": "Players obtain platform items (website items they own and can trade) when a match ends: which items, when and to whom come from the game's config.",
+  "plugin": "retreat::modules_match_rewards::install_match_rewards",
+  "commands": [
+    "assert.match_rewards_granted"
+  ],
+  "requires": [
+    "networking"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "server"
+}

@@ -1,0 +1,26 @@
+{
+  "manifest_version": 1,
+  "id": "npc_vendor",
+  "display_name": "NPC vendor",
+  "summary": "A vendor in the city sells its stock and buys players' items at prices from item value; buyers pay with carried gold first and the safe balance for the rest, and gold from selling goes into the safe balance, each in one atomic write.",
+  "plugin": "retreat::modules_npc_vendor::install_npc_vendor",
+  "commands": [
+    "vendor.open",
+    "vendor.close",
+    "vendor.sell",
+    "assert.vendor_open",
+    "assert.vendor_closed",
+    "assert.vendor_price"
+  ],
+  "requires": [
+    "networking",
+    "storage",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

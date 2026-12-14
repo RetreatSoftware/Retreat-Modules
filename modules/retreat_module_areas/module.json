@@ -1,0 +1,24 @@
+{
+  "manifest_version": 1,
+  "id": "areas",
+  "display_name": "Areas",
+  "summary": "Keeps every character in exactly one area of the map (safe city, dungeons), moves characters between areas, and tells the engine which area everything is in so clients receive only their area.",
+  "plugin": "retreat::modules_areas::install_areas",
+  "commands": [
+    "areas.move",
+    "areas.list",
+    "assert.area",
+    "areas.travel_test"
+  ],
+  "requires": [
+    "networking",
+    "physics",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

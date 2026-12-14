@@ -1,0 +1,32 @@
+{
+  "manifest_version": 1,
+  "id": "world_loot",
+  "display_name": "World loot",
+  "summary": "Lets a player open the loot pile in reach (a monster's drop, a dungeon chest), see its items in a window and drag them into the bag; one player at a time, saved atomically.",
+  "plugin": "retreat::modules_world_loot::install_world_loot",
+  "commands": [
+    "loot.open",
+    "loot.close",
+    "loot.use",
+    "loot.put",
+    "assert.loot_open",
+    "assert.loot_closed",
+    "assert.loot_piles",
+    "assert.loot_items"
+  ],
+  "actions": [
+    "loot_use"
+  ],
+  "requires": [
+    "input",
+    "networking",
+    "storage",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

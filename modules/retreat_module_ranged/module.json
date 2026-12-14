@@ -1,0 +1,27 @@
+{
+  "manifest_version": 1,
+  "id": "ranged",
+  "display_name": "Ranged",
+  "summary": "Shoots the main-hand bow (arrows, stamina) or staff (bolts, mana) where the player aims; projectiles fly, predicted on the shooter's machine, and hurt what they meet first.",
+  "plugin": "retreat::modules_ranged::install_ranged",
+  "commands": [
+    "ranged.shoot",
+    "assert.ranged_shots",
+    "assert.projectiles"
+  ],
+  "actions": [
+    "ranged_attack"
+  ],
+  "requires": [
+    "input",
+    "networking",
+    "physics",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

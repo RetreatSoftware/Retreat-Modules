@@ -1,0 +1,18 @@
+{
+  "manifest_version": 1,
+  "id": "death_return",
+  "display_name": "Death return",
+  "summary": "When a player dies, the character is sent back to the city at once (the home area's arrival point) and brought back to life with full health; what it carried stays wherever death left it.",
+  "plugin": "retreat::modules_death_return::install_death_return",
+  "commands": [],
+  "requires": [
+    "networking",
+    "physics"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "server"
+}

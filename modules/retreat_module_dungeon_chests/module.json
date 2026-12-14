@@ -1,0 +1,20 @@
+{
+  "manifest_version": 1,
+  "id": "dungeon_chests",
+  "display_name": "Dungeon chests",
+  "summary": "Puts a chest at every chest spot of the map, filled from its kind's loot table; every character that opens it gets experience once per fill, and some time after the first opening it fills again.",
+  "plugin": "retreat::modules_dungeon_chests::install_dungeon_chests",
+  "commands": [
+    "chests.refill_now",
+    "assert.chest_refills"
+  ],
+  "requires": [
+    "networking"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "server"
+}

@@ -1,0 +1,21 @@
+{
+  "manifest_version": 1,
+  "id": "loot",
+  "display_name": "Loot",
+  "summary": "Pickups at the map's spots that come back after a delay, and drops from the dead; walking over one takes it.",
+  "plugin": "retreat::modules_loot::install_loot",
+  "commands": [
+    "assert.loot_available",
+    "assert.loot_drops"
+  ],
+  "requires": [
+    "audio",
+    "networking"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

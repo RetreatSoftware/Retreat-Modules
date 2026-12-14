@@ -1,0 +1,16 @@
+{
+  "manifest_version": 1,
+  "id": "crawler_hud",
+  "display_name": "Crawler HUD",
+  "summary": "Shows this machine's character at the bottom center as bars (health, stamina, mana, experience) and its ability keys with their cooldowns, the newest announcement of its area at the top and, while it lasts, the arrival protection in the middle.",
+  "plugin": "retreat::modules_crawler_hud::install_crawler_hud",
+  "commands": [],
+  "requires": [
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ]
+}

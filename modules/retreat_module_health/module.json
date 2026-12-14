@@ -1,0 +1,24 @@
+{
+  "manifest_version": 1,
+  "id": "health",
+  "display_name": "Health",
+  "summary": "Damage, death and respawn at spawn points, decided by the server.",
+  "plugin": "retreat::modules_health::install_health",
+  "commands": [
+    "health.add_dummy",
+    "health.damage",
+    "health.kill",
+    "assert.health",
+    "assert.health_dead"
+  ],
+  "requires": [
+    "audio",
+    "networking"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

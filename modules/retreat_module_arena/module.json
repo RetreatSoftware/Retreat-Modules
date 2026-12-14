@@ -1,0 +1,18 @@
+{
+  "manifest_version": 1,
+  "id": "arena",
+  "display_name": "Arena maps",
+  "summary": "Builds a graybox arena from fixed physics boxes and publishes its spawn points.",
+  "plugin": "retreat::modules_arena::install_arena",
+  "commands": [
+    "arena.load"
+  ],
+  "requires": [
+    "physics"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ]
+}

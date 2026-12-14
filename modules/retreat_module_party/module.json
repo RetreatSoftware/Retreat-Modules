@@ -1,0 +1,31 @@
+{
+  "manifest_version": 1,
+  "id": "party",
+  "display_name": "Party",
+  "summary": "Players form parties by invitation (the leader invites and kicks); members cannot hurt each other and see each other on the minimap.",
+  "plugin": "retreat::modules_party::install_party",
+  "commands": [
+    "party.invite",
+    "party.accept",
+    "party.decline",
+    "party.leave",
+    "party.kick",
+    "party.toggle",
+    "assert.party_members",
+    "assert.party_invited",
+    "assert.party_notice"
+  ],
+  "actions": [
+    "party_toggle"
+  ],
+  "requires": [
+    "networking",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

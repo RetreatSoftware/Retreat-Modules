@@ -1,0 +1,23 @@
+{
+  "manifest_version": 1,
+  "id": "first_person_camera",
+  "display_name": "First-person camera",
+  "summary": "The view from a player's eyes, with the player's own head hidden on its screen.",
+  "plugin": "retreat::modules_first_person_camera::install_first_person_camera",
+  "commands": [
+    "first_person.follow",
+    "first_person.stop",
+    "assert.first_person_eyes"
+  ],
+  "actions": [],
+  "requires": [
+    "camera",
+    "networking"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "client"
+}

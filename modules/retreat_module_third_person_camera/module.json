@@ -1,0 +1,28 @@
+{
+  "manifest_version": 1,
+  "id": "third_person_camera",
+  "display_name": "Third-person camera",
+  "summary": "An over-the-shoulder view of the player that does not pass through walls.",
+  "plugin": "retreat::modules_third_person_camera::install_third_person_camera",
+  "commands": [
+    "shoulder.follow",
+    "shoulder.stop",
+    "shoulder.swap",
+    "assert.shoulder_distance"
+  ],
+  "actions": [
+    "shoulder_swap"
+  ],
+  "requires": [
+    "camera",
+    "input",
+    "physics",
+    "networking"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "client"
+}

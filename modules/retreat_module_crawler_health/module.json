@@ -1,0 +1,28 @@
+{
+  "manifest_version": 2,
+  "id": "crawler_health",
+  "conflicts": [
+    "health"
+  ],
+  "display_name": "Crawler health",
+  "summary": "Hit points for players and monsters: hits (by entity) are judged by area rules and raised guards, the last hit point kills, and there is no respawn timer.",
+  "plugin": "retreat::modules_crawler_health::install_crawler_health",
+  "commands": [
+    "crawler_health.hurt",
+    "crawler_health.test_heal",
+    "assert.crawler_health",
+    "assert.crawler_health_below",
+    "assert.crawler_dead",
+    "assert.hit_stun"
+  ],
+  "requires": [
+    "networking",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

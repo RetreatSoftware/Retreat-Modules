@@ -1,0 +1,16 @@
+{
+  "manifest_version": 1,
+  "id": "minimap",
+  "display_name": "Minimap",
+  "summary": "Draws the area this machine's character is in as a small map at the bottom right: its walls, the character, and the marks this machine receives (the dungeon entrance, extraction portals, kill reveals).",
+  "plugin": "retreat::modules_minimap::install_minimap",
+  "commands": [],
+  "requires": [
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ]
+}

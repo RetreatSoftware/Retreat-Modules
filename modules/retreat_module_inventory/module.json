@@ -1,0 +1,26 @@
+{
+  "manifest_version": 1,
+  "id": "inventory",
+  "display_name": "Inventory",
+  "summary": "Item stacks per player, reserve ammunition, health kits used with a key; emptied on death and restart.",
+  "plugin": "retreat::modules_inventory::install_inventory",
+  "commands": [
+    "inventory.grant",
+    "inventory.use",
+    "assert.inventory"
+  ],
+  "actions": [
+    "inventory_use"
+  ],
+  "requires": [
+    "audio",
+    "input",
+    "networking"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

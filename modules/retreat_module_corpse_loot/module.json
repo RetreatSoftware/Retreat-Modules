@@ -1,0 +1,20 @@
+{
+  "manifest_version": 1,
+  "id": "corpse_loot",
+  "display_name": "Corpse loot",
+  "summary": "When a player dies, everything carried and equipped moves (in one saved write) into a corpse lying where it fell; anyone may open it at once and take items by hand; when its time is over the corpse and what is left in it are gone.",
+  "plugin": "retreat::modules_corpse_loot::install_corpse_loot",
+  "commands": [
+    "assert.corpses"
+  ],
+  "requires": [
+    "networking",
+    "storage"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "server"
+}

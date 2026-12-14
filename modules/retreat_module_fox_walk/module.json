@@ -1,0 +1,18 @@
+{
+  "manifest_version": 1,
+  "id": "fox_walk",
+  "display_name": "Fox walk",
+  "summary": "Chooses and blends idle, walk and run clips from a model's speed; the engine plays them.",
+  "plugin": "retreat::modules_fox_walk::install_fox_walk",
+  "commands": [
+    "fox.set_speed"
+  ],
+  "requires": [
+    "animation"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ]
+}

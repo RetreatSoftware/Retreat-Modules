@@ -1,0 +1,21 @@
+{
+  "manifest_version": 1,
+  "id": "vitals",
+  "display_name": "Vitals",
+  "summary": "Gives every character stamina (attacks, sprint, dodge) and mana (spells) with maximums from its stats; they regenerate, stamina after a short rest.",
+  "plugin": "retreat::modules_vitals::install_vitals",
+  "commands": [
+    "vitals.set",
+    "assert.vitals"
+  ],
+  "requires": [
+    "networking",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

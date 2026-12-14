@@ -1,0 +1,21 @@
+{
+  "manifest_version": 1,
+  "id": "item_rolls",
+  "display_name": "Item rolls",
+  "summary": "Rolls item instances with rarity tiers, random affixes and level requirements from the game's item data; test commands give random items and gold.",
+  "plugin": "retreat::modules_item_rolls::install_item_rolls",
+  "commands": [
+    "items.grant",
+    "items.grant_test",
+    "items.grant_gold"
+  ],
+  "requires": [
+    "storage",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ]
+}

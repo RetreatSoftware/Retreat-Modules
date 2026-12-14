@@ -1,0 +1,30 @@
+{
+  "manifest_version": 1,
+  "id": "projectile_launcher",
+  "display_name": "Rocket launcher",
+  "summary": "Visible rockets predicted by the shooter; the server decides the blast damage, with falloff.",
+  "plugin": "retreat::modules_projectile_launcher::install_projectile_launcher",
+  "commands": [
+    "launcher.fire",
+    "launcher.reload",
+    "assert.launcher_ammo",
+    "assert.launcher_hits",
+    "assert.launcher_rockets"
+  ],
+  "actions": [
+    "launcher_fire",
+    "launcher_reload"
+  ],
+  "requires": [
+    "audio",
+    "input",
+    "physics",
+    "networking"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

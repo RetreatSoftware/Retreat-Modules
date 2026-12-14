@@ -1,0 +1,27 @@
+{
+  "manifest_version": 1,
+  "id": "character_visuals",
+  "display_name": "Character visuals",
+  "summary": "Animated, colored characters that face where they move; other players are drawn smoothly.",
+  "plugin": "retreat::modules_character_visuals::install_character_visuals",
+  "commands": [
+    "assert.visuals_state",
+    "assert.visuals_facing",
+    "assert.visuals_color",
+    "assert.visuals_hidden",
+    "visuals.freeze",
+    "visuals.pose",
+    "assert.visuals_clip"
+  ],
+  "requires": [
+    "animation",
+    "physics",
+    "networking"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "client"
+}

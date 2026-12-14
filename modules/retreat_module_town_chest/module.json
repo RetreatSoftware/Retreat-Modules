@@ -1,0 +1,26 @@
+{
+  "manifest_version": 1,
+  "id": "town_chest",
+  "display_name": "Town chest",
+  "summary": "Gives every character safe storage with unlimited room, opened at a chest spot in the city and saved on the server with every change.",
+  "plugin": "retreat::modules_town_chest::install_town_chest",
+  "commands": [
+    "chest.open",
+    "chest.close",
+    "chest.put",
+    "assert.chest_open",
+    "assert.chest_closed",
+    "assert.chest_items"
+  ],
+  "requires": [
+    "networking",
+    "storage",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

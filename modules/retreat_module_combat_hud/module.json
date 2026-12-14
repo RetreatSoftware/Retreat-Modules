@@ -1,0 +1,27 @@
+{
+  "manifest_version": 1,
+  "id": "combat_hud",
+  "display_name": "Combat HUD",
+  "summary": "On-screen combat readouts, match clock, scoreboard, winner and kill feed for this player.",
+  "plugin": "retreat::modules_combat_hud::install_combat_hud",
+  "commands": [
+    "hud.scoreboard",
+    "assert.hud_shown",
+    "assert.hud_text"
+  ],
+  "actions": [
+    "hud_scoreboard"
+  ],
+  "requires": [
+    "audio",
+    "input",
+    "ui",
+    "networking"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "client"
+}

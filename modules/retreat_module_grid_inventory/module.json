@@ -1,0 +1,26 @@
+{
+  "manifest_version": 2,
+  "id": "grid_inventory",
+  "conflicts": [
+    "inventory"
+  ],
+  "display_name": "Grid inventory",
+  "summary": "Gives every character a fixed-size grid bag: items take W x H cells, can be turned and stacked, and are saved on the server with every change.",
+  "plugin": "retreat::modules_grid_inventory::install_grid_inventory",
+  "commands": [
+    "bag.put",
+    "bag.split",
+    "assert.bag_items",
+    "assert.bag_quantity"
+  ],
+  "requires": [
+    "networking",
+    "storage"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}

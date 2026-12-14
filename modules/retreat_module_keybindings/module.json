@@ -1,0 +1,24 @@
+{
+  "manifest_version": 1,
+  "id": "keybindings",
+  "display_name": "Key bindings",
+  "summary": "A Controls window, reachable from the pause menu, to rebind keys and keep them on this machine.",
+  "plugin": "retreat::modules_keybindings::install_keybindings",
+  "commands": [
+    "keybindings.open",
+    "keybindings.close",
+    "keybindings.rebind",
+    "keybindings.reset",
+    "assert.keybinding"
+  ],
+  "requires": [
+    "input",
+    "storage",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ]
+}

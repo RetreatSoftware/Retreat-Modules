@@ -1,0 +1,16 @@
+{
+  "manifest_version": 1,
+  "id": "blood",
+  "display_name": "Blood",
+  "summary": "A short spray of falling blood drops wherever a player or monster loses hit points, on every machine.",
+  "plugin": "retreat::modules_blood::install_blood",
+  "commands": [
+    "assert.blood_sprays"
+  ],
+  "requires": [],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ]
+}

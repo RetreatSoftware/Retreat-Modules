@@ -1,0 +1,23 @@
+{
+  "manifest_version": 1,
+  "id": "wallet",
+  "display_name": "Wallet",
+  "summary": "Keeps a safe gold balance per character: carried gold is deposited and withdrawn at a deposit spot in the city, saved with the bag in one atomic write.",
+  "plugin": "retreat::modules_wallet::install_wallet",
+  "commands": [
+    "wallet.deposit",
+    "wallet.withdraw",
+    "assert.wallet_balance"
+  ],
+  "requires": [
+    "networking",
+    "storage",
+    "ui"
+  ],
+  "engine_api": "0.1",
+  "targets": [
+    "native",
+    "wasm"
+  ],
+  "network_role": "both"
+}
