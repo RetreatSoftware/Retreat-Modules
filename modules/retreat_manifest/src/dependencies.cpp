@@ -11,15 +11,18 @@
 namespace retreat::modules_manifest {
 namespace {
 
-// The libraries by CMake target; the include folder of each has the same name. `nlohmann_json` is the port of the
-// Rust rule's `serde`.
-constexpr std::array<std::string_view, 7> module_allowed{
-    "retreat_combat_kit",   "retreat_coresdk_math", "retreat_coresdk_rng", "retreat_engine_api",
-    "retreat_gameplay_api", "retreat_weapon_kit",   "nlohmann_json"};
-constexpr std::array<std::string_view, 4> contract_allowed{"retreat_coresdk_math", "retreat_coresdk_rng",
-                                                           "retreat_engine_api", "nlohmann_json"};
-constexpr std::array<std::string_view, 5> library_allowed{
-    "retreat_coresdk_math", "retreat_coresdk_rng", "retreat_engine_api", "retreat_gameplay_api", "nlohmann_json"};
+// The libraries by CMake target; the include folder of each has the same name. `engine_store` and `engine_nav` are
+// where C++ keeps what the Rust `retreat_engine_api` held (server records, the navigation grid), and `nlohmann_json`
+// is the port of the Rust rule's `serde`.
+constexpr std::array<std::string_view, 9> module_allowed{
+    "retreat_combat_kit",   "retreat_coresdk_math", "retreat_coresdk_rng", "retreat_engine_api", "retreat_engine_nav",
+    "retreat_engine_store", "retreat_gameplay_api", "retreat_weapon_kit",  "nlohmann_json"};
+constexpr std::array<std::string_view, 6> contract_allowed{"retreat_coresdk_math", "retreat_coresdk_rng",
+                                                           "retreat_engine_api",   "retreat_engine_nav",
+                                                           "retreat_engine_store", "nlohmann_json"};
+constexpr std::array<std::string_view, 7> library_allowed{
+    "retreat_coresdk_math", "retreat_coresdk_rng",  "retreat_engine_api", "retreat_engine_nav",
+    "retreat_engine_store", "retreat_gameplay_api", "nlohmann_json"};
 constexpr std::array<std::string_view, 1> contracts{"retreat_gameplay_api"};
 constexpr std::array<std::string_view, 2> libraries{"retreat_combat_kit", "retreat_weapon_kit"};
 

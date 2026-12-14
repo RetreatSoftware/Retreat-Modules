@@ -62,7 +62,8 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   Once it has a `CMakeLists.txt` its source is checked: ids registered with `register_command(app, "area.verb", ...)`
   and `register_action(app, {.id = "name", ...})` as **string literals at the call**, `void install_<id>(...)` defined,
   and only allowed libraries linked and included (`retreat_manifest/src/dependencies.cpp`: contracts, kits, CoreSDK
-  math and RNG, `nlohmann_json`, GoogleTest; a new one is a decision recorded there). Each module's own test calls
+  math and RNG, `retreat_engine_store` and `retreat_engine_nav` (where C++ keeps the records and the navigation grid of
+  the Rust `retreat_engine_api`), `nlohmann_json`, GoogleTest; a new one is a decision recorded there). Each module's own test calls
   `install_<id>` through its header: the scan cannot prove the namespace.
 - After a module is ported, `--fast` does not run the manifest check for a change to it alone; run
   `node scripts/cpp/cpp.mjs test native-debug` after changing a `module.json` or its registrations (the queue always does).
