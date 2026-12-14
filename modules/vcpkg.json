@@ -1,0 +1,42 @@
+{
+  "name": "retreat-modules",
+  "version-string": "0.0.0",
+  "builtin-baseline": "ec62869cdd9f80413abb5e4c1d8b68688df932f4",
+  "dependencies": [
+    "gtest",
+    {
+      "name": "dawn",
+      "default-features": false,
+      "features": [
+        "d3d12"
+      ],
+      "platform": "windows"
+    },
+    {
+      "name": "dawn",
+      "default-features": false,
+      "platform": "emscripten"
+    },
+    {
+      "name": "dawn",
+      "host": true,
+      "default-features": false,
+      "features": [
+        "d3d12",
+        "tint-tools"
+      ]
+    },
+    "sdl3",
+    "cgltf",
+    "stb",
+    "glm",
+    { "name": "glslang", "platform": "!emscripten" },
+    "rmlui",
+    "entt",
+    "nlohmann-json",
+    { "name": "libdatachannel", "default-features": false, "features": ["ws"], "platform": "!emscripten" },
+    { "name": "cpp-httplib", "default-features": false, "platform": "!emscripten" },
+    { "name": "curl", "default-features": false, "features": ["ssl", "websockets"], "platform": "!emscripten" },
+    "miniaudio"
+  ]
+}

@@ -1,67 +1,54 @@
 #!/usr/bin/env node
-// Every check of Retreat-Modules: THE gate list of this repository (the one place; CLAUDE.md points
-// here). The check queue (`node ../Retreat-Engine-3D/scripts/checks/queue_submit.mjs --wait`) runs it
-// on a plain clone. The runner is the engine's `scripts/checks/run_checks.mjs`, loaded from the engine
-// checkout Cargo.lock pins (the git checkout of `retreat_engine_api`), as Retreat-Arena does; its
-// header lists every option.
+// Every check of Retreat-Modules: THE gate list of this repository (the one place; CLAUDE.md points here). The check
+// queue runs exactly `node scripts/verify/all.mjs` on a plain clone. Runner, options and lanes: the engine's
+// `scripts/checks/run_checks.mjs`; gate fields: `scripts/checks/gate_list.mjs`.
 //
-//   node scripts/verify/all.mjs                  the full check (the check queue runs it)
-//   node scripts/verify/all.mjs --fast [-- <cargo test args>]   fmt and the tests while working
-//   node scripts/verify/all.mjs --list           the plan
+//   node scripts/verify/all.mjs [--risk low|medium]     finished-task check
+//   node scripts/verify/all.mjs --fast                  formats and the tests of what changed
+//   node scripts/verify/all.mjs --list                  the plan
 //
-// To try an engine runner before Cargo.lock pins it, set RETREAT_ENGINE_SCRIPTS to that engine
-// checkout's `scripts` folder. The gates are CI's (CLAUDE.md "CI"); modules have no pictures of their
-// own (they are checked in the engine sandbox and in the games that load them).
+// The C++ gates use `scripts/cpp/cpp.mjs` (the shim of CoreSDK's tool) building in `modules/build/`. The Rust gates
+// are those of the frozen crates and are skipped when no Rust input changed. Check logs land in `target/checks/`.
 
-import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-/** This repository's root; every gate runs from it. */
-const MODULES_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { CPP_SIMULATION_FOLDERS, CPP_SIMULATION_MATH } from "./cpp_lists.mjs";
 
-export const MODULES_GATES = [
+const SELF = fileURLToPath(import.meta.url);
+const ROOT = resolve(SELF, "..", "..", "..");
+
+/**
+ * The shared runner's folder: `RETREAT_CHECKS_DIR` (the check queue sets it), else the engine checkout beside this
+ * repository or beside a parent of it (a session worktree is a few folders down).
+ */
+function checksFolder() {
+  const set = process.env.RETREAT_CHECKS_DIR;
+  if (set && existsSync(join(set, "run_checks.mjs"))) return set;
+  for (let folder = ROOT; folder !== dirname(folder); folder = dirname(folder)) {
+    const found = join(folder, "Retreat-Engine-3D", "scripts", "checks");
+    if (existsSync(join(found, "run_checks.mjs"))) return found;
+  }
+  throw new Error(`no check runner: clone Retreat-Engine-3D beside ${ROOT} or set RETREAT_CHECKS_DIR to its scripts/checks`);
+}
+
+const load = (file) => import(pathToFileURL(join(checksFolder(), file)).href);
+const { cppGates } = await load("cpp_gates.mjs");
+
+export const RUST_GATES = ["fmt", "test", "clippy", "manifests", "wasm32"];
+
+export const GATES = [
   { name: "fmt", pool: "tool", mode: "both", run: ["cargo", "fmt", "--all", "--check"] },
   { name: "test", pool: "cargo", mode: "both", uses: ["target-debug"], run: ["cargo", "test", "--workspace"], fastArgs: [] },
   { name: "clippy", pool: "cargo", uses: ["target-debug"], run: ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"] },
   { name: "manifests", pool: "cargo", uses: ["target-debug"], run: ["cargo", "run", "-q", "-p", "retreat_manifest", "--bin", "check_manifests", "."] },
   // No web build here, so the wasm32 check runs in every full check too.
   { name: "wasm32", pool: "cargo", mode: "both", uses: ["target-wasm32-debug"], run: ["cargo", "check", "--workspace", "--target", "wasm32-unknown-unknown"] },
+  ...cppGates({ simulationMath: CPP_SIMULATION_MATH, simulationFolders: CPP_SIMULATION_FOLDERS }),
 ];
 
-/** The engine checkout Cargo uses for the pinned `retreat_engine_api` commit. */
-function engineCheckout() {
-  const metadata = JSON.parse(
-    execFileSync("cargo", ["metadata", "--format-version", "1", "--locked"], {
-      cwd: MODULES_ROOT,
-      maxBuffer: 256 * 1024 * 1024,
-      windowsHide: true,
-    }),
-  );
-  const api = metadata.packages.find((found) => found.name === "retreat_engine_api");
-  if (!api) throw new Error("cargo metadata lists no package `retreat_engine_api`");
-  // <checkout>/crates/retreat_engine_api/Cargo.toml
-  return join(dirname(api.manifest_path), "..", "..");
-}
-
-/** The engine's scripts folder: the pinned checkout's, or RETREAT_ENGINE_SCRIPTS to try another. */
-function engineScripts() {
-  const override = process.env.RETREAT_ENGINE_SCRIPTS;
-  if (override) {
-    console.log(`modules checks: using the engine runner in ${override} (RETREAT_ENGINE_SCRIPTS), not the pinned one`);
-    return override;
-  }
-  return join(engineCheckout(), "scripts");
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { runChecks } = await import(pathToFileURL(join(engineScripts(), "checks", "run_checks.mjs")).href);
-  const code = await runChecks({
-    root: MODULES_ROOT,
-    entries: MODULES_GATES,
-    argv: process.argv.slice(2),
-    title: "modules checks",
-    pictureFolders: [],
-  });
-  process.exit(code);
+if (process.argv[1] && resolve(process.argv[1]) === SELF) {
+  const { runChecks } = await load("run_checks.mjs");
+  process.exit(await runChecks({ root: ROOT, entries: GATES, frozenRust: RUST_GATES, argv: process.argv.slice(2), title: "modules checks", pictureFolders: [] }));
 }

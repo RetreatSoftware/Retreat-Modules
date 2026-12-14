@@ -1,1 +1,4 @@
 /target
+# C++ build folders (modules/CMakePresets.json) and machine-local preset overrides.
+/modules/build/
+CMakeUserPresets.json

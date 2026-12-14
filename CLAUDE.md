@@ -12,6 +12,23 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
 
 `crates/retreat_module_keybindings` (2026-12-03): the pause menu's "Settings" button and its Controls window; rows, and which pause panel gets the button, are the game's `KeybindingsConfig`; rebinding swaps with the row that had the key; saved per machine with `SaveStore` (decided: bindings are local, never server state). **Never write a key name into UI text:** panel titles and labels use `{key:<action>}`, HUD lines read `InputActions::key_label` (the ability lines: `ability_key_labels`).
 
+## C++ modules (migration task M1; the C++ rules are root `../CLAUDE.md`, "C++ rules")
+
+- **Layout.** `modules/` is the CMake project `retreat_modules` (`CMakeLists.txt`, `CMakePresets.json` = the engine's,
+  `vcpkg.json` = the engine's dependency list, because configuring the engine needs all of them, even though only the
+  linked targets are built). `scripts/cpp/cpp.mjs` is the shim of CoreSDK's tool. Every library is
+  `modules/retreat_<name>/` (`CMakeLists.txt`, `include/retreat_<name>/`, `src/`, `tests/`, one `retreat_<name>_test`);
+  the top `CMakeLists.txt` finds them by glob, so adding a library edits no shared file.
+- **Pins.** `modules/coresdk.pin` and `modules/engine.pin`. `modules/retreat_deps.cmake` checks the engine out once per
+  PC (`C:/retreat-tools/engine/<12 hex>`; `RETREAT_ENGINE_CACHE` moves it). `coresdk.pin` must equal the pinned
+  engine's `engine/coresdk.pin` (configure fails otherwise), so bump them in order CoreSDK, engine, here.
+  `RETREAT_ENGINE_DIR=<engine checkout>` overrides the engine pin while developing; a check queue run refuses it.
+- **Namespace** `retreat::modules_<part>`; a contract or kit library's is its own name without the prefix
+  (`retreat::gameplay_api`, `retreat::weapon_kit`, `retreat::combat_kit`).
+- **Checks.** `node scripts/verify/all.mjs` (CoreSDK's pattern: runner from the sibling engine checkout; the Rust gates
+  are skipped while no Rust input changes). A library that runs in the simulation is added to
+  `CPP_SIMULATION_FOLDERS` in `scripts/verify/cpp_lists.mjs`.
+
 ## Layout and decisions
 
 - **What is a module** (FRAMEWORK.md §12, engine/module split): gameplay that is a design choice differing between games, built on engine capabilities. Camera controllers, character controllers, which sound or animation plays when, menus and what gets saved are modules; audio/animation playback, input mapping, storage, UI toolkit, physics simulation and networking are engine capabilities. A module never contains platform-specific (`cfg(target_arch = "wasm32")`) code. When a module needs a capability the contract crate lacks, add a library-neutral entry to `retreat_engine_api` in Retreat-Engine-3D first.
