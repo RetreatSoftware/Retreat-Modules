@@ -28,6 +28,22 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
 - **Checks.** `node scripts/verify/all.mjs` (CoreSDK's pattern: runner from the sibling engine checkout; the Rust gates
   are skipped while no Rust input changes). A library that runs in the simulation is added to
   `CPP_SIMULATION_FOLDERS` in `scripts/verify/cpp_lists.mjs`.
+- **Contract and library layout.** `retreat_gameplay_api` has one header per Rust file (`combat.rs` is
+  `combat.hpp`), a `src/` file of the same name when it has code, and `contract.cpp` (`add_gameplay_contract`). It
+  links `retreat_engine_store` besides the engine API (decided 2026-12-14): `item_world` writes `RecordStore` batches.
+  `retreat_weapon_kit` and `retreat_combat_kit` are libraries that register nothing. A module library is
+  `modules/retreat_module_<name>/` and links the contract (and a kit), never another module.
+- **Messages** (`messages.hpp`): `add_message<T>(app)`, `write_message`, `read_messages`. Written and read in the same
+  tick, cleared at FixedLast. Not the engine's `TickMessages`, which arrives a tick later.
+- **Order**: sets `gameplay.act` .. `gameplay.respawned` (`schedule.hpp`); a system names one in `in_sets`.
+- **Components**: `static constexpr NetStateInfo net` plus `net_fields` (nested structs and pairs are allowed). A Rust
+  enum with data is a struct with a `Kind` and factory functions. Rust's `Local<>` is a resource owned by the module
+  (not rolled back). There is no change detection: compare before writing.
+- **Traps**: iteration (and every contract helper that finds a player, body or item) skips unnamed entities, so tests
+  spawn with `spawn_named` where Rust spawned unnamed ones. A name walk visits every named entity: keep it out of
+  inner loops (`find_by_name` for one name). Iteration goes in byte order of names; the World owns names (`name_of`,
+  `find_by_name`, which fails on a retired and a live entity of one name); `add`/`remove` happen at once (Rust queued
+  them), so do not keep a component reference across them.
 
 ## Layout and decisions
 
