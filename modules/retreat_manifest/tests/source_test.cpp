@@ -14,7 +14,7 @@ namespace {
 using Ids = std::vector<std::string>;
 
 TEST(Scanner, FindsCommandsAcrossLinesAndIgnoresCommentsAndDeclarations) {
-    const std::string source = R"cpp(
+    const std::string source = R"src(
         // register_command(app, "commented.out", "x", f);
         /* register_command(app, "block.out", "x", f); */
         void register_command(App& app, std::string_view id);
@@ -24,31 +24,31 @@ TEST(Scanner, FindsCommandsAcrossLinesAndIgnoresCommentsAndDeclarations) {
         const int big = 1'000'000;
         const auto raw = R"(register_command(app, "raw.out", "x", f))";
         register_command(app, "a.three", "a.three", &h);
-    )cpp";
+    )src";
     const Registrations found = registered_commands(source);
     EXPECT_EQ(found.ids, (Ids{"a.one", "a.two", "a.three"}));
     EXPECT_EQ(found.unreadable, 0U);
 }
 
 TEST(Scanner, AUtf8CharacterLiteralDoesNotHideARegistration) {
-    const Registrations found = registered_commands(R"cpp(auto q = u8'"';
+    const Registrations found = registered_commands(R"src(auto q = u8'"';
                                                           register_command(app, "a.go", "a.go", &f);
-                                                          auto r = "x";)cpp");
+                                                          auto r = "x";)src");
     EXPECT_EQ(found.ids, Ids{"a.go"});
 }
 
 TEST(Scanner, ACommandIdThatIsNotALiteralIsUnreadable) {
-    const Registrations found = registered_commands(R"cpp(register_command(app, command_id, "a.go", &f);)cpp");
+    const Registrations found = registered_commands(R"src(register_command(app, command_id, "a.go", &f);)src");
     EXPECT_TRUE(found.ids.empty());
     EXPECT_EQ(found.unreadable, 1U);
 }
 
 TEST(Scanner, FindsActionsFromDesignatedInitializersAndHelpers) {
-    const std::string source = R"cpp(
+    const std::string source = R"src(
         register_action(app, InputAction{.command_line = "a.go", .id = "jump", .default_keys = {}});
         register_action(app, held_action("left", InputKey::ArrowLeft));
         register_action(app, prebuilt);
-    )cpp";
+    )src";
     const Registrations found = registered_actions(source);
     EXPECT_EQ(found.ids, (Ids{"jump", "left"}));
     EXPECT_EQ(found.unreadable, 1U);
@@ -72,12 +72,12 @@ Manifest demo(const std::string& id, const Ids& commands, const Ids& actions) {
     return manifest;
 }
 
-constexpr std::string_view source = R"cpp(
+constexpr std::string_view source = R"src(
     void install_d(engine_api::App& app) {
         register_command(app, "d.go", "d.go", &go);
         register_action(app, InputAction{.id = "go", .command_line = "d.go"});
     }
-)cpp";
+)src";
 
 TEST(Validator, MatchingSourceHasNoProblems) {
     EXPECT_TRUE(check_against_source(demo("d", {"d.go"}, {"go"}), source).empty());
@@ -122,12 +122,12 @@ TEST(Dependencies, TheContractsAreAllowed) {
                               PRIVATE nlohmann_json::nlohmann_json)
         target_link_libraries(retreat_module_a_test PRIVATE GTest::gtest_main))";
     EXPECT_TRUE(check_link_libraries("retreat_module_a", cmake, module_dependencies()).empty());
-    const std::string includes = R"cpp(#include <vector>
+    const std::string includes = R"src(#include <vector>
 #include <nlohmann/json.hpp>
 #include "retreat_engine_api/app.hpp"
 #include "retreat_module_a/module.hpp"
 #include <gtest/gtest.h>
-                                       // #include "retreat_module_health/module.hpp")cpp";
+                                       // #include "retreat_module_health/module.hpp")src";
     EXPECT_TRUE(check_includes("retreat_module_a", includes, module_dependencies()).empty());
 }
 
