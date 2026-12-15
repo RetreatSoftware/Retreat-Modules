@@ -88,7 +88,7 @@ struct PendingHit {
         field("yaw", self.yaw);
         field("pitch", self.pitch);
         // Net fields have no double: the exact bits travel.
-        std::uint64_t view_tick_bits = std::bit_cast<std::uint64_t>(self.view_tick);
+        auto view_tick_bits = std::bit_cast<std::uint64_t>(self.view_tick);
         field("view_tick", view_tick_bits);
         if constexpr (!std::is_const_v<std::remove_reference_t<decltype(self)>>) {
             self.view_tick = std::bit_cast<double>(view_tick_bits);

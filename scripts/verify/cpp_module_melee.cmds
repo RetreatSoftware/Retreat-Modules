@@ -1,0 +1,39 @@
+# modules: melee
+# Melee on the preview app, default numbers: a hero (200 stamina) swings at a training dummy 1.0 m ahead. Bare hands hit
+# for 4 and cost 5 stamina; an axe hits for 20; a shield raises the guard and stops swings. The real lag-compensated arc
+# cast hits the dummy's fixed body. Expected pictures: cpp_melee_start (hero and dummy), cpp_melee_guard (shield up).
+preview.hero 1 200 0
+preview.dummy dummy 12 0.9 11
+camera.set_position sandbox_camera 16 1.8 13
+camera.look_at sandbox_camera 12 1 11.3
+wait 2
+snapshot cpp_melee_start
+melee.swing 0 0 0
+wait 2
+assert.melee_swings player_1 1
+assert.melee_landed player_1 1
+assert.preview_hits 1 4
+# The recovery (78 ticks) has to pass before the next swing starts.
+wait 80
+# A swing the other way misses the dummy.
+melee.swing 3.14159 0 0
+wait 2
+assert.melee_swings player_1 2
+assert.preview_hits 1 4
+wait 80
+# A shield: holding the right mouse button (the module's held action) keeps the guard up and drains stamina.
+preview.arm shield
+input.capture_cursor
+input.key_down MouseRight
+wait 5
+assert.guard player_1 up
+snapshot cpp_melee_guard
+input.key_up MouseRight
+wait 2
+assert.guard player_1 down
+preview.arm axe
+melee.swing 0 0 0
+wait 2
+assert.preview_hits 2 24
+wait 100
+quit

@@ -1,0 +1,29 @@
+# modules: abilities
+# Abilities on the preview app, default numbers: a burst hurts the near dummy only, a bolt flies, a buff raises strength
+# and runs out, mana is spent and cooldowns are kept. Expected pictures: cpp_abilities_nova (the burst's glow beside the
+# dummy), cpp_abilities_spark (a bolt in flight).
+preview.hero 1 100 100
+preview.dummy near 14 0.9 12
+preview.dummy far 21 0.9 12
+preview.learn nova spark rally mend
+camera.set_position sandbox_camera 20 4 22
+camera.look_at sandbox_camera 14 1 12
+abilities.cast nova 0 0
+wait 2
+assert.ability_casts player_1 1
+assert.preview_hits 1 10
+snapshot cpp_abilities_nova
+# Still cooling down: nothing happens.
+wait 1
+assert.ability_casts player_1 1
+abilities.cast rally 0 0
+wait 1
+assert.buff player_1 strength 5
+abilities.cast spark 0 0
+wait 3
+snapshot cpp_abilities_spark
+wait 40
+assert.preview_hits 1 10
+wait 250
+assert.buff player_1 strength 0
+quit

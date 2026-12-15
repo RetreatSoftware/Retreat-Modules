@@ -1,0 +1,17 @@
+# modules: item_rolls,grid_inventory,container_ui
+# Item rolls: items.grant rolls an item of a base, rarity and level into the bag; the same seed gives the same items on
+# every machine (the golden is replayed by the unit test). Expected picture: cpp_item_rolls_bag (a bag holding a rolled
+# rare short sword and six random items from items.grant_test, plus 150 gold in two stacks).
+items_demo.play
+wait 5
+items.grant short_sword rare 5
+assert.bag_items 1
+items.grant_test 6
+items.grant_gold 150
+wait 5
+assert.bag_items 9
+assert.bag_quantity gold 150
+container_ui.open
+wait 5
+snapshot cpp_item_rolls_bag
+quit
