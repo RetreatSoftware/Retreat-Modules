@@ -1,7 +1,7 @@
 // The C++ rules against the Rust ones: `migration/reference/monsters.json` holds 1500 decisions of the behaviour rule,
-// 400 special picks, 450 cooldown draws, 150 spot layouts, 250 hit shapes and 200 shockwave questions as the frozen Rust
-// build produced them (generator: migration/reference/dump_source/select.rs.txt, function `monsters`). Floats that are
-// computed carry their IEEE bits; those are compared within a few units in the last place (the C++ trig is
+// 400 special picks, 450 cooldown draws, 150 spot layouts, 250 hit shapes and 200 shockwave questions as the frozen
+// Rust build produced them (generator: migration/reference/dump_source/select.rs.txt, function `monsters`). Floats that
+// are computed carry their IEEE bits; those are compared within a few units in the last place (the C++ trig is
 // CoreSDK's, the Rust one libm's), everything else exactly. Native only: a wasm test cannot read the file.
 // Replaces the Rust unit tests that only pinned numbers; the rules' own tests are in the other files of this folder.
 #include <gtest/gtest.h>
@@ -125,7 +125,8 @@ TEST(MonstersGolden, TheBehaviourRuleDecidesAsTheRustOneDid) {
             }
         }
     }
-    EXPECT_EQ(drift.worst, 0) << "the decision's vectors are plain arithmetic: bit for bit (" << drift.compared << " numbers)";
+    EXPECT_EQ(drift.worst, 0) << "the decision's vectors are plain arithmetic: bit for bit (" << drift.compared
+                              << " numbers)";
 }
 
 // The specials the generator picks from (its `special` helper).
@@ -165,7 +166,8 @@ TEST(MonstersGolden, TheSpecialPickAndItsCooldownDrawsMatch) {
     ASSERT_EQ(reference.at("pick_special").size(), 400U);
     for (const Json& entry : reference.at("pick_special")) {
         const auto cooldowns = entry.at("cooldowns").get<std::vector<std::uint32_t>>();
-        const auto got = pick_special(specials, cooldowns, entry.at("gap").get<std::uint32_t>(), number(entry.at("distance")));
+        const auto got =
+            pick_special(specials, cooldowns, entry.at("gap").get<std::uint32_t>(), number(entry.at("distance")));
         if (entry.at("pick").is_null()) {
             EXPECT_FALSE(got.has_value()) << entry.dump();
         } else {
@@ -177,8 +179,9 @@ TEST(MonstersGolden, TheSpecialPickAndItsCooldownDrawsMatch) {
     Drift drift;
     for (const Json& entry : reference.at("special_cooldown_seconds")) {
         const MonsterSpecial& special = specials.at(entry.at("special").get<std::size_t>());
-        expect_float(entry.at("seconds"), special_cooldown_seconds(special, entry.at("name").get<std::string>(),
-                                                                    entry.at("count").get<std::uint32_t>()),
+        expect_float(entry.at("seconds"),
+                     special_cooldown_seconds(special, entry.at("name").get<std::string>(),
+                                              entry.at("count").get<std::uint32_t>()),
                      drift, entry.dump());
     }
     EXPECT_EQ(drift.worst, 0) << "the cooldown draw is a hash and a lerp: bit for bit";
@@ -263,8 +266,9 @@ TEST(MonstersGolden, TheHitShapesMatch) {
     }
     ASSERT_EQ(reference.at("shockwave_reaches").size(), 200U);
     for (const Json& entry : reference.at("shockwave_reaches")) {
-        EXPECT_EQ(shockwave_reaches(wave, vec3_of(entry.at("spot")), number(entry.at("front")), vec3_of(entry.at("point"))),
-                  entry.at("reaches").get<bool>())
+        EXPECT_EQ(
+            shockwave_reaches(wave, vec3_of(entry.at("spot")), number(entry.at("front")), vec3_of(entry.at("point"))),
+            entry.at("reaches").get<bool>())
             << entry.dump();
     }
     EXPECT_LE(drift.worst, 4) << drift.compared << " numbers compared";

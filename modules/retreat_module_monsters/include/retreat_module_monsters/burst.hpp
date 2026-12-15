@@ -28,8 +28,8 @@ struct FragmentFlight {
 // Points a hit on a combatant at `middle` may come from (empty: outside every part of the area).
 using HitSources = std::function<std::vector<Vec3>(const Vec3& middle)>;
 
-std::vector<engine_api::Entity> area_hits_where(engine_api::World& world, engine_api::Entity attacker, std::uint32_t damage,
-                                                const std::vector<engine_api::Entity>& already,
+std::vector<engine_api::Entity> area_hits_where(engine_api::World& world, engine_api::Entity attacker,
+                                                std::uint32_t damage, const std::vector<engine_api::Entity>& already,
                                                 const HitSources& reach);
 
 // One burst of `radius` around `feet`, hit from `middle`.

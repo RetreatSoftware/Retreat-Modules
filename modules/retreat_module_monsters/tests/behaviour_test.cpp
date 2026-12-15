@@ -5,7 +5,8 @@
 // a_committed_strike_sweeps_to_its_spot_and_a_side_step_leaves_it, invalid_strike_data_is_reported,
 // a_striker_keeps_the_aim_it_wound_up_with_while_the_player_steps_aside,
 // a_sweep_crosses_its_own_arc_out_to_the_tip_and_commits_its_aim.
-// (the_animation_commands_pose_freeze_and_assert_clips and a_monster_that_loses_health_flashes... are in animate_test.cpp.)
+// (the_animation_commands_pose_freeze_and_assert_clips and a_monster_that_loses_health_flashes... are in
+// animate_test.cpp.)
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -154,8 +155,8 @@ MonsterKind striker() {
 
 // How far `point` is from the swept segment of a swing from the origin (horizontal).
 float distance_from_sweep(const SwingShape& shape, const Vec3& point) {
-    const float along = std::clamp(point.x * shape.forward.x + point.y * shape.forward.y + point.z * shape.forward.z, 0.0F,
-                                   shape.reach);
+    const float along = std::clamp(point.x * shape.forward.x + point.y * shape.forward.y + point.z * shape.forward.z,
+                                   0.0F, shape.reach);
     const float dx = shape.forward.x * along - point.x;
     const float dz = shape.forward.z * along - point.z;
     return std::sqrt(dx * dx + dz * dz);
@@ -192,7 +193,8 @@ TEST(MonstersBehaviour, InvalidStrikeDataIsReported) {
     MonsterKind bad = striker();
     bad.strike = MonsterStrike{.forward = 0.0F, .side = std::nanf(""), .radius = -1.0F};
     bad.ranged = spitter_kind().ranged;
-    contains_all(joined_problems(bad), {"strike.forward", "strike.radius", "strike.side", "both `ranged` and `strike`"});
+    contains_all(joined_problems(bad),
+                 {"strike.forward", "strike.radius", "strike.side", "both `ranged` and `strike`"});
 }
 
 TEST(MonstersBehaviour, AStrikerKeepsTheAimItWoundUpWithWhileThePlayerStepsAside) {

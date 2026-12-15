@@ -1,5 +1,5 @@
-// The data checks of the module's config (port of `MonstersConfig::problems`, `MonsterSounds::problems`, `tier_strength`
-// and `scaled` in `lib.rs`).
+// The data checks of the module's config (port of `MonstersConfig::problems`, `MonsterSounds::problems`,
+// `tier_strength` and `scaled` in `lib.rs`).
 #include "retreat_module_monsters/config.hpp"
 
 #include <algorithm>
@@ -51,10 +51,13 @@ void append(std::vector<std::string>& into, const std::vector<std::string>& more
 std::vector<std::string> kind_problems(const MonsterKind& kind) {
     std::vector<std::string> found;
     const std::string owner = "monster kind `" + kind.id + "`";
-    const std::pair<const char*, float> positive[] = {
-        {"speed", kind.speed},           {"notice_radius", kind.notice_radius},   {"leash_radius", kind.leash_radius},
-        {"respawn_seconds", kind.respawn_seconds}, {"attack.reach", kind.attack.reach}, {"scale", kind.scale},
-        {"return_speed", kind.speed_home()}};
+    const std::pair<const char*, float> positive[] = {{"speed", kind.speed},
+                                                      {"notice_radius", kind.notice_radius},
+                                                      {"leash_radius", kind.leash_radius},
+                                                      {"respawn_seconds", kind.respawn_seconds},
+                                                      {"attack.reach", kind.attack.reach},
+                                                      {"scale", kind.scale},
+                                                      {"return_speed", kind.speed_home()}};
     for (const auto& [field, value] : positive) {
         if (!is_positive(value)) {
             found.push_back(owner + ": " + field + " must be more than 0, got " + number_text(value));
@@ -119,7 +122,8 @@ std::vector<std::string> kind_problems(const MonsterKind& kind) {
             }
         }
     }
-    if (kind.model && !kind.model->clips.specials.empty() && kind.model->clips.specials.size() != kind.specials.size()) {
+    if (kind.model && !kind.model->clips.specials.empty() &&
+        kind.model->clips.specials.size() != kind.specials.size()) {
         found.push_back(owner + ": its model has clips for " + std::to_string(kind.model->clips.specials.size()) +
                         " specials but it has " + std::to_string(kind.specials.size()) +
                         ": give each special its clips, in the same order");
@@ -129,7 +133,8 @@ std::vector<std::string> kind_problems(const MonsterKind& kind) {
                         " specials but it has " + std::to_string(kind.specials.size()));
     }
     if (!is_unsigned(kind.special_gap_seconds)) {
-        found.push_back(owner + ": special_gap_seconds must be 0 or more, got " + number_text(kind.special_gap_seconds));
+        found.push_back(owner + ": special_gap_seconds must be 0 or more, got " +
+                        number_text(kind.special_gap_seconds));
     }
     append(found, kind.sounds.problems(owner));
     return found;
@@ -139,7 +144,8 @@ std::vector<std::string> kind_problems(const MonsterKind& kind) {
 
 std::vector<std::string> MonsterSpecialSounds::problems(const std::string& owner) const {
     std::vector<std::string> found;
-    const std::pair<const char*, const std::optional<SoundCue>*> cues[] = {{"start", &start}, {"hit", &hit}, {"cue", &cue}};
+    const std::pair<const char*, const std::optional<SoundCue>*> cues[] = {
+        {"start", &start}, {"hit", &hit}, {"cue", &cue}};
     for (const auto& [field, one] : cues) {
         if (const auto problem = cue_problem(*one)) {
             found.push_back(owner + "." + field + ": " + *problem);
@@ -170,7 +176,8 @@ std::vector<std::string> MonsterSounds::problems(const std::string& owner) const
     }
     if (!idle.empty()) {
         if (!is_positive(idle_every_seconds)) {
-            found.push_back(owner + ": sounds.idle_every_seconds must be more than 0, got " + number_text(idle_every_seconds));
+            found.push_back(owner + ": sounds.idle_every_seconds must be more than 0, got " +
+                            number_text(idle_every_seconds));
         }
         if (!(std::isfinite(idle_reach) && idle_reach > engine_api::sound_full_volume_distance)) {
             found.push_back(owner + ": sounds.idle_reach must be more than " +

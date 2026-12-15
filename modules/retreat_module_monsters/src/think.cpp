@@ -95,8 +95,8 @@ std::optional<float> yaw_towards(const Vec3& from, const Vec3& to) {
 
 // The unit direction to walk this tick towards `goal` along the area's grid (a straight line without a grid or a path);
 // empty when there.
-std::optional<Vec3> step_towards(World& world, Brain& brain, const std::optional<std::string>& area, const Vec3& position,
-                                 const Vec3& goal) {
+std::optional<Vec3> step_towards(World& world, Brain& brain, const std::optional<std::string>& area,
+                                 const Vec3& position, const Vec3& goal) {
     const engine_nav::NavGrid* grid = nullptr;
     if (area.has_value()) {
         const auto& grids = world.resource<const AreaGrids>().grids;
@@ -184,7 +184,8 @@ void think_about(World& world, const MonsterToThink& item, const gameplay_api::M
     if (running) {
         chosen = monster.special;
     } else if (target.has_value()) {
-        chosen = pick_special(kind.specials, brain.special_cooldowns, brain.special_gap, flat_distance(position, *target));
+        chosen =
+            pick_special(kind.specials, brain.special_cooldowns, brain.special_gap, flat_distance(position, *target));
     }
     const MonsterSpecial* chosen_special =
         chosen.has_value() && *chosen < kind.specials.size() ? &kind.specials[*chosen] : nullptr;
@@ -206,13 +207,13 @@ void think_about(World& world, const MonsterToThink& item, const gameplay_api::M
                         kind.strike.has_value() || kind.area.has_value();
     senses.cooling = brain.cooldown > 0;
     if (chosen_special != nullptr) {
-        senses.special = SpecialSenses{.min_range = chosen_special->min_range,
-                                       .max_range = chosen_special->max_range,
-                                       .hit_ticks = gameplay_api::ticks_from_seconds(chosen_special->hit_seconds, timestep),
-                                       .recover_ticks =
-                                           gameplay_api::ticks_from_seconds(chosen_special->recover_seconds, timestep),
-                                       // Chosen only when ready (or already running).
-                                       .ready = true};
+        senses.special =
+            SpecialSenses{.min_range = chosen_special->min_range,
+                          .max_range = chosen_special->max_range,
+                          .hit_ticks = gameplay_api::ticks_from_seconds(chosen_special->hit_seconds, timestep),
+                          .recover_ticks = gameplay_api::ticks_from_seconds(chosen_special->recover_seconds, timestep),
+                          // Chosen only when ready (or already running).
+                          .ready = true};
     }
     const Decision decision = decide(senses);
     brain.timer = decision.timer;
@@ -315,7 +316,8 @@ void think_about(World& world, const MonsterToThink& item, const gameplay_api::M
                     writable->special_cooldowns.resize(index + 1, 0);
                 }
                 writable->special_cooldowns[index] = gameplay_api::ticks_from_seconds(cooldown, timestep);
-                writable->special_gap = gameplay_api::ticks_from_seconds(after_hit + kind.special_gap_seconds, timestep);
+                writable->special_gap =
+                    gameplay_api::ticks_from_seconds(after_hit + kind.special_gap_seconds, timestep);
             }
         }
     }
@@ -380,15 +382,17 @@ void think(World& world) {
             }
         });
     std::vector<MonsterToThink> monsters;
-    world.for_each_named_in_name_order<const Monster, const gameplay_api::Health, const engine_api::Transform, const Brain>(
-        [&](Entity entity, const Monster& monster, const gameplay_api::Health& health,
-            const engine_api::Transform& transform, const Brain&) {
-            if (world.has<engine_api::RetiredEntity>(entity) || world.has<engine_api::RemovePhysicsBody>(entity) ||
-                !health.is_alive()) {
-                return;
-            }
-            monsters.push_back(MonsterToThink{std::string(world.name_of(entity).value_or("")), entity, monster, transform.translation});
-        });
+    world.for_each_named_in_name_order<const Monster, const gameplay_api::Health, const engine_api::Transform,
+                                       const Brain>([&](Entity entity, const Monster& monster,
+                                                        const gameplay_api::Health& health,
+                                                        const engine_api::Transform& transform, const Brain&) {
+        if (world.has<engine_api::RetiredEntity>(entity) || world.has<engine_api::RemovePhysicsBody>(entity) ||
+            !health.is_alive()) {
+            return;
+        }
+        monsters.push_back(
+            MonsterToThink{std::string(world.name_of(entity).value_or("")), entity, monster, transform.translation});
+    });
     for (const MonsterToThink& item : monsters) {
         think_about(world, item, areas, config, timestep, players);
     }

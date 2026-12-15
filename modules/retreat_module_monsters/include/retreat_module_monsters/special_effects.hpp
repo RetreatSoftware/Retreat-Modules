@@ -11,8 +11,8 @@ namespace retreat::modules_monsters {
 
 using Quat = coresdk_math::Quat;
 
-// One straight piece of a crack: its middle (relative to the mark, on the ground plane), its direction as a yaw about the
-// up axis (0 runs along +Z) and its length.
+// One straight piece of a crack: its middle (relative to the mark, on the ground plane), its direction as a yaw about
+// the up axis (0 runs along +Z) and its length.
 struct CrackPiece {
     Vec3 middle{};
     float yaw = 0.0F;

@@ -79,8 +79,8 @@ struct Decision {
 // are left since the last special; otherwise the first whose cooldown is over (`cooldowns`, missing entries ready) and
 // whose band holds the distance.
 [[nodiscard]] std::optional<std::size_t> pick_special(const std::vector<MonsterSpecial>& specials,
-                                                     const std::vector<std::uint32_t>& cooldowns, std::uint32_t gap,
-                                                     float distance);
+                                                      const std::vector<std::uint32_t>& cooldowns, std::uint32_t gap,
+                                                      float distance);
 
 // Where a melee hit is swept: its direction, arc, length, ball radius and ball count.
 struct SwingShape {

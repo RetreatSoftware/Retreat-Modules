@@ -120,7 +120,8 @@ MonsterSoundsDue monster_sounds(const std::optional<MonsterSoundMemory>& heard, 
     if (now.specials > before.specials) {
         sounds.push_back({Kind::SpecialHit, now.specials});
     }
-    if (in_special && special_cue_ticks.has_value() && special_ticks >= *special_cue_ticks && special_cue_of < special_of) {
+    if (in_special && special_cue_ticks.has_value() && special_ticks >= *special_cue_ticks &&
+        special_cue_of < special_of) {
         sounds.push_back({Kind::SpecialCue, special_of});
         special_cue_of = special_of;
     }
@@ -281,8 +282,8 @@ void play_monster_sounds(engine_api::World& world) {
                 if (cue == nullptr || !cue->has_value()) {
                     continue;
                 }
-                engine_api::SoundEvent event =
-                    (*cue)->event(std::format("{}/{}/{}", sound.what(), name, sound.count()), transform.translation, time);
+                engine_api::SoundEvent event = (*cue)->event(std::format("{}/{}/{}", sound.what(), name, sound.count()),
+                                                             transform.translation, time);
                 if (sound.kind == MonsterSound::Kind::Chitter) {
                     event.at = engine_api::SoundPosition{.position = transform.translation, .reach = cues.idle_reach};
                 }

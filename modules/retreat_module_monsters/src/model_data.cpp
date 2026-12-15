@@ -18,7 +18,8 @@ using Curves = std::vector<std::pair<std::string, std::vector<float>>>;
 // The curve of `clip` in `curves` at `seconds` and `fps` (linear between frames, held after the last), empty when the
 // clip has no curve.
 std::optional<float> sample_curves(const Curves& curves, float fps, const std::string& clip, float seconds) {
-    const auto found = std::find_if(curves.begin(), curves.end(), [&](const auto& entry) { return entry.first == clip; });
+    const auto found =
+        std::find_if(curves.begin(), curves.end(), [&](const auto& entry) { return entry.first == clip; });
     if (found == curves.end() || found->second.empty()) {
         return std::nullopt;
     }
@@ -42,7 +43,8 @@ float mixed_curves(const Curves& curves, float fps, const std::vector<MonsterGlo
     }
     float sum = 0.0F;
     for (const MonsterGlowClip& clip : clips) {
-        sum += coresdk_math::max_of(clip.weight, 0.0F) * sample_curves(curves, fps, clip.clip, clip.time).value_or(0.0F);
+        sum +=
+            coresdk_math::max_of(clip.weight, 0.0F) * sample_curves(curves, fps, clip.clip, clip.time).value_or(0.0F);
     }
     return sum / total;
 }
@@ -160,7 +162,8 @@ std::vector<std::string> MonsterModel::problems(const std::string& owner) const 
             for (const MonsterSpecialPart& part : special.parts) {
                 starts += (starts.empty() ? "" : ", ") + number_text(part.starts_at);
             }
-            found.push_back(owner + ": the special's clips must start at 0 and then later and later, got [" + starts + "]");
+            found.push_back(owner + ": the special's clips must start at 0 and then later and later, got [" + starts +
+                            "]");
         }
         if (!(special.hit_seconds > 0.0F && special.hit_seconds <= special.seconds())) {
             found.push_back(owner + ": the special's hit time " + number_text(special.hit_seconds) +
@@ -169,7 +172,8 @@ std::vector<std::string> MonsterModel::problems(const std::string& owner) const 
     }
     for (const MonsterClip* clip : named) {
         if (!is_positive(clip->seconds)) {
-            found.push_back(owner + ": clip `" + clip->name + "` must last more than 0 s, got " + number_text(clip->seconds));
+            found.push_back(owner + ": clip `" + clip->name + "` must last more than 0 s, got " +
+                            number_text(clip->seconds));
         }
     }
     std::vector<const MonsterGait*> gaits{&clips.walk};
@@ -184,21 +188,23 @@ std::vector<std::string> MonsterModel::problems(const std::string& owner) const 
             found.push_back(owner + ": gait `" + gait->clip.name + "` speed must be more than 0");
         }
     }
-    if (clips.attack && !(clips.attack->hit_seconds > 0.0F && clips.attack->hit_seconds <= clips.attack->clip.seconds)) {
+    if (clips.attack &&
+        !(clips.attack->hit_seconds > 0.0F && clips.attack->hit_seconds <= clips.attack->clip.seconds)) {
         found.push_back(owner + ": attack clip `" + clips.attack->clip.name + "` hit time " +
                         number_text(clips.attack->hit_seconds) + " must be within its " +
                         number_text(clips.attack->clip.seconds) + " s");
     }
     if (clips.hit && clips.hit->moving_mask) {
         const std::string& mask = *clips.hit->moving_mask;
-        const bool listed = std::any_of(masks.begin(), masks.end(), [&](const auto& item) { return item.name == mask; });
+        const bool listed =
+            std::any_of(masks.begin(), masks.end(), [&](const auto& item) { return item.name == mask; });
         if (!listed) {
             found.push_back(owner + ": hit mask `" + mask + "` is not in the model's masks");
         }
     }
     if (!(clips.walk_from > 0.0F && clips.walk_from < clips.run_from)) {
-        found.push_back(owner + ": walk_from " + number_text(clips.walk_from) + " must be more than 0 and below run_from " +
-                        number_text(clips.run_from));
+        found.push_back(owner + ": walk_from " + number_text(clips.walk_from) +
+                        " must be more than 0 and below run_from " + number_text(clips.run_from));
     }
     if (!is_positive(clips.crossfade_seconds)) {
         found.push_back(owner + ": crossfade_seconds must be more than 0");

@@ -32,15 +32,17 @@ void monsters_game(api::App& app) {
         .gold_base = "gold"});
     app.insert_resource(MonstersConfig{.kinds = {rat_kind(), spitter_kind()}});
     app.insert_resource(gameplay_api::MonsterSpots{
-        .spots = {gameplay_api::MonsterSpot{.name = "den", .kind = "rat", .feet = {500.0F, 0.0F, 0.0F}, .yaw = 0.0F},
-                  gameplay_api::MonsterSpot{.name = "nest", .kind = "spitter", .feet = {520.0F, 0.0F, 0.0F}, .yaw = 0.0F}}});
+        .spots = {
+            gameplay_api::MonsterSpot{.name = "den", .kind = "rat", .feet = {500.0F, 0.0F, 0.0F}, .yaw = 0.0F},
+            gameplay_api::MonsterSpot{.name = "nest", .kind = "spitter", .feet = {520.0F, 0.0F, 0.0F}, .yaw = 0.0F}}});
     app.insert_resource(gameplay_api::MapAreas{
-        .areas = {gameplay_api::Area{.id = gameplay_api::AreaId{"dungeon"},
-                                     .name = "Dungeon",
-                                     .rules = gameplay_api::AreaRules{.safe = false, .pvp = true, .tier = 1, .max_entry_level = std::nullopt},
-                                     .min = {450.0F, -50.0F},
-                                     .max = {550.0F, 50.0F},
-                                     .home = true}}});
+        .areas = {gameplay_api::Area{
+            .id = gameplay_api::AreaId{"dungeon"},
+            .name = "Dungeon",
+            .rules = gameplay_api::AreaRules{.safe = false, .pvp = true, .tier = 1, .max_entry_level = std::nullopt},
+            .min = {450.0F, -50.0F},
+            .max = {550.0F, 50.0F},
+            .home = true}}});
     install_monsters(app);
 }
 
@@ -105,7 +107,8 @@ TEST(MonstersNetwork, TheClientSeesTheServersMonstersUnderLoss) {
 }
 
 // The cost of a server tick with many monsters: 400 monsters at rest, then 400 chasing a player. Printed for the
-// report; the bound is four server frames: loose enough for a debug build on a busy PC, tight enough to catch a quadratic walk.
+// report; the bound is four server frames: loose enough for a debug build on a busy PC, tight enough to catch a
+// quadratic walk.
 TEST(MonstersTickCost, FourHundredMonstersCostLessThanFourFramesOfTheServerEvenInDebug) {
     std::vector<MonsterKind> kinds{rat_kind()};
     MonstersApp app(kinds);

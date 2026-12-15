@@ -43,7 +43,8 @@ bool behind_a_wall(engine_api::World& world, const Vec3& from, const Vec3& to,
         return false;
     }
     const std::optional<engine_api::CastHit> wall = engine_api::cast_ray(
-        world, engine_api::RayCast{.origin = from, .direction = *direction, .max_distance = distance, .exclude = exclude});
+        world,
+        engine_api::RayCast{.origin = from, .direction = *direction, .max_distance = distance, .exclude = exclude});
     return wall.has_value() && wall->distance < distance - wall_tolerance;
 }
 
@@ -69,8 +70,8 @@ std::vector<FragmentFlight> fragment_flights(const MonsterFragments& fragments, 
     return flights;
 }
 
-std::vector<engine_api::Entity> area_hits_where(engine_api::World& world, engine_api::Entity attacker, std::uint32_t damage,
-                                                const std::vector<engine_api::Entity>& already,
+std::vector<engine_api::Entity> area_hits_where(engine_api::World& world, engine_api::Entity attacker,
+                                                std::uint32_t damage, const std::vector<engine_api::Entity>& already,
                                                 const HitSources& reach) {
     std::vector<Combatant> combatants;
     world.for_each_named_in_name_order<const gameplay_api::CombatFaction, const engine_api::Transform>(
@@ -78,7 +79,8 @@ std::vector<engine_api::Entity> area_hits_where(engine_api::World& world, engine
             if (world.has<engine_api::RetiredEntity>(entity) || world.has<engine_api::Intangible>(entity)) {
                 return;
             }
-            combatants.push_back(Combatant{std::string(world.name_of(entity).value_or("")), entity, transform.translation});
+            combatants.push_back(
+                Combatant{std::string(world.name_of(entity).value_or("")), entity, transform.translation});
         });
     // Combatants never shield each other: only walls (any other body) stop the hit.
     std::vector<engine_api::Entity> exclude;

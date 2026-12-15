@@ -27,8 +27,8 @@ std::string_view mode_word(Mode mode) {
 }
 
 std::optional<Mode> mode_from_word(std::string_view word) {
-    for (const Mode mode : {Mode::Idle, Mode::Notice, Mode::Chase, Mode::Back, Mode::Windup, Mode::Recover, Mode::Return,
-                            Mode::Special, Mode::SpecialRecover}) {
+    for (const Mode mode : {Mode::Idle, Mode::Notice, Mode::Chase, Mode::Back, Mode::Windup, Mode::Recover,
+                            Mode::Return, Mode::Special, Mode::SpecialRecover}) {
         if (mode_word(mode) == word) {
             return mode;
         }

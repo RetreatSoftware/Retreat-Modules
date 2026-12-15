@@ -1,6 +1,7 @@
 // The shapes of a special beyond circles on marks (the Crystal Behemoth): a frontal box, spots that hit one after
 // another, a growing shockwave, and a kind with several specials. Replaces these Rust tests of
-// tests/monsters/special_shapes.rs, one each: a_slam_hurts_who_stands_in_its_box_at_the_hit_and_a_step_out_of_it_dodges,
+// tests/monsters/special_shapes.rs, one each:
+// a_slam_hurts_who_stands_in_its_box_at_the_hit_and_a_step_out_of_it_dodges,
 // a_box_lies_along_the_line_from_the_feet_through_its_spot,
 // erupting_spots_hit_one_after_another_nearest_first_and_each_player_once,
 // staggered_spots_are_ordered_nearest_the_monster_first,
@@ -119,7 +120,8 @@ TEST(MonsterShapes, StaggeredSpotsAreOrderedNearestTheMonsterFirst) {
 }
 
 MonsterShockwave wave() {
-    return MonsterShockwave{.speed = 7.0F, .width = 0.6F, .clear_height = 0.35F, .color = {0.4F, 0.9F, 1.0F}, .opacity = 0.7F};
+    return MonsterShockwave{
+        .speed = 7.0F, .width = 0.6F, .clear_height = 0.35F, .color = {0.4F, 0.9F, 1.0F}, .opacity = 0.7F};
 }
 
 // Resonance: a ring from its own feet at the hit, 7 m/s out to 7 m.
@@ -139,7 +141,8 @@ std::optional<api::CastHit> rock_ray(api::World& world, const api::RayCast& ray)
     if (!rock) {
         return std::nullopt;
     }
-    return api::CastHit{.entity = *rock, .name = "rock", .distance = 0.3F, .point = ray.origin, .normal = {1.0F, 0.0F, 0.0F}};
+    return api::CastHit{
+        .entity = *rock, .name = "rock", .distance = 0.3F, .point = ray.origin, .normal = {1.0F, 0.0F, 0.0F}};
 }
 
 // Ada 5 m away: the front reaches her 0.71 s (46 ticks) after the hit at 128. `jump` lifts her feet 0.5 m from tick 165
@@ -200,7 +203,9 @@ TEST(MonsterShapes, ErupingCrystalsRiseFromBelowTheGroundThenStandThenGo) {
     EXPECT_TRUE(rising_crystals(crystals, 0.9F, -0.01F).empty());
     // The middle shard's tip: half its height up its own (slightly leaning) axis.
     const auto top = [](const std::vector<RockPiece>& pieces) {
-        return (pieces[0].offset + coresdk_math::rotate(pieces[0].rotation, Vec3{0.0F, 1.0F, 0.0F}) * (pieces[0].size.y / 2.0F)).y;
+        return (pieces[0].offset +
+                coresdk_math::rotate(pieces[0].rotation, Vec3{0.0F, 1.0F, 0.0F}) * (pieces[0].size.y / 2.0F))
+            .y;
     };
     const auto early = rising_crystals(crystals, 0.9F, 0.02F);
     const auto risen = rising_crystals(crystals, 0.9F, 0.25F);

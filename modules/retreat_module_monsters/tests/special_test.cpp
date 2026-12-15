@@ -1,15 +1,15 @@
-// A kind's special on a marked spot (the Ironclaw Mole's Burrowing Ambush in little): a player in its band starts it, the
-// player's feet are marked and stay marked when the player moves, the monster turns intangible and is moved to the mark
-// while hidden, the hit lands on the mark exactly at its hit time (not one tick before), then it recovers and waits its
-// cooldown; a basic swipe commits its aim; a Cave-In marks several players, hits each spot's players once, and a
-// side-step dodges it; a wall between an extra spot and a player inside its circle shields the player.
-// Replaces these Rust tests of tests/monsters/special.rs, one each:
+// A kind's special on a marked spot (the Ironclaw Mole's Burrowing Ambush in little): a player in its band starts it,
+// the player's feet are marked and stay marked when the player moves, the monster turns intangible and is moved to the
+// mark while hidden, the hit lands on the mark exactly at its hit time (not one tick before), then it recovers and
+// waits its cooldown; a basic swipe commits its aim; a Cave-In marks several players, hits each spot's players once,
+// and a side-step dodges it; a wall between an extra spot and a player inside its circle shields the player. Replaces
+// these Rust tests of tests/monsters/special.rs, one each:
 // a_player_in_its_band_is_marked_and_the_hit_lands_on_the_mark_at_its_hit_time,
 // a_player_who_leaves_the_marked_circle_is_safe,
 // it_recovers_then_swipes_in_reach_and_waits_its_cooldown_before_the_next_special,
 // a_committed_swipe_does_not_turn_through_its_wind_up,
-// a_cave_in_marks_the_players_in_range_hits_every_spot_once_and_a_side_step_dodges_it, invalid_special_data_is_reported,
-// a_cave_in_extra_spot_hits_a_player_in_its_circle_unless_a_wall_stands_between.
+// a_cave_in_marks_the_players_in_range_hits_every_spot_once_and_a_side_step_dodges_it,
+// invalid_special_data_is_reported, a_cave_in_extra_spot_hits_a_player_in_its_circle_unless_a_wall_stands_between.
 // (the_cracked_telegraph_shows_on_the_mark_from_the_start_to_the_hit is in marks_test.cpp.)
 #include <algorithm>
 
@@ -201,8 +201,8 @@ TEST(MonsterSpecial, InvalidSpecialDataIsReported) {
     special.relocate = MonsterRelocate{.move_at = 1.0F, .intangible_from = 1.3F, .intangible_until = 2.5F};
     bad.specials = {special};
     const std::string problems = problems_of(bad);
-    for (const char* expected : {"special.min_range 1 is inside the basic attack's reach 1.5", "special.cooldown_seconds",
-                                 "special.relocate needs"}) {
+    for (const char* expected : {"special.min_range 1 is inside the basic attack's reach 1.5",
+                                 "special.cooldown_seconds", "special.relocate needs"}) {
         EXPECT_NE(problems.find(expected), std::string::npos) << expected << ": " << problems;
     }
 }
@@ -217,16 +217,18 @@ std::optional<api::CastHit> rock_beyond_ray(api::World& world, const api::RayCas
     if (!rock) {
         return std::nullopt;
     }
-    return api::CastHit{.entity = *rock, .name = "rock", .distance = 0.3F, .point = ray.origin, .normal = {1.0F, 0.0F, 0.0F}};
+    return api::CastHit{
+        .entity = *rock, .name = "rock", .distance = 0.3F, .point = ray.origin, .normal = {1.0F, 0.0F, 0.0F}};
 }
 
 // Ada is marked at 506 (extras at 504 and 508); she steps to 507.6, out of her own circle (1.6 m) and inside the extra
-// spot's at 508 (0.4 m). Without a wall it hits her; with a rock between that spot and her it does not (the area burst's
-// wall rule).
+// spot's at 508 (0.4 m). Without a wall it hits her; with a rock between that spot and her it does not (the area
+// burst's wall rule).
 std::size_t cave_in_on_an_extra_spot(bool wall) {
     MonstersApp app = burrower_app(caver());
     if (wall) {
-        app.world().insert_resource(api::PhysicsCaster{.ray = &rock_beyond_ray, .shape = &glob_meets, .arc = &no_physics_arc});
+        app.world().insert_resource(
+            api::PhysicsCaster{.ray = &rock_beyond_ray, .shape = &glob_meets, .arc = &no_physics_arc});
         const auto rock = app.world().spawn_named("rock");
         EXPECT_TRUE(rock.has_value());
         app.world().add<api::Transform>(*rock, api::Transform{.translation = {508.0F, 0.9F, 0.0F}});

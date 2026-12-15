@@ -1,4 +1,5 @@
-// Ground-plane vector helpers shared by the module's rules (the Rust `with_y(0.0)`, `xz().distance` and `try_normalize`).
+// Ground-plane vector helpers shared by the module's rules (the Rust `with_y(0.0)`, `xz().distance` and
+// `try_normalize`).
 #pragma once
 
 #include <cmath>

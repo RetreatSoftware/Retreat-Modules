@@ -59,7 +59,8 @@ struct MonsterKind {
     std::vector<MonsterSpecial> specials{};
     // Seconds after any special's last hit before another special may start.
     float special_gap_seconds = 0.0F;
-    // A dungeon's boss: its death clears the dungeon (BossDefeated) and it does not come back until the dungeon is reset.
+    // A dungeon's boss: its death clears the dungeon (BossDefeated) and it does not come back until the dungeon is
+    // reset.
     bool boss = false;
     // Fighting it plays the boss music (Fighting::boss_music): the boss and the mini-bosses.
     bool boss_music = false;
@@ -99,8 +100,8 @@ struct MonstersConfig {
     [[nodiscard]] bool operator==(const MonstersConfig&) const = default;
 };
 
-// How much stronger than tier 1 a monster in an area of `tier` is: `per_tier` to the power of the tiers above 1 (tier 0,
-// the city, counts as 1).
+// How much stronger than tier 1 a monster in an area of `tier` is: `per_tier` to the power of the tiers above 1 (tier
+// 0, the city, counts as 1).
 [[nodiscard]] float tier_strength(float per_tier, std::uint32_t tier);
 
 // `amount` made `strength` times stronger, rounded, at least 1 when `amount` was.

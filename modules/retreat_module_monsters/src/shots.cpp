@@ -4,6 +4,7 @@
 #include <format>
 
 #include "flat.hpp"
+#include "report.hpp"
 #include "retreat_combat_kit/flight.hpp"
 #include "retreat_coresdk_math/quat.hpp"
 #include "retreat_coresdk_math/trig.hpp"
@@ -51,23 +52,26 @@ void release_projectile(engine_api::World& world, const std::string& monster, en
     const std::uint32_t damage = scaled(kind.attack.damage, strength != nullptr ? strength->value : 1.0F);
     const auto spawned = world.spawn_named(projectile_name(monster, shots));
     if (!spawned) {
+        report_problem(std::format("monster `{}` could not throw its glob: {}", monster, spawned.error().message));
         return;
     }
-    world.add<gameplay_api::Projectile>(*spawned, gameplay_api::Projectile{.source = gameplay_api::ProjectileSource::Monster,
-                                                                           .look = gameplay_api::ProjectileLook::Spit,
-                                                                           .shooter = monster,
-                                                                           .player = std::nullopt,
-                                                                           .velocity = direction * shot.speed,
-                                                                           .radius = shot.radius,
-                                                                           .damage = damage,
-                                                                           .kind = gameplay_api::HitKind::Ranged,
-                                                                           .range_left = shot.flight,
-                                                                           .ended = 0});
+    world.add<gameplay_api::Projectile>(*spawned,
+                                        gameplay_api::Projectile{.source = gameplay_api::ProjectileSource::Monster,
+                                                                 .look = gameplay_api::ProjectileLook::Spit,
+                                                                 .shooter = monster,
+                                                                 .player = std::nullopt,
+                                                                 .velocity = direction * shot.speed,
+                                                                 .radius = shot.radius,
+                                                                 .damage = damage,
+                                                                 .kind = gameplay_api::HitKind::Ranged,
+                                                                 .range_left = shot.flight,
+                                                                 .ended = 0});
     world.add<engine_api::NetPose>(*spawned, engine_api::NetPose{.translation = from});
 }
 
 void fly_monster_projectiles(engine_api::World& world) {
-    combat_kit::fly_projectiles(world, gameplay_api::ProjectileSource::Monster, engine_api::SrgbColor{0.55F, 0.9F, 0.3F});
+    combat_kit::fly_projectiles(world, gameplay_api::ProjectileSource::Monster,
+                                engine_api::SrgbColor{0.55F, 0.9F, 0.3F});
 }
 
 }  // namespace retreat::modules_monsters

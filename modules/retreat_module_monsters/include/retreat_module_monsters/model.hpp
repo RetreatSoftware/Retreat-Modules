@@ -129,7 +129,8 @@ struct MonsterGlow {
 
     [[nodiscard]] std::vector<std::string> problems(const std::string& owner) const;
     // The emissive multiple of each material with its own curves for the clips the whole body shows.
-    [[nodiscard]] std::vector<std::pair<std::string, float>> own_factors(const std::vector<MonsterGlowClip>& clips) const;
+    [[nodiscard]] std::vector<std::pair<std::string, float>> own_factors(
+        const std::vector<MonsterGlowClip>& clips) const;
     // The curve of `clip` at `seconds` (linear between frames, held after the last), empty when it has no curve.
     [[nodiscard]] std::optional<float> sample(const std::string& clip, float seconds) const;
     // The emissive multiples of the full and the dark materials for a curve value.

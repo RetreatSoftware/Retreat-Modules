@@ -1,9 +1,9 @@
-// A monster kind's own sounds (Rust `sounds.rs`): the bite's telegraph and snap, a hurt cry, idle chitters, the alert and
-// death cries and a special's cues, each opt-in on MonsterSounds (silent by default).
+// A monster kind's own sounds (Rust `sounds.rs`): the bite's telegraph and snap, a hurt cry, idle chitters, the alert
+// and death cries and a special's cues, each opt-in on MonsterSounds (silent by default).
 //
 // Every machine hears them from shared state only (CLAUDE.md "Sounds"): the Monster it receives, once per id, ids from
-// synced counters, so a replay or a correction never repeats one. The first sight of a monster is silent (its counts may
-// be old). Ids: `monster_<what>/<entity name>/<count>`.
+// synced counters, so a replay or a correction never repeats one. The first sight of a monster is silent (its counts
+// may be old). Ids: `monster_<what>/<entity name>/<count>`.
 #pragma once
 
 #include <cstdint>
@@ -83,8 +83,10 @@ struct MonsterSoundsDue {
     return mode == Mode::Idle || mode == Mode::Return;
 }
 
-// Ticks between the `chitters`-th chitter of the monster `name` and the next: 75% to 125% of `every_ticks` (at least 1).
-[[nodiscard]] std::uint32_t chitter_gap_ticks(std::uint32_t every_ticks, const std::string& name, std::uint32_t chitters);
+// Ticks between the `chitters`-th chitter of the monster `name` and the next: 75% to 125% of `every_ticks` (at least
+// 1).
+[[nodiscard]] std::uint32_t chitter_gap_ticks(std::uint32_t every_ticks, const std::string& name,
+                                              std::uint32_t chitters);
 
 // Which of `variants` idle cues the `chitters`-th chitter of `name` plays.
 [[nodiscard]] std::size_t chitter_variant(std::size_t variants, const std::string& name, std::uint32_t chitters);

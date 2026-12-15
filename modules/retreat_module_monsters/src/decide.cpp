@@ -144,7 +144,8 @@ Decision decide(const Senses& senses) {
 }
 
 std::optional<std::size_t> pick_special(const std::vector<MonsterSpecial>& specials,
-                                        const std::vector<std::uint32_t>& cooldowns, std::uint32_t gap, float distance) {
+                                        const std::vector<std::uint32_t>& cooldowns, std::uint32_t gap,
+                                        float distance) {
     if (gap > 0) {
         return std::nullopt;
     }
@@ -157,6 +158,17 @@ std::optional<std::size_t> pick_special(const std::vector<MonsterSpecial>& speci
     return std::nullopt;
 }
 
+namespace {
+// Rays across an arc, one per 12 degrees; a negative, NaN or huge arc saturates like Rust's `as u32`.
+std::uint32_t rays_for_arc(float arc_degrees) {
+    const float count = std::ceil(arc_degrees / 12.0F);
+    if (!(count > 0.0F)) {
+        return 0;
+    }
+    return static_cast<std::uint32_t>(std::min(count, 4294967040.0F));
+}
+}  // namespace
+
 SwingShape swing_shape(const MonsterKind& kind, Vec3 forward, Vec3 left) {
     if (kind.sweep) {
         const auto [direction, arc] = kind.sweep->aim(forward, left);
@@ -164,7 +176,7 @@ SwingShape swing_shape(const MonsterKind& kind, Vec3 forward, Vec3 left) {
                           .arc_degrees = arc,
                           .reach = kind.sweep->reach - sweep_ball_radius,
                           .radius = sweep_ball_radius,
-                          .rays = static_cast<std::uint32_t>(std::ceil(arc / 12.0F)) + 1};
+                          .rays = rays_for_arc(arc) + 1};
     }
     if (kind.strike) {
         const auto [direction, distance] = kind.strike->aim(forward, left);
@@ -175,7 +187,7 @@ SwingShape swing_shape(const MonsterKind& kind, Vec3 forward, Vec3 left) {
                       .arc_degrees = kind.attack.arc_degrees,
                       .reach = kind.attack.reach + 0.3F,
                       .radius = 0.3F,
-                      .rays = static_cast<std::uint32_t>(std::ceil(kind.attack.arc_degrees / 12.0F)) + 1};
+                      .rays = rays_for_arc(kind.attack.arc_degrees) + 1};
 }
 
 }  // namespace retreat::modules_monsters

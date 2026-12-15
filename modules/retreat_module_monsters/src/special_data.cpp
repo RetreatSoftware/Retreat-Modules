@@ -46,7 +46,8 @@ std::vector<std::string> MonsterSpecial::shape_problems(const std::string& owner
         }
     } else if (aim.kind != MonsterSpecialAim::Kind::Feet) {
         if (spots || relocate) {
-            found.push_back(owner + ": special.spots and special.relocate need aim Feet (they follow players' marks), got " +
+            found.push_back(owner +
+                            ": special.spots and special.relocate need aim Feet (they follow players' marks), got " +
                             aim.debug());
         }
     }
@@ -180,15 +181,16 @@ std::vector<std::string> MonsterSpecial::problems(const std::string& owner, floa
         }
     }
     if (relocate) {
-        const std::pair<const char*, float> times[] = {
-            {"move_at", relocate->move_at}, {"intangible_from", relocate->intangible_from},
-            {"intangible_until", relocate->intangible_until}};
+        const std::pair<const char*, float> times[] = {{"move_at", relocate->move_at},
+                                                       {"intangible_from", relocate->intangible_from},
+                                                       {"intangible_until", relocate->intangible_until}};
         bool bad_time = false;
         for (const auto& entry : times) {
             bad_time = bad_time || !is_unsigned(entry.second);
         }
         const bool ordered = relocate->intangible_from <= relocate->move_at &&
-                             relocate->move_at <= relocate->intangible_until && relocate->intangible_until <= hit_seconds;
+                             relocate->move_at <= relocate->intangible_until &&
+                             relocate->intangible_until <= hit_seconds;
         if (bad_time || !ordered) {
             found.push_back(owner +
                             ": special.relocate needs 0 <= intangible_from <= move_at <= intangible_until <= "

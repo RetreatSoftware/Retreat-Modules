@@ -4,11 +4,13 @@
 //   a_ranged_monster_spits_from_its_reach_and_backs_away_when_the_player_closes_in,
 //   a_ranged_windup_commits_its_aim_while_a_melee_one_keeps_tracking,
 //   a_committed_melee_strike_does_not_turn_through_its_windup_nor_at_the_hit,
-//   beyond_its_leash_it_returns_home_and_heals_there, an_area_kind_cooling_down_stands_facing_a_player_in_reach_then_winds_up;
-// burst.rs: the_circle_counts_on_the_ground_plane_from_the_feet, fragments_leave_the_socket_in_an_even_ring_outward_and_up;
-// fighting.rs: resting_and_walking_home_are_not_fighting;
-// shots.rs: the_glob_leaves_the_muzzle_in_front_of_the_monster_along_its_aim, a_sideways_socket_and_a_pitch_turn_the_launch;
-// special.rs: the_cooldown_lies_between_its_two_numbers_and_varies_by_use, the_target_and_the_nearest_players_in_range_are_marked,
+//   beyond_its_leash_it_returns_home_and_heals_there,
+//   an_area_kind_cooling_down_stands_facing_a_player_in_reach_then_winds_up;
+// burst.rs: the_circle_counts_on_the_ground_plane_from_the_feet,
+// fragments_leave_the_socket_in_an_even_ring_outward_and_up; fighting.rs: resting_and_walking_home_are_not_fighting;
+// shots.rs: the_glob_leaves_the_muzzle_in_front_of_the_monster_along_its_aim,
+// a_sideways_socket_and_a_pitch_turn_the_launch; special.rs:
+// the_cooldown_lies_between_its_two_numbers_and_varies_by_use, the_target_and_the_nearest_players_in_range_are_marked,
 //   extra_spots_lie_on_the_line_through_each_mark_beyond_and_before_it,
 //   every_marked_player_can_step_out_of_every_spot_within_a_few_steps.
 #include <gtest/gtest.h>
@@ -302,7 +304,8 @@ TEST(MonsterSpecialRules, TheCooldownLiesBetweenItsTwoNumbersAndVariesByUse) {
 TEST(MonsterSpecialRules, TheTargetAndTheNearestPlayersInRangeAreMarked) {
     const Vec3 monster{};
     const Vec3 target{0.0F, 0.9F, 4.0F};
-    const std::vector<Vec3> players{{9.0F, 0.9F, 0.0F}, target, {0.0F, 0.9F, 12.0F}, {3.0F, 0.9F, 0.0F}, {-6.0F, 0.9F, 0.0F}};
+    const std::vector<Vec3> players{
+        {9.0F, 0.9F, 0.0F}, target, {0.0F, 0.9F, 12.0F}, {3.0F, 0.9F, 0.0F}, {-6.0F, 0.9F, 0.0F}};
     EXPECT_EQ(marked_players(std::nullopt, 10.0F, monster, target, players), (std::vector<Vec3>{target}))
         << "one mark without spots";
     EXPECT_EQ(marked_players(cave_in_spots(), 10.0F, monster, target, players),
@@ -325,12 +328,11 @@ TEST(MonsterSpecialRules, EveryMarkedPlayerCanStepOutOfEverySpotWithinAFewSteps)
     // The rule "never more than can be dodged": whatever the players' places, a marked player leaves all spots within
     // 2 m (the Cave-In's 1.1 m circles; a player walks about 9 m in its 2 s telegraph).
     const float radius = 1.1F;
-    const std::vector<std::vector<Vec3>> layouts{
-        {{0.0F, 0.0F, 5.0F}},
-        {{0.0F, 0.0F, 5.0F}, {1.5F, 0.0F, 5.0F}},
-        {{-1.5F, 0.0F, 5.0F}, {0.0F, 0.0F, 5.0F}, {1.5F, 0.0F, 5.0F}},
-        {{0.0F, 0.0F, 4.0F}, {0.0F, 0.0F, 6.0F}, {0.0F, 0.0F, 8.0F}},
-        {{3.0F, 0.0F, 3.0F}, {-3.0F, 0.0F, 3.0F}, {0.0F, 0.0F, 6.0F}}};
+    const std::vector<std::vector<Vec3>> layouts{{{0.0F, 0.0F, 5.0F}},
+                                                 {{0.0F, 0.0F, 5.0F}, {1.5F, 0.0F, 5.0F}},
+                                                 {{-1.5F, 0.0F, 5.0F}, {0.0F, 0.0F, 5.0F}, {1.5F, 0.0F, 5.0F}},
+                                                 {{0.0F, 0.0F, 4.0F}, {0.0F, 0.0F, 6.0F}, {0.0F, 0.0F, 8.0F}},
+                                                 {{3.0F, 0.0F, 3.0F}, {-3.0F, 0.0F, 3.0F}, {0.0F, 0.0F, 6.0F}}};
     for (const auto& marks : layouts) {
         const auto spots = special_spots(cave_in_spots(), {}, marks);
         for (const Vec3& mark : marks) {

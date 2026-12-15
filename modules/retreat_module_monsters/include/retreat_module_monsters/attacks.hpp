@@ -55,8 +55,8 @@ struct MonsterProjectile {
     [[nodiscard]] bool operator==(const MonsterProjectile&) const = default;
 };
 
-// A ranged kind's own rules: it keeps its distance and throws a MonsterProjectile along the aim it took when the wind-up
-// began instead of swinging.
+// A ranged kind's own rules: it keeps its distance and throws a MonsterProjectile along the aim it took when the
+// wind-up began instead of swinging.
 struct MonsterRanged {
     // A player nearer than this makes it back away without turning.
     float keep_distance = 0.0F;

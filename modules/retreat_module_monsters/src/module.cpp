@@ -69,7 +69,8 @@ void add_commands(engine_api::App& app) {
                                  &assert_clip_command);
     engine_api::register_command(app, "assert.monster_body", "assert.monster_body <spot> <shown|gone>",
                                  &assert_body_command);
-    engine_api::register_command(app, "assert.monster_bite", "assert.monster_bite <spot> <ticks>", &assert_bite_command);
+    engine_api::register_command(app, "assert.monster_bite", "assert.monster_bite <spot> <ticks>",
+                                 &assert_bite_command);
     engine_api::register_command(app, "assert.monster_release", "assert.monster_release <spot> <ticks>",
                                  &assert_release_command);
     engine_api::register_command(app, "assert.monster_telegraph", "assert.monster_telegraph <spot> <shown|gone>",
@@ -84,7 +85,8 @@ void add_commands(engine_api::App& app) {
                                  &assert_marks_command);
     engine_api::register_command(app, "assert.monster_rocks", "assert.monster_rocks <spot> <count>",
                                  &assert_rocks_command);
-    engine_api::register_command(app, "assert.monster_dust", "assert.monster_dust <spot> <count>", &assert_dust_command);
+    engine_api::register_command(app, "assert.monster_dust", "assert.monster_dust <spot> <count>",
+                                 &assert_dust_command);
     engine_api::register_command(app, "assert.monster_intangible", "assert.monster_intangible <spot> <yes|no>",
                                  &assert_intangible_command);
     engine_api::register_command(app, "assert.monster_relocated", "assert.monster_relocated <spot> <ticks>",

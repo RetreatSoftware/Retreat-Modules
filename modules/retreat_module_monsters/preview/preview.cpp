@@ -2,6 +2,8 @@
 // backs away, a mole that marks the ground and burrows to it), one dungeon area round the origin, and a stand-in
 // player that a script places (`preview.player <name> <x> <z>`, `preview.place <name> <x> <z>`): there is no
 // character or health module here, so a bite is proven by `assert.monster_bite`, not by lost hit points.
+#include "retreat_preview/preview.hpp"
+
 #include <expected>
 #include <string>
 
@@ -16,7 +18,6 @@
 #include "retreat_gameplay_api/loot.hpp"
 #include "retreat_gameplay_api/player.hpp"
 #include "retreat_module_monsters/module.hpp"
-#include "retreat_preview/preview.hpp"
 
 namespace retreat::preview {
 namespace {
@@ -83,7 +84,8 @@ MonsterKind mole() {
                          .crack_color = {1.0F, 0.45F, 0.12F},
                          .crack_glow = 1.5F,
                          .crack_width = 0.06F};
-    special.relocate = modules_monsters::MonsterRelocate{.move_at = 1.3F, .intangible_from = 1.3F, .intangible_until = 1.8F};
+    special.relocate =
+        modules_monsters::MonsterRelocate{.move_at = 1.3F, .intangible_from = 1.3F, .intangible_until = 1.8F};
     kind.specials = {special};
     return kind;
 }
@@ -142,16 +144,18 @@ void preview_monsters(engine_api::App& app) {
         .gold_base = "gold"});
     app.insert_resource(modules_monsters::MonstersConfig{.kinds = {rat(), spitter(), mole()}});
     app.insert_resource(gameplay_api::MonsterSpots{
-        .spots = {gameplay_api::MonsterSpot{.name = "rat", .kind = "rat", .feet = {-6.0F, 0.0F, -6.0F}, .yaw = 0.0F},
-                  gameplay_api::MonsterSpot{.name = "spitter", .kind = "spitter", .feet = {0.0F, 0.0F, -9.0F}, .yaw = 0.0F},
-                  gameplay_api::MonsterSpot{.name = "mole", .kind = "mole", .feet = {6.0F, 0.0F, -6.0F}, .yaw = 0.0F}}});
+        .spots = {
+            gameplay_api::MonsterSpot{.name = "rat", .kind = "rat", .feet = {-6.0F, 0.0F, -6.0F}, .yaw = 0.0F},
+            gameplay_api::MonsterSpot{.name = "spitter", .kind = "spitter", .feet = {0.0F, 0.0F, -9.0F}, .yaw = 0.0F},
+            gameplay_api::MonsterSpot{.name = "mole", .kind = "mole", .feet = {6.0F, 0.0F, -6.0F}, .yaw = 0.0F}}});
     app.insert_resource(gameplay_api::MapAreas{
-        .areas = {gameplay_api::Area{.id = gameplay_api::AreaId{"dungeon"},
-                                     .name = "Dungeon",
-                                     .rules = gameplay_api::AreaRules{.safe = false, .pvp = true, .tier = 1, .max_entry_level = std::nullopt},
-                                     .min = {-40.0F, -40.0F},
-                                     .max = {40.0F, 40.0F},
-                                     .home = true}}});
+        .areas = {gameplay_api::Area{
+            .id = gameplay_api::AreaId{"dungeon"},
+            .name = "Dungeon",
+            .rules = gameplay_api::AreaRules{.safe = false, .pvp = true, .tier = 1, .max_entry_level = std::nullopt},
+            .min = {-40.0F, -40.0F},
+            .max = {40.0F, 40.0F},
+            .home = true}}});
     modules_monsters::install_monsters(app);
     engine_api::register_command(app, "preview.player", "preview.player <name> <x> <z>", &player_command);
     engine_api::register_command(app, "preview.place", "preview.place <name> <x> <z>", &place_command);

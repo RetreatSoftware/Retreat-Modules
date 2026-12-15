@@ -1,17 +1,19 @@
 // A kind's own sounds. Replaces the unit tests of src/sounds.rs, one each:
 // the_first_sight_is_silent_even_mid_windup, the_bite_is_a_telegraph_at_the_windup_and_a_snap_at_the_hit,
-// hurts_and_chitters_are_heard_on_each_rise_never_on_a_rewind, the_alert_cry_plays_on_each_new_fight_and_the_death_cry_once,
-// a_dead_monster_does_not_telegraph,
+// hurts_and_chitters_are_heard_on_each_rise_never_on_a_rewind,
+// the_alert_cry_plays_on_each_new_fight_and_the_death_cry_once, a_dead_monster_does_not_telegraph,
 // the_special_cue_plays_its_ticks_after_the_start_once_and_never_on_a_late_first_sight,
 // chitters_only_while_idle_or_walking_home, chitter_gaps_spread_around_the_kinds_spacing_and_differ_between_rats;
-// and the integration tests of tests/monsters/sounds.rs: the_hiss_starts_with_the_windup_and_the_snap_lands_with_the_damage,
+// and the integration tests of tests/monsters/sounds.rs:
+// the_hiss_starts_with_the_windup_and_the_snap_lands_with_the_damage,
 // a_hit_that_hurts_cries_and_a_killing_or_empty_hit_does_not,
 // an_idle_rat_chitters_now_and_then_nearby_and_never_while_chasing, invalid_sounds_are_reported_naming_the_field.
+#include "retreat_module_monsters/sounds.hpp"
+
 #include <algorithm>
 
 #include "harness.hpp"
 #include "retreat_engine_api/sound.hpp"
-#include "retreat_module_monsters/sounds.hpp"
 
 namespace retreat::modules_monsters::testing {
 namespace {
@@ -208,10 +210,11 @@ void hit_rat(MonstersApp& app, std::uint32_t amount, std::uint32_t remaining) {
                                                                       .blocked = false,
                                                                       .remaining = remaining});
     if (remaining == 0) {
-        gameplay_api::write_message(app.world(), gameplay_api::CombatantDied{.victim = rat,
-                                                                             .faction = gameplay_api::CombatFaction::monster(),
-                                                                             .killer = std::nullopt,
-                                                                             .position = {500.0F, 0.3F, 0.0F}});
+        gameplay_api::write_message(app.world(),
+                                    gameplay_api::CombatantDied{.victim = rat,
+                                                                .faction = gameplay_api::CombatFaction::monster(),
+                                                                .killer = std::nullopt,
+                                                                .position = {500.0F, 0.3F, 0.0F}});
     }
     app.ticks();
 }

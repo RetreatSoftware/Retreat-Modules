@@ -6,11 +6,13 @@
 
 #include <cstdint>
 #include <format>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "retreat_engine_api/animation_playback.hpp"
 #include "retreat_engine_api/command_registry.hpp"
 #include "retreat_engine_api/lag_compensation.hpp"
 #include "retreat_engine_api/physics_queries.hpp"
@@ -28,9 +30,6 @@
 #include "retreat_gameplay_api/progression.hpp"
 #include "retreat_gameplay_api/schedule.hpp"
 #include "retreat_gameplay_api/spawn.hpp"
-#include <numbers>
-
-#include "retreat_engine_api/animation_playback.hpp"
 #include "retreat_module_monsters/module.hpp"
 
 namespace retreat::modules_monsters::testing {
@@ -62,8 +61,8 @@ using gameplay_api::Vec3;
     return kind;
 }
 
-// A ranged kind (the testbed's cave spider in little): it spits from 11 m, backs away below 4 m and throws a glob at the
-// end of its half-second wind-up.
+// A ranged kind (the testbed's cave spider in little): it spits from 11 m, backs away below 4 m and throws a glob at
+// the end of its half-second wind-up.
 [[nodiscard]] inline MonsterKind spitter_kind() {
     MonsterKind kind = rat_kind();
     kind.id = "spitter";
@@ -212,8 +211,7 @@ public:
         app.insert_resource(api::SimulationRng::from_seed(3));
         app.insert_resource(api::SimulationSeed{.value = 3});
         app.insert_resource(api::LagCaster{.ray = &no_lag_ray, .shape = &no_lag_shape, .arc = &arc_meets_ada});
-        app.insert_resource(
-            api::PhysicsCaster{.ray = &no_physics_ray, .shape = &glob_meets, .arc = &no_physics_arc});
+        app.insert_resource(api::PhysicsCaster{.ray = &no_physics_ray, .shape = &glob_meets, .arc = &no_physics_arc});
         gameplay_api::ItemBase gold;
         gold.id = "gold";
         gold.name = "Gold";
@@ -233,23 +231,24 @@ public:
         app.add_system(api::Schedule::FixedUpdate,
                        api::system_desc("test.record", &record, {std::string(gameplay_api::gameplay_respawned_set)}));
         if (health_stand_in) {
-            app.add_system(api::Schedule::FixedUpdate, api::system_desc("test.apply_hits", &apply_hits, {}, {},
-                                                                        {std::string(gameplay_api::gameplay_damage_set)}));
+            app.add_system(api::Schedule::FixedUpdate,
+                           api::system_desc("test.apply_hits", &apply_hits, {}, {},
+                                            {std::string(gameplay_api::gameplay_damage_set)}));
         }
         const auto finished = app.finish();
         EXPECT_TRUE(finished.has_value()) << (finished ? "" : finished.error().message);
-        app.world().insert_resource(gameplay_api::MonsterSpots{.spots = {gameplay_api::MonsterSpot{
-                                        .name = "den", .kind = "rat", .feet = {500.0F, 0.0F, 0.0F}, .yaw = 0.0F}}});
+        app.world().insert_resource(
+            gameplay_api::MonsterSpots{.spots = {gameplay_api::MonsterSpot{
+                                           .name = "den", .kind = "rat", .feet = {500.0F, 0.0F, 0.0F}, .yaw = 0.0F}}});
         app.world().insert_resource(gameplay_api::MapAreas{
-            .areas = {gameplay_api::Area{.id = gameplay_api::AreaId{"dungeon"},
-                                         .name = "Dungeon",
-                                         .rules = gameplay_api::AreaRules{.safe = false,
-                                                                          .pvp = true,
-                                                                          .tier = tier,
-                                                                          .max_entry_level = std::nullopt},
-                                         .min = {450.0F, -50.0F},
-                                         .max = {550.0F, 50.0F},
-                                         .home = true}}});
+            .areas = {gameplay_api::Area{
+                .id = gameplay_api::AreaId{"dungeon"},
+                .name = "Dungeon",
+                .rules =
+                    gameplay_api::AreaRules{.safe = false, .pvp = true, .tier = tier, .max_entry_level = std::nullopt},
+                .min = {450.0F, -50.0F},
+                .max = {550.0F, 50.0F},
+                .home = true}}});
     }
 
     // The error text of a command line; empty when it succeeded.
@@ -301,10 +300,11 @@ public:
 
     // The monster of the spot `den` is struck down in this tick (what the health module would report).
     void rat_dies(std::optional<api::Entity> killer = std::nullopt) {
-        gameplay_api::write_message(world(), gameplay_api::CombatantDied{.victim = entity("monster_den_1"),
-                                                                         .faction = gameplay_api::CombatFaction::monster(),
-                                                                         .killer = killer,
-                                                                         .position = {500.0F, 0.9F, 0.0F}});
+        gameplay_api::write_message(world(),
+                                    gameplay_api::CombatantDied{.victim = entity("monster_den_1"),
+                                                                .faction = gameplay_api::CombatFaction::monster(),
+                                                                .killer = killer,
+                                                                .position = {500.0F, 0.9F, 0.0F}});
         ticks();
     }
 

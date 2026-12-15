@@ -1,12 +1,13 @@
 // A monster's life: appearing at its spot, dying (experience and loot) and coming back (Rust `life.rs`).
+#include "retreat_module_monsters/life.hpp"
+
 #include <algorithm>
 #include <format>
 
 #include "report.hpp"
-#include "retreat_gameplay_api/item_world.hpp"
 #include "retreat_combat_kit/who.hpp"
-#include "retreat_engine_api/intangible.hpp"
 #include "retreat_engine_api/character_motion.hpp"
+#include "retreat_engine_api/intangible.hpp"
 #include "retreat_engine_api/net_interest.hpp"
 #include "retreat_engine_api/net_pose.hpp"
 #include "retreat_engine_api/physics_body.hpp"
@@ -20,6 +21,7 @@
 #include "retreat_gameplay_api/grid_item.hpp"
 #include "retreat_gameplay_api/health.hpp"
 #include "retreat_gameplay_api/item_roll.hpp"
+#include "retreat_gameplay_api/item_world.hpp"
 #include "retreat_gameplay_api/look.hpp"
 #include "retreat_gameplay_api/loot.hpp"
 #include "retreat_gameplay_api/messages.hpp"
@@ -28,7 +30,6 @@
 #include "retreat_gameplay_api/spawn.hpp"
 #include "retreat_gameplay_api/time.hpp"
 #include "retreat_module_monsters/monster.hpp"
-#include "retreat_module_monsters/life.hpp"
 #include "systems.hpp"
 
 namespace retreat::modules_monsters {
@@ -48,8 +49,8 @@ std::optional<std::string> spawn_monster(World& world, const gameplay_api::Monst
     const MonstersConfig& config = world.resource<const MonstersConfig>();
     const MonsterKind* kind = config.kind(spot.kind);
     if (kind == nullptr) {
-        report_problem(std::format("spot `{}` names kind `{}`, which MonstersConfig::kinds does not have", spot.name,
-                                   spot.kind));
+        report_problem(
+            std::format("spot `{}` names kind `{}`, which MonstersConfig::kinds does not have", spot.name, spot.kind));
         return std::nullopt;
     }
     const gameplay_api::CharacterSize size = kind->body(world.resource<const gameplay_api::CharacterSize>());
@@ -62,10 +63,11 @@ std::optional<std::string> spawn_monster(World& world, const gameplay_api::Monst
         return std::nullopt;
     }
     const Entity entity = *spawned;
-    world.add<engine_api::PhysicsBody>(entity, engine_api::PhysicsBody::character(size.capsule_half_height(), size.radius));
+    world.add<engine_api::PhysicsBody>(entity,
+                                       engine_api::PhysicsBody::character(size.capsule_half_height(), size.radius));
     world.add<engine_api::Transform>(entity, engine_api::Transform{.translation = center});
-    world.add<engine_api::CharacterStepping>(entity, engine_api::CharacterStepping{.max_step_height = 0.35F,
-                                                                                    .max_slope_degrees = 45.0F});
+    world.add<engine_api::CharacterStepping>(
+        entity, engine_api::CharacterStepping{.max_step_height = 0.35F, .max_slope_degrees = 45.0F});
     world.add<gameplay_api::LookAngles>(entity, gameplay_api::LookAngles{.yaw = spot.yaw, .pitch = 0.0F});
     world.add<gameplay_api::Health>(entity, gameplay_api::Health::full(scaled(kind->health, strength)));
     world.add<Strength>(entity, Strength{strength});
@@ -86,9 +88,10 @@ void drop_loot(World& world, const MonstersConfig& config, const MonsterKind& ki
     }
     const engine_api::SimulationSeed* seed = world.try_resource<engine_api::SimulationSeed>();
     if (seed == nullptr) {
-        report_problem(std::format("no `SimulationSeed` resource, so `{}` drops nothing; the engine's start-up inserts it, a "
-                                   "test app inserts it next to `SimulationRng`",
-                                   spot));
+        report_problem(
+            std::format("no `SimulationSeed` resource, so `{}` drops nothing; the engine's start-up inserts it, a "
+                        "test app inserts it next to `SimulationRng`",
+                        spot));
         return;
     }
     engine_api::SimulationRng stream{.rng = seed->stream(drop_stream, drop_stream_key(spot, life))};
@@ -117,7 +120,7 @@ std::string drop_stream_key(const std::string& spot, std::uint32_t life) {
 }
 
 std::vector<std::pair<std::string, std::uint32_t>> split_xp(std::uint32_t xp,
-                                                           const std::map<std::string, std::uint32_t>& dealt) {
+                                                            const std::map<std::string, std::uint32_t>& dealt) {
     std::uint64_t total = 0;
     for (const auto& [who, damage] : dealt) {
         total += damage;
@@ -187,7 +190,8 @@ void spawn_due(World& world) {
 
 void reward_deaths(World& world) {
     const std::vector<gameplay_api::HitApplied> hits = gameplay_api::read_messages<gameplay_api::HitApplied>(world);
-    const std::vector<gameplay_api::CombatantDied> died = gameplay_api::read_messages<gameplay_api::CombatantDied>(world);
+    const std::vector<gameplay_api::CombatantDied> died =
+        gameplay_api::read_messages<gameplay_api::CombatantDied>(world);
     if (!gameplay_api::is_authority(world)) {
         return;
     }
@@ -206,7 +210,8 @@ void reward_deaths(World& world) {
             continue;
         }
         const Entity attacker = *hit.attacker;
-        if (world.try_get<Monster>(hit.target) == nullptr || world.try_get<gameplay_api::PlayerId>(attacker) == nullptr) {
+        if (world.try_get<Monster>(hit.target) == nullptr ||
+            world.try_get<gameplay_api::PlayerId>(attacker) == nullptr) {
             continue;
         }
         const std::string name = std::string(world.name_of(attacker).value_or(""));
@@ -246,7 +251,8 @@ void reward_deaths(World& world) {
             const std::optional<Entity> body = combat_kit::named(world, who);
             if (body.has_value() && amount > 0) {
                 gameplay_api::write_message(
-                    world, gameplay_api::XpAwarded{.body = *body, .amount = amount, .source = gameplay_api::XpSource::Monster});
+                    world, gameplay_api::XpAwarded{
+                               .body = *body, .amount = amount, .source = gameplay_api::XpSource::Monster});
             }
         }
         std::uint32_t life = 0;
@@ -268,7 +274,8 @@ void reward_deaths(World& world) {
             if (area != nullptr) {
                 gameplay_api::write_message(world, gameplay_api::BossDefeated{.area = area->id, .feet = feet});
             } else {
-                report_problem(std::format("boss `{}` died outside every area; its dungeon cannot be cleared", monster.spot));
+                report_problem(
+                    std::format("boss `{}` died outside every area; its dungeon cannot be cleared", monster.spot));
             }
         }
         auto& lives = world.resource<SpotLives>().lives;
@@ -308,7 +315,8 @@ void age_drops(World& world) {
 }
 
 void reset_dungeons(World& world) {
-    const std::vector<gameplay_api::DungeonReset> resets = gameplay_api::read_messages<gameplay_api::DungeonReset>(world);
+    const std::vector<gameplay_api::DungeonReset> resets =
+        gameplay_api::read_messages<gameplay_api::DungeonReset>(world);
     if (!gameplay_api::is_authority(world) || resets.empty()) {
         return;
     }

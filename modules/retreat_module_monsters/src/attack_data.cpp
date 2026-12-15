@@ -101,11 +101,13 @@ std::pair<Vec3, float> MonsterSweep::aim(Vec3 forward_axis, Vec3 left) const {
 
 std::vector<std::string> MonsterArea::problems(const std::string& owner, float reach) const {
     std::vector<std::string> found;
-    const std::pair<const char*, float> positive[] = {
-        {"radius", radius},          {"telegraph.opacity", telegraph.opacity},
-        {"telegraph.rim", telegraph.rim}, {"fragments.speed", fragments.speed},
-        {"fragments.radius", fragments.radius}, {"fragments.flight", fragments.flight},
-        {"fragments.glow", fragments.glow}};
+    const std::pair<const char*, float> positive[] = {{"radius", radius},
+                                                      {"telegraph.opacity", telegraph.opacity},
+                                                      {"telegraph.rim", telegraph.rim},
+                                                      {"fragments.speed", fragments.speed},
+                                                      {"fragments.radius", fragments.radius},
+                                                      {"fragments.flight", fragments.flight},
+                                                      {"fragments.glow", fragments.glow}};
     for (const auto& [field, value] : positive) {
         if (!is_positive(value)) {
             found.push_back(more_than_zero(owner, "area", field, value));

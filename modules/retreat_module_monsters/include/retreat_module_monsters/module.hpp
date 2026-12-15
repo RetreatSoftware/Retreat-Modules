@@ -11,8 +11,8 @@
 
 namespace retreat::modules_monsters {
 
-// Adds the monsters and their commands. Insert a MonstersConfig first to give the kinds (FatalError naming every problem
-// when it is invalid).
+// Adds the monsters and their commands. Insert a MonstersConfig first to give the kinds (FatalError naming every
+// problem when it is invalid).
 void install_monsters(engine_api::App& app);
 
 }  // namespace retreat::modules_monsters

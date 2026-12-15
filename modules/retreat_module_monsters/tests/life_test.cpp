@@ -10,15 +10,16 @@
 // a_boss_death_clears_its_area_and_it_waits_for_the_reset,
 // a_reset_replaces_the_living_monsters_and_removes_the_drops_of_that_area_only,
 // a_closed_dungeon_holds_no_monster_until_it_opens.
+#include "retreat_module_monsters/life.hpp"
+
 #include <map>
 
 #include "harness.hpp"
 #include "retreat_engine_api/net_interest.hpp"
-#include "retreat_module_monsters/life.hpp"
 #include "retreat_engine_api/net_pose.hpp"
-#include "retreat_gameplay_api/projectile.hpp"
 #include "retreat_engine_api/physics_body.hpp"
 #include "retreat_engine_api/retired.hpp"
+#include "retreat_gameplay_api/projectile.hpp"
 
 namespace retreat::modules_monsters::testing {
 namespace {
@@ -64,7 +65,8 @@ TEST(MonstersLife, ItChasesANoticedPlayerAndWindsUpAndSwingsInReach) {
 // The same world with a second spot holding the ranged kind.
 void add_spitter_spot(MonstersApp& app) {
     auto& spots = app.world().resource<gameplay_api::MonsterSpots>().spots;
-    spots.push_back(gameplay_api::MonsterSpot{.name = "nest", .kind = "spitter", .feet = {400.0F, 0.0F, 0.0F}, .yaw = 0.0F});
+    spots.push_back(
+        gameplay_api::MonsterSpot{.name = "nest", .kind = "spitter", .feet = {400.0F, 0.0F, 0.0F}, .yaw = 0.0F});
     app.world().resource<gameplay_api::MapAreas>().areas[0].min = {350.0F, -50.0F};
 }
 

@@ -32,8 +32,8 @@ constexpr float boulder_chip_turn = 0.8F;
 // How far the dust burst grows (shares of the spot's radius: at the hit and at its end).
 constexpr float dust_start_share = 0.7F;
 constexpr float dust_end_share = 1.6F;
-// Debris per spot thrown off at the hit: its size (share of the boulder size), how far out it flies (share of the spot's
-// radius) and how high its arc goes (metres).
+// Debris per spot thrown off at the hit: its size (share of the boulder size), how far out it flies (share of the
+// spot's radius) and how high its arc goes (metres).
 constexpr std::uint32_t debris_per_spot = 6;
 constexpr float debris_size_share = 0.16F;
 constexpr float debris_reach_share = 1.5F;
@@ -43,8 +43,8 @@ constexpr float crystal_lean = 0.42F;
 // The middle crystal's small lean (radians).
 constexpr float crystal_middle_lean = 0.1F;
 
-// Half the vertical extent of a box of `size` turned by `rotation` (how high its middle must stand for its lowest corner
-// to touch the ground).
+// Half the vertical extent of a box of `size` turned by `rotation` (how high its middle must stand for its lowest
+// corner to touch the ground).
 float block_half_height(Vec3 size, Quat rotation) {
     const Vec3 half{size.x / 2.0F, size.y / 2.0F, size.z / 2.0F};
     const Vec3 axis_x = math::rotate(rotation, Vec3{1.0F, 0.0F, 0.0F});
@@ -117,7 +117,8 @@ std::vector<CrackPiece> mark_cracks(const MonsterMarkTelegraph& telegraph, float
             const Vec3 direction{math::sine(yaw), 0.0F, math::cosine(yaw)};
             const Vec3 to = from + direction * piece;
             const Vec3 sum = from + to;
-            pieces.push_back(CrackPiece{.middle = Vec3{sum.x / 2.0F, sum.y / 2.0F, sum.z / 2.0F}, .yaw = yaw, .length = piece});
+            pieces.push_back(
+                CrackPiece{.middle = Vec3{sum.x / 2.0F, sum.y / 2.0F, sum.z / 2.0F}, .yaw = yaw, .length = piece});
             from = to;
         }
     }
@@ -129,8 +130,7 @@ std::vector<RockPiece> falling_rocks(const MonsterRockfall& rockfall, float radi
     if (seconds < rockfall.from_seconds || seconds >= hit_seconds + rockfall.rest_seconds) {
         return pieces;
     }
-    const float share =
-        math::min_of((seconds - rockfall.from_seconds) / (hit_seconds - rockfall.from_seconds), 1.0F);
+    const float share = math::min_of((seconds - rockfall.from_seconds) / (hit_seconds - rockfall.from_seconds), 1.0F);
     const float drop = rockfall.height * (1.0F - share * share);
     const float golden = std::numbers::pi_v<float> * (3.0F - std::sqrt(5.0F));
     for (std::uint32_t index = 0; index < rockfall.rocks; ++index) {
@@ -141,8 +141,7 @@ std::vector<RockPiece> falling_rocks(const MonsterRockfall& rockfall, float radi
         const float size = rockfall.size * (0.8F + 0.4F * static_cast<float>((index * 7) % 5) / 4.0F);
         const float stagger = rockfall.height * 0.15F * static_cast<float>((index * 3) % 4) / 3.0F * (1.0F - share);
         const Vec3 block = boulder_shape * size;
-        const Quat rotation = rotation_y(angle * 1.7F) *
-                              rotation_x(boulder_tilt * (index % 2 == 0 ? 1.0F : -1.0F)) *
+        const Quat rotation = rotation_y(angle * 1.7F) * rotation_x(boulder_tilt * (index % 2 == 0 ? 1.0F : -1.0F)) *
                               rotation_z(boulder_tilt * 0.6F);
         // The bottom of the tilted block touches the ground at the hit.
         const float lowest = block_half_height(block, rotation);
@@ -154,10 +153,11 @@ std::vector<RockPiece> falling_rocks(const MonsterRockfall& rockfall, float radi
         const Vec3 chip_middle = middle + math::rotate(rotation, boulder_chip_offset * size);
         // Never below the ground once landed.
         const float chip_floor = block_half_height(chip, chip_rotation);
-        pieces.push_back(RockPiece{.offset = Vec3{chip_middle.x, math::max_of(chip_middle.y, chip_floor + drop), chip_middle.z},
-                                   .rotation = chip_rotation,
-                                   .size = chip,
-                                   .main = false});
+        pieces.push_back(
+            RockPiece{.offset = Vec3{chip_middle.x, math::max_of(chip_middle.y, chip_floor + drop), chip_middle.z},
+                      .rotation = chip_rotation,
+                      .size = chip,
+                      .main = false});
     }
     return pieces;
 }

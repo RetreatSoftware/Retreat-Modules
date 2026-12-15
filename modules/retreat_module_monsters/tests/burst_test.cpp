@@ -86,7 +86,8 @@ std::optional<api::CastHit> pillar_ray(api::World& world, const api::RayCast&) {
     if (!pillar) {
         return std::nullopt;
     }
-    return api::CastHit{.entity = *pillar, .name = "pillar", .distance = 0.4F, .point = {}, .normal = {1.0F, 0.0F, 0.0F}};
+    return api::CastHit{
+        .entity = *pillar, .name = "pillar", .distance = 0.4F, .point = {}, .normal = {1.0F, 0.0F, 0.0F}};
 }
 
 TEST(MonsterBurst, AWallBetweenTheMonsterAndAPlayerInsideTheCircleShieldsIt) {

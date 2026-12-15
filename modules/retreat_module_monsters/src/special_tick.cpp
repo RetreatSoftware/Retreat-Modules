@@ -38,7 +38,8 @@ void special_tick(engine_api::World& world, engine_api::Entity entity, const Mon
                 world.add<engine_api::Intangible>(entity);
             }
             if (age == ticks(relocate.move_at)) {
-                world.add<engine_api::PhysicsTeleport>(entity, engine_api::PhysicsTeleport{mark + up * (body.height / 2.0F)});
+                world.add<engine_api::PhysicsTeleport>(entity,
+                                                       engine_api::PhysicsTeleport{mark + up * (body.height / 2.0F)});
                 if (Brain* writable = world.try_get<Brain>(entity)) {
                     writable->relocated = std::make_pair(age, mark);
                 }
@@ -72,15 +73,16 @@ void special_tick(engine_api::World& world, engine_api::Entity entity, const Mon
             if (!due.empty()) {
                 released = true;
                 const float radius = special.radius;
-                const std::vector<engine_api::Entity> hit = area_hits_where(world, entity, damage, struck, [&](const Vec3& at) {
-                    std::vector<Vec3> sources;
-                    for (const auto& [middle, spot] : due) {
-                        if (in_burst(spot, radius, at)) {
-                            sources.push_back(middle);
+                const std::vector<engine_api::Entity> hit =
+                    area_hits_where(world, entity, damage, struck, [&](const Vec3& at) {
+                        std::vector<Vec3> sources;
+                        for (const auto& [middle, spot] : due) {
+                            if (in_burst(spot, radius, at)) {
+                                sources.push_back(middle);
+                            }
                         }
-                    }
-                    return sources;
-                });
+                        return sources;
+                    });
                 struck.insert(struck.end(), hit.begin(), hit.end());
             }
             break;
@@ -92,13 +94,14 @@ void special_tick(engine_api::World& world, engine_api::Entity entity, const Mon
                 const Vec3 from = middle_of(feet);
                 const float length = special.area.length;
                 const float width = special.area.width;
-                const std::vector<engine_api::Entity> hit = area_hits_where(world, entity, damage, struck, [&](const Vec3& at) {
-                    std::vector<Vec3> sources;
-                    if (in_special_box(feet, spot, length, width, at)) {
-                        sources.push_back(from);
-                    }
-                    return sources;
-                });
+                const std::vector<engine_api::Entity> hit =
+                    area_hits_where(world, entity, damage, struck, [&](const Vec3& at) {
+                        std::vector<Vec3> sources;
+                        if (in_special_box(feet, spot, length, width, at)) {
+                            sources.push_back(from);
+                        }
+                        return sources;
+                    });
                 struck.insert(struck.end(), hit.begin(), hit.end());
             }
             break;
@@ -114,13 +117,14 @@ void special_tick(engine_api::World& world, engine_api::Entity entity, const Mon
                 const gameplay_api::CharacterSize players = world.resource<const gameplay_api::CharacterSize>();
                 const MonsterShockwave wave = special.area.wave;
                 const float reach_front = *front;
-                const std::vector<engine_api::Entity> hit = area_hits_where(world, entity, damage, struck, [&](const Vec3& at) {
-                    std::vector<Vec3> sources;
-                    if (shockwave_reaches(wave, centre, reach_front, players.feet(at))) {
-                        sources.push_back(from);
-                    }
-                    return sources;
-                });
+                const std::vector<engine_api::Entity> hit =
+                    area_hits_where(world, entity, damage, struck, [&](const Vec3& at) {
+                        std::vector<Vec3> sources;
+                        if (shockwave_reaches(wave, centre, reach_front, players.feet(at))) {
+                            sources.push_back(from);
+                        }
+                        return sources;
+                    });
                 released = released || !hit.empty();
                 struck.insert(struck.end(), hit.begin(), hit.end());
             }

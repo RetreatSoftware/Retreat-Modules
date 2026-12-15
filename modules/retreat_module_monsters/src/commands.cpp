@@ -58,8 +58,8 @@ std::expected<std::optional<Entity>, CommandError> spot_monster(World& world, co
         for (const auto& [name, life] : lives) {
             known += (known.empty() ? "" : ", ") + name;
         }
-        return std::unexpected(args.failure(
-            std::format("there is no monster spot `{}` (or none appeared yet); spots: {}", *spot, known)));
+        return std::unexpected(
+            args.failure(std::format("there is no monster spot `{}` (or none appeared yet); spots: {}", *spot, known)));
     }
     return monster_of(world, *spot);
 }
@@ -102,11 +102,12 @@ CommandResult kill_all_command(World& world, const CommandArgs& args) {
     for (const std::string& spot : spots) {
         if (const std::optional<Entity> monster = monster_of(world, spot)) {
             const gameplay_api::Health* health = world.try_get<const gameplay_api::Health>(*monster);
-            gameplay_api::write_message(world, gameplay_api::HitRequested{.target = *monster,
-                                                                          .attacker = std::nullopt,
-                                                                          .amount = health != nullptr ? health->max() : 0,
-                                                                          .kind = gameplay_api::HitKind::Melee,
-                                                                          .from = Vec3{}});
+            gameplay_api::write_message(world,
+                                        gameplay_api::HitRequested{.target = *monster,
+                                                                   .attacker = std::nullopt,
+                                                                   .amount = health != nullptr ? health->max() : 0,
+                                                                   .kind = gameplay_api::HitKind::Melee,
+                                                                   .from = Vec3{}});
         }
     }
     return CommandOutcome::proceed();
@@ -271,13 +272,13 @@ CommandResult assert_bite_command(World& world, const CommandArgs& args) {
         return std::unexpected(args.failure("only the machine that decides the game knows its bites"));
     }
     if (brain->bite_hits.empty()) {
-        return std::unexpected(args.failure(
-            std::format("its last wind-up (began {} ticks ago) has hurt nobody yet", brain->windup_age)));
+        return std::unexpected(
+            args.failure(std::format("its last wind-up (began {} ticks ago) has hurt nobody yet", brain->windup_age)));
     }
     if (brain->bite_hits.front() != *expected) {
-        return std::unexpected(args.failure(
-            std::format("its bite hurt at tick {} of the wind-up, expected {} (all hits: {})", brain->bite_hits.front(),
-                        *expected, list_text(brain->bite_hits))));
+        return std::unexpected(
+            args.failure(std::format("its bite hurt at tick {} of the wind-up, expected {} (all hits: {})",
+                                     brain->bite_hits.front(), *expected, list_text(brain->bite_hits))));
     }
     return CommandOutcome::proceed();
 }
@@ -303,9 +304,9 @@ CommandResult assert_release_command(World& world, const CommandArgs& args) {
             std::format("its last wind-up (began {} ticks ago) has thrown nothing yet", brain->windup_age)));
     }
     if (brain->releases.front() != *expected) {
-        return std::unexpected(args.failure(
-            std::format("its glob left at tick {} of the wind-up, expected {} (all: {})", brain->releases.front(),
-                        *expected, list_text(brain->releases))));
+        return std::unexpected(
+            args.failure(std::format("its glob left at tick {} of the wind-up, expected {} (all: {})",
+                                     brain->releases.front(), *expected, list_text(brain->releases))));
     }
     return CommandOutcome::proceed();
 }
@@ -332,9 +333,9 @@ CommandResult assert_releases_command(World& world, const CommandArgs& args) {
         return std::unexpected(args.failure("only the machine that decides the game knows its releases"));
     }
     if (brain->releases != expected) {
-        return std::unexpected(args.failure(
-            std::format("its last attack released at ticks {}, expected {} (began {} ticks ago)",
-                        list_text(brain->releases), list_text(expected), brain->windup_age)));
+        return std::unexpected(
+            args.failure(std::format("its last attack released at ticks {}, expected {} (began {} ticks ago)",
+                                     list_text(brain->releases), list_text(expected), brain->windup_age)));
     }
     return CommandOutcome::proceed();
 }
@@ -356,8 +357,8 @@ CommandResult assert_relocated_command(World& world, const CommandArgs& args) {
         return std::unexpected(args.failure("only the machine that decides the game knows its moves"));
     }
     if (!brain->relocated.has_value()) {
-        return std::unexpected(args.failure(
-            std::format("its last special (began {} ticks ago) has not moved it", brain->windup_age)));
+        return std::unexpected(
+            args.failure(std::format("its last special (began {} ticks ago) has not moved it", brain->windup_age)));
     }
     const auto [age, mark] = *brain->relocated;
     if (age != *expected) {
@@ -368,10 +369,10 @@ CommandResult assert_relocated_command(World& world, const CommandArgs& args) {
     const Vec3 at = transform != nullptr ? transform->translation : Vec3{};
     const float off = flat_distance(at, mark);
     if (off > 0.5F) {
-        return std::unexpected(args.failure(std::format("it stands {:.2f} m from its mark ({}, {}, {}) (at ({}, {}, {}))", off,
-                                                        engine_api::display_number(mark.x), engine_api::display_number(mark.y),
-                                                        engine_api::display_number(mark.z), engine_api::display_number(at.x),
-                                                        engine_api::display_number(at.y), engine_api::display_number(at.z))));
+        return std::unexpected(args.failure(std::format(
+            "it stands {:.2f} m from its mark ({}, {}, {}) (at ({}, {}, {}))", off, engine_api::display_number(mark.x),
+            engine_api::display_number(mark.y), engine_api::display_number(mark.z), engine_api::display_number(at.x),
+            engine_api::display_number(at.y), engine_api::display_number(at.z))));
     }
     return CommandOutcome::proceed();
 }
@@ -391,15 +392,16 @@ CommandResult assert_special_command(World& world, const CommandArgs& args) {
     const std::vector<Entity> found = shown_at(world, *spot);
     if (found.empty()) {
         return std::unexpected(args.failure(std::format(
-            "this machine draws no monster at spot `{}` (wait for it to appear or for its model's first frame)", *spot)));
+            "this machine draws no monster at spot `{}` (wait for it to appear or for its model's first frame)",
+            *spot)));
     }
     const Monster* monster = world.try_get<const Monster>(found.front());
     if (monster == nullptr) {
         return std::unexpected(args.failure("the spot's entity is not a monster"));
     }
     if (monster->special != *expected) {
-        return std::unexpected(args.failure(
-            std::format("its special is number {} (from 0), expected {}", monster->special, *expected)));
+        return std::unexpected(
+            args.failure(std::format("its special is number {} (from 0), expected {}", monster->special, *expected)));
     }
     return CommandOutcome::proceed();
 }
@@ -419,7 +421,8 @@ CommandResult assert_intangible_command(World& world, const CommandArgs& args) {
     const std::vector<Entity> found = shown_at(world, *spot);
     if (found.empty()) {
         return std::unexpected(args.failure(std::format(
-            "this machine draws no monster at spot `{}` (wait for it to appear or for its model's first frame)", *spot)));
+            "this machine draws no monster at spot `{}` (wait for it to appear or for its model's first frame)",
+            *spot)));
     }
     const bool intangible = world.has<engine_api::Intangible>(found.front());
     if (*expected == "yes" && intangible) {
@@ -451,12 +454,13 @@ CommandResult assert_projectiles_command(World& world, const CommandArgs& args) 
     }
     const std::string prefix = std::format("monster_{}_", *spot);
     std::size_t flying = 0;
-    world.for_each_named_in_name_order<const gameplay_api::Projectile>([&](Entity entity, const gameplay_api::Projectile& shot) {
-        if (!world.has<engine_api::RetiredEntity>(entity) && shot.source == gameplay_api::ProjectileSource::Monster &&
-            shot.shooter.starts_with(prefix)) {
-            flying += 1;
-        }
-    });
+    world.for_each_named_in_name_order<const gameplay_api::Projectile>(
+        [&](Entity entity, const gameplay_api::Projectile& shot) {
+            if (!world.has<engine_api::RetiredEntity>(entity) &&
+                shot.source == gameplay_api::ProjectileSource::Monster && shot.shooter.starts_with(prefix)) {
+                flying += 1;
+            }
+        });
     if (flying != *expected) {
         return std::unexpected(
             args.failure(std::format("this machine has {} globs of `{}`, expected {}", flying, *spot, *expected)));

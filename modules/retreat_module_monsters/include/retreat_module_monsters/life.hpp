@@ -14,7 +14,7 @@ inline constexpr const char* drop_stream = "monsters.drop";
 // `<spot>/<life>`: the same on every machine.
 [[nodiscard]] std::string drop_stream_key(const std::string& spot, std::uint32_t life);
 // Splits `xp` among `dealt` by damage: shares rounded down, what rounding leaves to the top dealer (ties: first name).
-[[nodiscard]] std::vector<std::pair<std::string, std::uint32_t>> split_xp(std::uint32_t xp,
-                                                                         const std::map<std::string, std::uint32_t>& dealt);
+[[nodiscard]] std::vector<std::pair<std::string, std::uint32_t>> split_xp(
+    std::uint32_t xp, const std::map<std::string, std::uint32_t>& dealt);
 
 }  // namespace retreat::modules_monsters

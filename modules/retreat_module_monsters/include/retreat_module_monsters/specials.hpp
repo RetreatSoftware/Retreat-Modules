@@ -52,8 +52,8 @@ struct MonsterRockfall {
     [[nodiscard]] bool operator==(const MonsterRockfall&) const = default;
 };
 
-// How the marked spot of a special looks on every client while it comes (render only): a circle of the hit's radius, its
-// rim, and cracks running out from the middle that grow to the rim as the hit nears.
+// How the marked spot of a special looks on every client while it comes (render only): a circle of the hit's radius,
+// its rim, and cracks running out from the middle that grow to the rim as the hit nears.
 struct MonsterMarkTelegraph {
     Color3 color{};
     float opacity = 0.0F;
@@ -145,9 +145,9 @@ struct MonsterSpecialArea {
 // The most spots one special may mark (a guard: every spot is a telegraph on every client).
 inline constexpr std::uint32_t max_special_spots = 12;
 
-// A special that marks several spots: at the start the server marks the feet of up to `max_marked` living players within
-// `max_range` (the nearest first; the target is always among them), and every machine adds `extra_per_mark` spots on
-// the line from the monster through each mark, alternately beyond it and before it, `spacing` metres apart.
+// A special that marks several spots: at the start the server marks the feet of up to `max_marked` living players
+// within `max_range` (the nearest first; the target is always among them), and every machine adds `extra_per_mark`
+// spots on the line from the monster through each mark, alternately beyond it and before it, `spacing` metres apart.
 struct MonsterSpecialSpots {
     std::uint32_t max_marked = 0;
     std::uint32_t extra_per_mark = 0;
