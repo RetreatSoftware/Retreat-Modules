@@ -66,8 +66,8 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   math and RNG, `retreat_engine_store` and `retreat_engine_nav` (where C++ keeps the records and the navigation grid of
   the Rust `retreat_engine_api`), `nlohmann_json`, GoogleTest; a new one is a decision recorded there). Each module's own test calls
   `install_<id>` through its header: the scan cannot prove the namespace.
-- After a module is ported, `--fast` does not run the manifest check for a change to it alone; run
-  `node scripts/cpp/cpp.mjs test native-debug` after changing a `module.json` or its registrations (the queue always does).
+- `--fast` runs the manifest check on every change under `modules/`: `modules/always_tests.json` lists
+  `retreat_manifest_test`, which reads files it does not link (task Q3; CoreSDK `CLAUDE.md` "C++ tooling").
 - **Proof of parity:** `retreat_resolver/tests/golden_test.cpp` replays `migration/reference/modules.json` (every Rust
   manifest and 64 Rust resolver plans, Arena and Dungeon-Crawler included). A deliberate manifest change after the port
   updates that test with the reason; the golden file is not edited. `modules/tools/convert_manifests.py` wrote the
