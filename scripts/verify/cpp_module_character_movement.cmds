@@ -1,0 +1,29 @@
+# modules: player_spawn,character_movement,third_person_camera
+# Solo player on the sandbox floor: walks on W, sprints, jumps, turns, and the shoulder camera follows.
+# Pictures: cpp_movement_start (capsule at rest, camera behind), cpp_movement_walked (moved forward), cpp_movement_turned.
+spawn.solo 1
+shoulder.follow sandbox_camera
+wait 30
+assert.movement_grounded 1 true
+snapshot cpp_movement_start
+input.key_down W
+wait 20
+assert.movement_speed 1 6 0.5
+input.key_down ShiftLeft
+wait 12
+assert.movement_sprinting 1 true
+input.key_up ShiftLeft
+input.key_up W
+wait 30
+snapshot cpp_movement_walked
+input.key_down Space
+wait 12
+assert.movement_grounded 1 false
+input.key_up Space
+wait 60
+assert.movement_grounded 1 true
+movement.look 1.5 0
+wait 5
+assert.movement_look 1 1.5 0.05
+snapshot cpp_movement_turned
+quit

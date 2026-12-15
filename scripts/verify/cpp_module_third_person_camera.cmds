@@ -1,0 +1,12 @@
+# modules: player_spawn,character_movement,third_person_camera
+# The shoulder camera keeps its distance and swaps sides.
+spawn.solo 1
+shoulder.follow sandbox_camera
+wait 30
+assert.shoulder_distance sandbox_camera 1 8
+snapshot cpp_shoulder_right
+shoulder.swap
+wait 20
+snapshot cpp_shoulder_left
+shoulder.stop sandbox_camera
+quit

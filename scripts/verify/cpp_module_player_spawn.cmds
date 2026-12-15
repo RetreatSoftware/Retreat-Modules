@@ -1,0 +1,10 @@
+# modules: player_spawn
+# Solo join, leave and the count of character bodies.
+spawn.solo 1
+wait 10
+assert.spawn_count 1
+snapshot cpp_player_spawn_one
+spawn.leave 1
+wait 5
+assert.spawn_count 0
+quit

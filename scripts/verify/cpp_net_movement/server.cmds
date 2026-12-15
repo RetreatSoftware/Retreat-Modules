@@ -1,0 +1,12 @@
+# modules: player_spawn,character_movement
+# Scenario "movement" of cpp_net_game.mjs: the server decides two walking characters and prints what it sees.
+wait_until 20000 assert.net_clients 2
+wait_until 20000 assert.spawn_count 2
+wait 700
+net.bodies
+net.states
+net.stats
+assert.net_refusals_at_most 0
+sandbox.tally_add printed 1
+wait_until 6000 assert.net_clients 0
+quit

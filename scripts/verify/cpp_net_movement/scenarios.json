@@ -1,0 +1,11 @@
+[
+  {
+    "name": "movement",
+    "server": "scripts/verify/cpp_net_movement/server.cmds",
+    "clients": [
+      { "kind": "browser", "script": "scripts/verify/cpp_net_movement/client_browser.cmds" },
+      { "kind": "native", "script": "scripts/verify/cpp_net_movement/client_native.cmds", "draws": true }
+    ],
+    "compareBodies": true
+  }
+]
