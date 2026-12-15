@@ -11,8 +11,8 @@
 #include "retreat_engine_api/physics_body.hpp"
 #include "retreat_engine_api/transform.hpp"
 #include "retreat_engine_netcore/harness.hpp"
-#include "retreat_gameplay_api/acting.hpp"
 #include "retreat_gameplay_api/account.hpp"
+#include "retreat_gameplay_api/acting.hpp"
 #include "retreat_gameplay_api/combat.hpp"
 #include "retreat_gameplay_api/grid_item.hpp"
 #include "retreat_gameplay_api/health.hpp"
@@ -118,7 +118,7 @@ struct Session {
         const api::Entity dummy = world.spawn_named("dummy").value_or(api::Entity{});
         world.add<api::Transform>(dummy, api::Transform{.translation = {0.0F, 1.3F, -10.0F}});
         world.add<api::PhysicsBody>(dummy, api::PhysicsBody{.kind = api::PhysicsBodyKind::Fixed,
-                                                           .shape = api::PhysicsShape::cuboid({0.5F, 1.0F, 0.25F})});
+                                                            .shape = api::PhysicsShape::cuboid({0.5F, 1.0F, 0.25F})});
         world.add<gameplay_api::Health>(dummy, gameplay_api::Health::full(1000));
         world.add<gameplay_api::CombatFaction>(
             dummy, gameplay_api::CombatFaction{.kind = gameplay_api::CombatFaction::Kind::Monster});

@@ -1,10 +1,10 @@
 // The combo's pure rules (port of tests/melee/combo.rs).
+#include "retreat_module_melee/combo.hpp"
+
 #include <gtest/gtest.h>
 
 #include <optional>
 #include <vector>
-
-#include "retreat_module_melee/combo.hpp"
 
 namespace retreat::modules_melee {
 namespace {

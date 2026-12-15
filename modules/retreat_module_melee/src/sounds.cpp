@@ -36,8 +36,8 @@ void play_swing_sounds(engine_api::World& world) {
             }
             found->second = state.swings;
             if (config.swing_sound.has_value()) {
-                sounds.play(config.swing_sound->event(std::format("swing/{}/{}", name, state.swings),
-                                                      state.last_origin, gameplay_api::event_time(client, player)));
+                sounds.play(config.swing_sound->event(std::format("swing/{}/{}", name, state.swings), state.last_origin,
+                                                      gameplay_api::event_time(client, player)));
             }
         });
 }

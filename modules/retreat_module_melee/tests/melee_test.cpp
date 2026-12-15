@@ -111,7 +111,8 @@ TEST(Melee, ATooLoudSwingNamesItsField) {
         const MeleeApp app(config);
         FAIL() << "expected a FatalError";
     } catch (const engine_api::FatalError& error) {
-        EXPECT_NE(std::string(error.what()).find("invalid MeleeConfig: swing_sound"), std::string::npos) << error.what();
+        EXPECT_NE(std::string(error.what()).find("invalid MeleeConfig: swing_sound"), std::string::npos)
+            << error.what();
     }
 }
 

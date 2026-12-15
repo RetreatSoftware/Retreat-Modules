@@ -89,7 +89,8 @@ void land_swing(World& world, Entity body) {
     if (!world.resource<const engine_api::NetLocalClient>().client_id.has_value()) {
         const std::uint32_t power = combat_kit::power_of(
             world, body, [](const gameplay_api::CharacterStats& stats) { return stats.melee_power; });
-        const std::int32_t arc_rays = coresdk_math::to_i32_truncated(std::ceil(state.last_arc_degrees / degrees_per_ray));
+        const std::int32_t arc_rays =
+            coresdk_math::to_i32_truncated(std::ceil(state.last_arc_degrees / degrees_per_ray));
         const combat_kit::Swing swing{.attacker = body,
                                       .origin = center,
                                       .forward = state.last_direction,
@@ -187,12 +188,12 @@ CommandResult swing_command(World& world, const CommandArgs& args) {
         world.add<gameplay_api::Vitals>(body, next);
     }
     const std::uint32_t steps = state.combo.has_value() ? state.combo->steps : config.combo_steps(shown_style);
-    const StepTiming timing = step_timing(
-        config.combo, steps, *step,
-        world.resource<const gameplay_api::AttackTiming>().weapon_delay_ticks(shown_style,
-                                                                              weapon->profile.attack_seconds, timestep),
-        std::max(gameplay_api::ticks_from_seconds(weapon->profile.attack_seconds, timestep), 1U),
-        gameplay_api::ticks_from_seconds(config.combo.window_seconds, timestep));
+    const StepTiming timing =
+        step_timing(config.combo, steps, *step,
+                    world.resource<const gameplay_api::AttackTiming>().weapon_delay_ticks(
+                        shown_style, weapon->profile.attack_seconds, timestep),
+                    std::max(gameplay_api::ticks_from_seconds(weapon->profile.attack_seconds, timestep), 1U),
+                    gameplay_api::ticks_from_seconds(config.combo.window_seconds, timestep));
     const std::uint32_t delay = timing.windup;
     state.combo = ComboProgress::starting(*step, steps, timing);
     ++state.swings;
@@ -203,10 +204,13 @@ CommandResult swing_command(World& world, const CommandArgs& args) {
     state.pending_damage = (weapon->profile.damage * timing.damage_percent + 99U) / 100U;
     world.add<MeleeState>(body, state);
     // No moving until the step ends; a chained step replaces this with its own.
-    world.add<gameplay_api::AttackSlow>(body, gameplay_api::AttackSlow{.ticks_left = timing.ends_at, .speed_percent = 0});
+    world.add<gameplay_api::AttackSlow>(body,
+                                        gameplay_api::AttackSlow{.ticks_left = timing.ends_at, .speed_percent = 0});
     world.add<gameplay_api::StopSprint>(body);
     const float timestep_seconds = world.resource<const engine_api::FixedTime>().timestep_seconds();
-    const auto seconds = [timestep_seconds](std::uint32_t ticks) { return static_cast<float>(ticks) * timestep_seconds; };
+    const auto seconds = [timestep_seconds](std::uint32_t ticks) {
+        return static_cast<float>(ticks) * timestep_seconds;
+    };
     gameplay_api::change_shown_actions(world, body, [&](gameplay_api::ShownActions& shown) {
         shown.count_combo_attack(shown_style, *step, seconds(timing.windup), seconds(timing.ends_at - timing.windup));
     });
@@ -310,8 +314,8 @@ CommandResult guard_command(World& world, const CommandArgs& args) {
         world.add<MeleeState>(body, state);
     }
     world.add<gameplay_api::Guard>(body, gameplay_api::Guard{.raised = raised,
-                                                              .arc_degrees = config.guard_arc_degrees,
-                                                              .stamina_per_block = config.stamina_per_block});
+                                                             .arc_degrees = config.guard_arc_degrees,
+                                                             .stamina_per_block = config.stamina_per_block});
     return CommandOutcome::proceed();
 }
 
@@ -427,10 +431,9 @@ CommandResult assert_ready_command(World& world, const CommandArgs& args) {
     if (!next_step(combo).has_value()) {
         // A missing combo is always ready, so `combo` is set here.
         const ComboProgress running = combo.value_or(ComboProgress{});
-        return std::unexpected(args.failure(
-            std::format("the weapon is not ready: step {} of {} at tick {}, chain window {} to {}, ends at {}",
-                        running.step + 1, running.steps, running.elapsed, running.chain_at, running.window_end,
-                        running.ends_at)));
+        return std::unexpected(args.failure(std::format(
+            "the weapon is not ready: step {} of {} at tick {}, chain window {} to {}, ends at {}", running.step + 1,
+            running.steps, running.elapsed, running.chain_at, running.window_end, running.ends_at)));
     }
     return CommandOutcome::proceed();
 }

@@ -15,11 +15,8 @@ namespace retreat::modules_melee {
 // Placeholder numbers (insert before installing the module to change).
 struct MeleeConfig {
     // What bare hands do.
-    gameplay_api::WeaponProfile fists{.style = gameplay_api::WeaponStyle::OneHanded,
-                                      .damage = 4,
-                                      .attack_seconds = 0.6F,
-                                      .reach = 1.3F,
-                                      .cost = 5};
+    gameplay_api::WeaponProfile fists{
+        .style = gameplay_api::WeaponStyle::OneHanded, .damage = 4, .attack_seconds = 0.6F, .reach = 1.3F, .cost = 5};
     float one_handed_arc_degrees = 100.0F;
     float two_handed_arc_degrees = 150.0F;
     // Radius of the balls a swing sweeps.

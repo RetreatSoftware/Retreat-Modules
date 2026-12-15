@@ -34,16 +34,17 @@ inline void equip(engine_api::World& world, const gameplay_api::CharacterId& cha
                         player, std::nullopt);
     }
     const ItemBase* base = world.resource<const GridItemCatalog>().base(base_id);
-    spawn_item(world,
-               PlacedItem{.item = GridItem{.uid = ItemUid{.value = equip_slot_index(slot) + 1ULL},
-                                           .base = std::string(base_id),
-                                           .rarity = "common",
-                                           .affixes = {},
-                                           .level_requirement = 1,
-                                           .quantity = 1,
-                                           .size = base != nullptr ? base->size : UVec2{}},
-                          .place = ItemPlace{.container = equipment, .x = equip_slot_index(slot), .y = 0, .rotated = false}},
-               player);
+    spawn_item(
+        world,
+        PlacedItem{.item = GridItem{.uid = ItemUid{.value = equip_slot_index(slot) + 1ULL},
+                                    .base = std::string(base_id),
+                                    .rarity = "common",
+                                    .affixes = {},
+                                    .level_requirement = 1,
+                                    .quantity = 1,
+                                    .size = base != nullptr ? base->size : UVec2{}},
+                   .place = ItemPlace{.container = equipment, .x = equip_slot_index(slot), .y = 0, .rotated = false}},
+        player);
 }
 
 }  // namespace retreat::combat_kit::testing

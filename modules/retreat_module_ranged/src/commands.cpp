@@ -43,7 +43,7 @@ using engine_api::World;
     }
     const std::uint32_t cost = profile.cost * gameplay_api::milli;
     return profile.style == gameplay_api::WeaponStyle::Staff ? vitals->mana_milli >= cost
-                                                              : vitals->stamina_milli >= cost;
+                                                             : vitals->stamina_milli >= cost;
 }
 
 [[nodiscard]] std::uint32_t spell_power(const gameplay_api::CharacterStats& stats) {
@@ -76,7 +76,8 @@ void release_shot(World& world, Entity body) {
     const gameplay_api::Vec3 center = transform != nullptr ? transform->translation : gameplay_api::Vec3{};
     const auto name = world.name_of(body);
     const auto* player = world.try_get<const gameplay_api::PlayerId>(body);
-    const gameplay_api::Vec3 direction = gameplay_api::view_direction(gameplay_api::LookAngles{.yaw = hit.yaw, .pitch = hit.pitch});
+    const gameplay_api::Vec3 direction =
+        gameplay_api::view_direction(gameplay_api::LookAngles{.yaw = hit.yaw, .pitch = hit.pitch});
     gameplay_api::Projectile projectile;
     projectile.source = gameplay_api::ProjectileSource::Ranged;
     projectile.look = staff ? gameplay_api::ProjectileLook::Bolt : gameplay_api::ProjectileLook::Arrow;
@@ -160,9 +161,9 @@ CommandResult shoot_command(World& world, const CommandArgs& args) {
         if (profile.style == gameplay_api::WeaponStyle::Staff) {
             static_cast<void>(next.try_spend_mana(profile.cost * gameplay_api::milli));
         } else {
-            static_cast<void>(next.try_spend_stamina(
-                profile.cost * gameplay_api::milli,
-                gameplay_api::ticks_from_seconds(config.stamina_rest_seconds, timestep)));
+            static_cast<void>(
+                next.try_spend_stamina(profile.cost * gameplay_api::milli,
+                                       gameplay_api::ticks_from_seconds(config.stamina_rest_seconds, timestep)));
         }
         world.add<gameplay_api::Vitals>(body, next);
     }
@@ -174,9 +175,9 @@ CommandResult shoot_command(World& world, const CommandArgs& args) {
     state.pending_damage = profile.damage;
     state.pending_reach = profile.reach;
     world.add<RangedState>(body, state);
-    world.add<gameplay_api::AttackSlow>(
-        body, gameplay_api::AttackSlow{.ticks_left = gameplay_api::ticks_from_seconds(config.draw_slow_seconds, timestep),
-                                       .speed_percent = config.draw_slow_percent});
+    world.add<gameplay_api::AttackSlow>(body, gameplay_api::AttackSlow{.ticks_left = gameplay_api::ticks_from_seconds(
+                                                                           config.draw_slow_seconds, timestep),
+                                                                       .speed_percent = config.draw_slow_percent});
     world.add<gameplay_api::StopSprint>(body);
     gameplay_api::change_shown_actions(world, body, [&](gameplay_api::ShownActions& shown) {
         shown.count_attack(profile.style, profile.attack_seconds);

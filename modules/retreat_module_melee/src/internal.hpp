@@ -24,7 +24,8 @@ struct MeleeWeapon {
 // This machine's attack and block buttons, as far as they are remembered between ticks (a resource; not rolled back).
 struct MeleeInputMemory {
     combat_kit::PressMemory attack;
-    // A press seen while no swing could start (during a combo step): it chains the next step when the chain window opens.
+    // A press seen while no swing could start (during a combo step): it chains the next step when the chain window
+    // opens.
     bool attack_buffered = false;
     // The guard state last asked for and not yet seen.
     std::optional<bool> guard_asked;

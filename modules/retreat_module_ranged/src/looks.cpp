@@ -21,42 +21,40 @@ namespace retreat::modules_ranged {
 void dress_projectiles(engine_api::World& world) {
     const RangedConfig config = world.resource<const RangedConfig>();
     const engine_api::NetLocalClient client = world.resource<const engine_api::NetLocalClient>();
-    world.for_each_named_in_name_order<const gameplay_api::Projectile>(
-        [&](engine_api::Entity entity, const gameplay_api::Projectile& projectile) {
-            if (projectile.source != gameplay_api::ProjectileSource::Ranged) {
+    world.for_each_named_in_name_order<const gameplay_api::Projectile>([&](engine_api::Entity entity,
+                                                                           const gameplay_api::Projectile& projectile) {
+        if (projectile.source != gameplay_api::ProjectileSource::Ranged) {
+            return;
+        }
+        const bool own = !client.client_id.has_value() ||
+                         (projectile.player.has_value() && projectile.player->value == *client.client_id);
+        if (!world.has<engine_api::SphereVisual>(entity)) {
+            if (projectile.look == gameplay_api::ProjectileLook::Arrow) {
+                world.add<engine_api::SphereVisual>(
+                    entity, engine_api::SphereVisual{
+                                .radius = config.arrow_radius * 1.5F, .color = {0.9F, 0.8F, 0.5F}, .glow = 0.5F});
+            } else if (projectile.look == gameplay_api::ProjectileLook::Bolt) {
+                world.add<engine_api::SphereVisual>(
+                    entity,
+                    engine_api::SphereVisual{.radius = config.bolt_radius, .color = {0.4F, 0.6F, 1.0F}, .glow = 2.5F});
+            } else {
                 return;
             }
-            const bool own = !client.client_id.has_value() ||
-                             (projectile.player.has_value() && projectile.player->value == *client.client_id);
-            if (!world.has<engine_api::SphereVisual>(entity)) {
-                if (projectile.look == gameplay_api::ProjectileLook::Arrow) {
-                    world.add<engine_api::SphereVisual>(
-                        entity, engine_api::SphereVisual{.radius = config.arrow_radius * 1.5F,
-                                                         .color = {0.9F, 0.8F, 0.5F},
-                                                         .glow = 0.5F});
-                } else if (projectile.look == gameplay_api::ProjectileLook::Bolt) {
-                    world.add<engine_api::SphereVisual>(
-                        entity, engine_api::SphereVisual{.radius = config.bolt_radius,
-                                                         .color = {0.4F, 0.6F, 1.0F},
-                                                         .glow = 2.5F});
-                } else {
-                    return;
-                }
-                if (own) {
-                    world.add<engine_api::RenderSmoothing>(entity);
-                } else {
-                    world.add<engine_api::RemoteInterpolation>(entity);
-                }
-            }
             if (own) {
-                const bool hidden = world.has<engine_api::HideVisuals>(entity);
-                if (projectile.ended > 0 && !hidden) {
-                    world.add<engine_api::HideVisuals>(entity);
-                } else if (projectile.ended == 0 && hidden) {
-                    world.remove<engine_api::HideVisuals>(entity);
-                }
+                world.add<engine_api::RenderSmoothing>(entity);
+            } else {
+                world.add<engine_api::RemoteInterpolation>(entity);
             }
-        });
+        }
+        if (own) {
+            const bool hidden = world.has<engine_api::HideVisuals>(entity);
+            if (projectile.ended > 0 && !hidden) {
+                world.add<engine_api::HideVisuals>(entity);
+            } else if (projectile.ended == 0 && hidden) {
+                world.remove<engine_api::HideVisuals>(entity);
+            }
+        }
+    });
 }
 
 void show_readout(engine_api::World& world) {

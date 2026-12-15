@@ -46,8 +46,8 @@ void drain_guards(engine_api::World& world) {
     const MeleeConfig& config = world.resource<const MeleeConfig>();
     const engine_api::DurationNs timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
     const float seconds = world.resource<const engine_api::FixedTime>().timestep_seconds();
-    const std::int32_t drain_rounded = coresdk_math::to_i32_rounded(
-        config.guard_stamina_per_second * static_cast<float>(gameplay_api::milli) * seconds);
+    const std::int32_t drain_rounded = coresdk_math::to_i32_rounded(config.guard_stamina_per_second *
+                                                                    static_cast<float>(gameplay_api::milli) * seconds);
     const auto drain = static_cast<std::uint32_t>(std::max(drain_rounded, 0));
     const std::uint32_t rest = gameplay_api::ticks_from_seconds(config.stamina_rest_seconds, timestep);
     world.for_each_named_in_name_order<gameplay_api::Guard>([&](engine_api::Entity entity, gameplay_api::Guard& guard) {

@@ -61,7 +61,8 @@ std::optional<api::CastHit> on_path(api::World& world, const api::ShapeCast& cas
     const float off = coresdk_math::length(cast.origin + cast.direction * along - at);
     const float distance = std::max(along - 0.4F, 0.0F);
     if (along >= 0.0F && distance <= cast.max_distance && off < 0.5F) {
-        return api::CastHit{.entity = *rat, .name = "rat", .distance = distance, .point = at, .normal = {0.0F, 1.0F, 0.0F}};
+        return api::CastHit{
+            .entity = *rat, .name = "rat", .distance = distance, .point = at, .normal = {0.0F, 1.0F, 0.0F}};
     }
     return std::nullopt;
 }
@@ -78,13 +79,15 @@ gameplay_api::ItemBase weapon(const char* id, gameplay_api::WeaponStyle style, s
     base.slots = {gameplay_api::EquipSlot::MainHand};
     base.two_handed = true;
     base.max_stack = 1;
-    base.weapon = gameplay_api::WeaponProfile{.style = style, .damage = 10, .attack_seconds = 0.5F, .reach = 30.0F, .cost = cost};
+    base.weapon =
+        gameplay_api::WeaponProfile{.style = style, .damage = 10, .attack_seconds = 0.5F, .reach = 30.0F, .cost = cost};
     return base;
 }
 
 gameplay_api::GridItemCatalog catalog() {
     gameplay_api::GridItemCatalog result;
-    result.bases = {weapon("bow", gameplay_api::WeaponStyle::Bow, 8), weapon("staff", gameplay_api::WeaponStyle::Staff, 12)};
+    result.bases = {weapon("bow", gameplay_api::WeaponStyle::Bow, 8),
+                    weapon("staff", gameplay_api::WeaponStyle::Staff, 12)};
     gameplay_api::ItemRarity common;
     common.id = "common";
     common.name = "Common";
@@ -252,7 +255,8 @@ TEST(Ranged, ATooLoudBoltNamesItsField) {
         const RangedApp app("staff", config);
         FAIL() << "expected a FatalError";
     } catch (const api::FatalError& error) {
-        EXPECT_NE(std::string(error.what()).find("invalid RangedConfig: bolt_sound"), std::string::npos) << error.what();
+        EXPECT_NE(std::string(error.what()).find("invalid RangedConfig: bolt_sound"), std::string::npos)
+            << error.what();
     }
 }
 
@@ -294,13 +298,15 @@ TEST(Ranged, AShooterHitBeforeTheReleaseShootsNothing) {
     app.release_at_sixty_percent();
     app.send("ranged.shoot 0 0");
     app.tick(2);
-    gameplay_api::write_message(app.app.world(), gameplay_api::HitApplied{.target = app.ada, .amount = 1, .remaining = 99});
+    gameplay_api::write_message(app.app.world(),
+                                gameplay_api::HitApplied{.target = app.ada, .amount = 1, .remaining = 99});
     app.tick(64);
     app.ok("assert.projectiles 0");
     app.ok("assert.ranged_shots ada 0");
 }
 
-// The hit reaction (the user's rule, 2026-12-09): no shot starts while the contract's HitStun holds, and nothing is spent.
+// The hit reaction (the user's rule, 2026-12-09): no shot starts while the contract's HitStun holds, and nothing is
+// spent.
 TEST(Ranged, NoShotStartsWhileReelingFromAHit) {
     RangedApp app("bow");
     app.app.world().add<gameplay_api::HitStun>(app.ada, gameplay_api::HitStun{.ticks_left = 20});

@@ -23,13 +23,13 @@
 #include "retreat_gameplay_api/attack_timing.hpp"
 #include "retreat_gameplay_api/combat.hpp"
 #include "retreat_gameplay_api/expedition.hpp"
-#include "retreat_gameplay_api/shown_actions.hpp"
-#include "retreat_gameplay_api/stats.hpp"
 #include "retreat_gameplay_api/grid_item.hpp"
 #include "retreat_gameplay_api/health.hpp"
 #include "retreat_gameplay_api/messages.hpp"
 #include "retreat_gameplay_api/player.hpp"
 #include "retreat_gameplay_api/schedule.hpp"
+#include "retreat_gameplay_api/shown_actions.hpp"
+#include "retreat_gameplay_api/stats.hpp"
 #include "retreat_module_melee/module.hpp"
 
 namespace retreat::modules_melee::testing {
@@ -70,7 +70,8 @@ inline std::vector<api::CastHit> towards_rat(api::World& world, const api::ArcCa
     const float cosine = coresdk_math::dot(cast.forward, to) / coresdk_math::length(to);
     const bool within = std::acos(std::clamp(cosine, -1.0F, 1.0F)) < 10.0F * 3.14159265F / 180.0F;
     if (distance <= cast.reach && within) {
-        return {api::CastHit{.entity = *rat, .name = "rat", .distance = distance, .point = at, .normal = {0.0F, 1.0F, 0.0F}}};
+        return {api::CastHit{
+            .entity = *rat, .name = "rat", .distance = distance, .point = at, .normal = {0.0F, 1.0F, 0.0F}}};
     }
     return {};
 }
@@ -91,11 +92,8 @@ inline gameplay_api::GridItemCatalog catalog() {
     axe.slots = {gameplay_api::EquipSlot::MainHand};
     axe.two_handed = true;
     axe.max_stack = 1;
-    axe.weapon = gameplay_api::WeaponProfile{.style = gameplay_api::WeaponStyle::TwoHanded,
-                                             .damage = 20,
-                                             .attack_seconds = 1.0F,
-                                             .reach = 2.2F,
-                                             .cost = 15};
+    axe.weapon = gameplay_api::WeaponProfile{
+        .style = gameplay_api::WeaponStyle::TwoHanded, .damage = 20, .attack_seconds = 1.0F, .reach = 2.2F, .cost = 15};
     result.bases = {shield, axe};
     gameplay_api::ItemRarity common;
     common.id = "common";
@@ -128,12 +126,14 @@ public:
             ada, gameplay_api::PlayingCharacter{.id = ada_id(), .name = "Ada", .account = {.value = "ada"}});
         world.add<api::Transform>(ada, api::Transform{.translation = {0.0F, 1.0F, 0.0F}});
         world.add<gameplay_api::Health>(ada, gameplay_api::Health::full(100));
-        world.add<gameplay_api::CombatFaction>(ada, gameplay_api::CombatFaction{.kind = gameplay_api::CombatFaction::Kind::Player});
+        world.add<gameplay_api::CombatFaction>(
+            ada, gameplay_api::CombatFaction{.kind = gameplay_api::CombatFaction::Kind::Player});
         world.add<gameplay_api::Vitals>(ada, gameplay_api::Vitals::full(30, 0));
         rat = world.spawn_named("rat").value_or(api::Entity{});
         world.add<api::Transform>(rat, api::Transform{.translation = {0.0F, 1.0F, -1.5F}});
         world.add<gameplay_api::Health>(rat, gameplay_api::Health::full(20));
-        world.add<gameplay_api::CombatFaction>(rat, gameplay_api::CombatFaction{.kind = gameplay_api::CombatFaction::Kind::Monster});
+        world.add<gameplay_api::CombatFaction>(
+            rat, gameplay_api::CombatFaction{.kind = gameplay_api::CombatFaction::Kind::Monster});
         tick();
     }
 

@@ -41,21 +41,21 @@ void send_input(engine_api::World& world) {
     const std::uint32_t ticks_until_run = world.resource<const engine_api::NetInputQueue>().accepting ? 1U : 0U;
     const auto* vitals = world.try_get<const gameplay_api::Vitals>(*body);
     const std::uint32_t cost = weapon->second.cost * gameplay_api::milli;
-    const bool can_pay = vitals == nullptr || (weapon->second.style == gameplay_api::WeaponStyle::Staff
-                                                   ? vitals->mana_milli >= cost
-                                                   : vitals->stamina_milli >= cost);
+    const bool can_pay =
+        vitals == nullptr || (weapon->second.style == gameplay_api::WeaponStyle::Staff ? vitals->mana_milli >= cost
+                                                                                       : vitals->stamina_milli >= cost);
     if (state->cooldown_ticks > ticks_until_run || !can_pay) {
         return;
     }
     const auto* transform = world.try_get<const engine_api::Transform>(*body);
-    const gameplay_api::Vec3 from =
-        (transform != nullptr ? transform->translation : gameplay_api::Vec3{}) + gameplay_api::Vec3{0.0F, shot_height, 0.0F};
+    const gameplay_api::Vec3 from = (transform != nullptr ? transform->translation : gameplay_api::Vec3{}) +
+                                    gameplay_api::Vec3{0.0F, shot_height, 0.0F};
     const auto aim = combat_kit::aim_from_view(world, *body, from, weapon->second.reach, 0.0);
     if (!aim) {
         return;
     }
-    gameplay_api::issue(world, "ranged.shoot " + engine_api::display_number(aim->yaw) + " " +
-                                   engine_api::display_number(aim->pitch));
+    gameplay_api::issue(
+        world, "ranged.shoot " + engine_api::display_number(aim->yaw) + " " + engine_api::display_number(aim->pitch));
 }
 
 }  // namespace retreat::modules_ranged

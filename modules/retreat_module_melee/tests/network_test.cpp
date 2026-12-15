@@ -12,8 +12,8 @@
 #include "retreat_engine_api/physics_body.hpp"
 #include "retreat_engine_api/transform.hpp"
 #include "retreat_engine_netcore/harness.hpp"
-#include "retreat_gameplay_api/acting.hpp"
 #include "retreat_gameplay_api/account.hpp"
+#include "retreat_gameplay_api/acting.hpp"
 #include "retreat_gameplay_api/combat.hpp"
 #include "retreat_gameplay_api/grid_item.hpp"
 #include "retreat_gameplay_api/health.hpp"
@@ -86,7 +86,7 @@ struct Session {
         const api::Entity dummy = world.spawn_named("dummy").value_or(api::Entity{});
         world.add<api::Transform>(dummy, api::Transform{.translation = {0.0F, 1.0F, -1.5F}});
         world.add<api::PhysicsBody>(dummy, api::PhysicsBody{.kind = api::PhysicsBodyKind::Fixed,
-                                                           .shape = api::PhysicsShape::cuboid({0.5F, 1.0F, 0.25F})});
+                                                            .shape = api::PhysicsShape::cuboid({0.5F, 1.0F, 0.25F})});
         world.add<gameplay_api::Health>(dummy, gameplay_api::Health::full(1000));
         world.add<gameplay_api::CombatFaction>(
             dummy, gameplay_api::CombatFaction{.kind = gameplay_api::CombatFaction::Kind::Monster});
@@ -118,7 +118,8 @@ void expect_server_judges_and_both_agree(float loss) {
     session.harness.run(100);
     const auto& server_hits = session.harness.server_app().world().resource<HitCount>();
     const auto& client_hits = session.harness.client_app(0).world().resource<HitCount>();
-    EXPECT_EQ(server_hits.requested, static_cast<std::uint32_t>(swing_count)) << "the server hit the dummy once per swing";
+    EXPECT_EQ(server_hits.requested, static_cast<std::uint32_t>(swing_count))
+        << "the server hit the dummy once per swing";
     EXPECT_EQ(server_hits.amount, 4U * swing_count);
     EXPECT_EQ(client_hits.requested, 0U) << "a client only predicts, it never judges a hit";
     const MeleeState* server = session.state(session.harness.server_app());

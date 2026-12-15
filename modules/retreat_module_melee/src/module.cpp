@@ -38,10 +38,9 @@ void install_melee(engine_api::App& app) {
     const std::string held(api::held_only);
     api::register_action(app, {.id = "melee_attack", .command_line = held, .default_keys = {api::InputKey::MouseLeft}});
     api::register_action(app, {.id = "melee_block", .command_line = held, .default_keys = {api::InputKey::MouseRight}});
-    api::register_hud_widget(app, {.id = combat_widget,
-                                   .anchor = api::HudAnchor::TopRight,
-                                   .kind = api::HudKind::text(18.0F),
-                                   .visible = false});
+    api::register_hud_widget(
+        app,
+        {.id = combat_widget, .anchor = api::HudAnchor::TopRight, .kind = api::HudKind::text(18.0F), .visible = false});
     api::register_hud_widget(app, {.id = crosshair_widget,
                                    .anchor = api::HudAnchor::Center,
                                    .kind = api::HudKind::crosshair(18.0F),
@@ -57,12 +56,10 @@ void install_melee(engine_api::App& app) {
                    api::system_desc("melee.advance_timers", &advance_timers, {"melee.attach_state"}, {}, {act}));
     app.add_system(api::Schedule::FixedUpdate,
                    api::system_desc("melee.drain_guards", &drain_guards, {"melee.advance_timers"}, {}, {act}));
-    app.add_system(api::Schedule::FixedUpdate,
-                   api::system_desc("melee.land_pending_swings", &land_pending_swings, {"melee.drain_guards"}, {},
-                                    {act}));
-    app.add_system(api::Schedule::FixedUpdate,
-                   api::system_desc("melee.play_swing_sounds", &play_swing_sounds,
-                                    {std::string(gameplay_api::gameplay_respawned_set)}));
+    app.add_system(api::Schedule::FixedUpdate, api::system_desc("melee.land_pending_swings", &land_pending_swings,
+                                                                {"melee.drain_guards"}, {}, {act}));
+    app.add_system(api::Schedule::FixedUpdate, api::system_desc("melee.play_swing_sounds", &play_swing_sounds,
+                                                                {std::string(gameplay_api::gameplay_respawned_set)}));
     app.add_system(api::Schedule::Update, api::system_desc("melee.show_readout", &show_readout));
 }
 

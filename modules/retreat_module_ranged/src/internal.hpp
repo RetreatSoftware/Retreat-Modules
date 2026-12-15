@@ -28,8 +28,8 @@ struct RangedSoundsSeen {  // NOLINT(bugprone-exception-escape): the implicit mo
 };
 
 // The bow or staff in `body`'s main hand: its name and profile.
-[[nodiscard]] std::optional<std::pair<std::string, gameplay_api::WeaponProfile>> ranged_weapon(
-    engine_api::World& world, engine_api::Entity body);
+[[nodiscard]] std::optional<std::pair<std::string, gameplay_api::WeaponProfile>> ranged_weapon(engine_api::World& world,
+                                                                                               engine_api::Entity body);
 
 void attach_state(engine_api::World& world);
 void advance_timers(engine_api::World& world);

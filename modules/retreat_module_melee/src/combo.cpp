@@ -36,8 +36,8 @@ std::expected<void, std::string> MeleeCombo::validate() const {
             std::format("combo.final_recover_percent must be 100 or more, got {}", final_recover_percent));
     }
     if (!(std::isfinite(window_seconds) && window_seconds >= 0.0F)) {
-        return std::unexpected(std::format("combo.window_seconds must be 0 or more, got {}",
-                                           engine_api::display_number(window_seconds)));
+        return std::unexpected(
+            std::format("combo.window_seconds must be 0 or more, got {}", engine_api::display_number(window_seconds)));
     }
     return {};
 }
@@ -47,7 +47,8 @@ StepTiming step_timing(const MeleeCombo& combo, std::uint32_t steps, std::uint32
     const std::uint32_t windup = index == 0 ? opening_windup : percent_of(opening_windup, combo.chained_windup_percent);
     const std::uint32_t after_opening = attack_ticks > opening_windup ? attack_ticks - opening_windup : 0;
     const std::uint32_t short_recovery = std::max(after_opening, 1U);
-    const std::uint32_t long_recovery = std::max(percent_of(short_recovery, combo.final_recover_percent), short_recovery);
+    const std::uint32_t long_recovery =
+        std::max(percent_of(short_recovery, combo.final_recover_percent), short_recovery);
     const bool last = index + 1 >= steps;
     const std::uint32_t damage_percent = last && steps > 1 ? combo.finisher_damage_percent : 100U;
     if (last) {
@@ -80,7 +81,9 @@ ComboProgress ComboProgress::starting(std::uint32_t step, std::uint32_t steps, c
 
 std::optional<ComboProgress> ComboProgress::advanced(std::uint32_t ticks) const {
     // Saturating add: a huge `ticks` ends the step.
-    const std::uint32_t elapsed_now = elapsed > std::numeric_limits<std::uint32_t>::max() - ticks ? std::numeric_limits<std::uint32_t>::max() : elapsed + ticks;
+    const std::uint32_t elapsed_now = elapsed > std::numeric_limits<std::uint32_t>::max() - ticks
+                                          ? std::numeric_limits<std::uint32_t>::max()
+                                          : elapsed + ticks;
     if (elapsed_now >= ends_at) {
         return std::nullopt;
     }

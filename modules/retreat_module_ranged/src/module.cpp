@@ -41,12 +41,12 @@ void install_ranged(engine_api::App& app) {
     api::allow_client_command(app, "ranged.shoot");
     api::register_command(app, "assert.ranged_shots", "assert.ranged_shots <entity> <count>", &assert_shots_command);
     api::register_command(app, "assert.projectiles", "assert.projectiles <count>", &assert_projectiles_command);
-    api::register_action(
-        app, {.id = "ranged_attack", .command_line = std::string(api::held_only), .default_keys = {api::InputKey::MouseLeft}});
-    api::register_hud_widget(app, {.id = ranged_widget,
-                                   .anchor = api::HudAnchor::TopRight,
-                                   .kind = api::HudKind::text(18.0F),
-                                   .visible = false});
+    api::register_action(app, {.id = "ranged_attack",
+                               .command_line = std::string(api::held_only),
+                               .default_keys = {api::InputKey::MouseLeft}});
+    api::register_hud_widget(
+        app,
+        {.id = ranged_widget, .anchor = api::HudAnchor::TopRight, .kind = api::HudKind::text(18.0F), .visible = false});
     api::register_hud_widget(app, {.id = crosshair_widget,
                                    .anchor = api::HudAnchor::Center,
                                    .kind = api::HudKind::crosshair(18.0F),
@@ -60,14 +60,12 @@ void install_ranged(engine_api::App& app) {
     app.add_system(api::Schedule::FixedUpdate, api::system_desc("ranged.attach_state", &attach_state, {}, {}, {act}));
     app.add_system(api::Schedule::FixedUpdate,
                    api::system_desc("ranged.advance_timers", &advance_timers, {"ranged.attach_state"}, {}, {act}));
-    app.add_system(api::Schedule::FixedUpdate,
-                   api::system_desc("ranged.release_pending_shots", &release_pending_shots, {"ranged.advance_timers"}, {},
-                                    {act}));
+    app.add_system(api::Schedule::FixedUpdate, api::system_desc("ranged.release_pending_shots", &release_pending_shots,
+                                                                {"ranged.advance_timers"}, {}, {act}));
     app.add_system(api::Schedule::FixedUpdate,
                    api::system_desc("ranged.fly", &fly_ranged, {"ranged.release_pending_shots"}, {}, {act}));
-    app.add_system(api::Schedule::FixedUpdate,
-                   api::system_desc("ranged.play_shot_sounds", &play_shot_sounds,
-                                    {std::string(gameplay_api::gameplay_respawned_set)}));
+    app.add_system(api::Schedule::FixedUpdate, api::system_desc("ranged.play_shot_sounds", &play_shot_sounds,
+                                                                {std::string(gameplay_api::gameplay_respawned_set)}));
     app.add_system(api::Schedule::Update, api::system_desc("ranged.dress_projectiles", &dress_projectiles));
     app.add_system(api::Schedule::Update, api::system_desc("ranged.show_readout", &show_readout));
 }

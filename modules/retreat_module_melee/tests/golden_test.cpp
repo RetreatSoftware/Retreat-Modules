@@ -31,9 +31,9 @@ TEST(MeleeGolden, EveryStepTimingMatchesTheRustBuild) {
         combo.chained_windup_percent = number(expected, "chained_windup_percent");
         combo.final_recover_percent = number(expected, "final_recover_percent");
         combo.finisher_damage_percent = number(expected, "finisher_damage_percent");
-        const StepTiming timing = step_timing(combo, number(expected, "steps"), number(expected, "index"),
-                                              number(expected, "opening_windup"), number(expected, "attack_ticks"),
-                                              number(expected, "window_ticks"));
+        const StepTiming timing =
+            step_timing(combo, number(expected, "steps"), number(expected, "index"), number(expected, "opening_windup"),
+                        number(expected, "attack_ticks"), number(expected, "window_ticks"));
         const Json& out = expected.at("out");
         EXPECT_EQ(timing.windup, number(out, "windup")) << expected.dump();
         EXPECT_EQ(timing.chain_at, number(out, "chain_at")) << expected.dump();

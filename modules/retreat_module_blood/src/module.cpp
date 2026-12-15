@@ -63,8 +63,7 @@ void spray_on_lost_health(engine_api::World& world) {
             if (!drop) {
                 continue;
             }
-            world.add<engine_api::Transform>(*drop,
-                                             engine_api::Transform{.translation = body.at + launch.offset});
+            world.add<engine_api::Transform>(*drop, engine_api::Transform{.translation = body.at + launch.offset});
             world.add<engine_api::SphereVisual>(
                 *drop, engine_api::SphereVisual{.radius = 0.016F + static_cast<float>(index % 3) * 0.009F,
                                                 .color = blood_color,
@@ -128,13 +127,13 @@ void install_blood(engine_api::App& app) {
     world.init_resource<engine_api::NetReplaying>();
     engine_api::register_command(app, "assert.blood_sprays", "assert.blood_sprays <count>", &assert_sprays_command);
     // After the tick's damage, before what was lost appears in the world.
+    app.add_system(
+        engine_api::Schedule::FixedUpdate,
+        engine_api::system_desc("blood.move_drops", &move_drops, {std::string(gameplay_api::gameplay_damage_set)},
+                                {std::string(gameplay_api::gameplay_drops_set)}));
     app.add_system(engine_api::Schedule::FixedUpdate,
-                   engine_api::system_desc("blood.move_drops", &move_drops,
-                                           {std::string(gameplay_api::gameplay_damage_set)},
+                   engine_api::system_desc("blood.spray_on_lost_health", &spray_on_lost_health, {"blood.move_drops"},
                                            {std::string(gameplay_api::gameplay_drops_set)}));
-    app.add_system(engine_api::Schedule::FixedUpdate,
-                   engine_api::system_desc("blood.spray_on_lost_health", &spray_on_lost_health,
-                                           {"blood.move_drops"}, {std::string(gameplay_api::gameplay_drops_set)}));
 }
 
 }  // namespace retreat::modules_blood

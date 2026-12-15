@@ -66,9 +66,9 @@ void reveal_killers(engine_api::World& world) {
         world.add<engine_api::NetZoneWide>(*mark);
         world.add<gameplay_api::MapMarker>(*mark, gameplay_api::MapMarker{.kind = MarkerKind::KillReveal});
         world.add<KillReveal>(
-            *mark, KillReveal{.killer = killer,
-                              .ticks_left = std::max(1U, gameplay_api::ticks_from_seconds(config.reveal_seconds,
-                                                                                          timestep))});
+            *mark,
+            KillReveal{.killer = killer,
+                       .ticks_left = std::max(1U, gameplay_api::ticks_from_seconds(config.reveal_seconds, timestep))});
     }
 }
 
@@ -176,8 +176,8 @@ void install_pvp_rules(engine_api::App& app) {
                                  &assert_seen_command);
     // In the tick too: a loaded real-time server runs several ticks in one frame, so a script line in the tick after
     // the kill ran before `Last` had noted the reveal. `Last` stays for reveals that reach a client between ticks.
-    app.add_system(engine_api::Schedule::Last, engine_api::system_desc("pvp_rules.remember_seen_last",
-                                                                       &remember_seen_reveals));
+    app.add_system(engine_api::Schedule::Last,
+                   engine_api::system_desc("pvp_rules.remember_seen_last", &remember_seen_reveals));
     const std::string rewards(gameplay_api::gameplay_rewards_set);
     app.add_system(engine_api::Schedule::FixedUpdate,
                    engine_api::system_desc("pvp_rules.reveal_killers", &reveal_killers, {}, {}, {rewards}));

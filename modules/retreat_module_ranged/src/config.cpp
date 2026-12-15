@@ -1,10 +1,11 @@
+#include "retreat_module_ranged/config.hpp"
+
 #include <array>
 #include <cmath>
 #include <format>
 #include <string_view>
 
 #include "retreat_engine_api/number_text.hpp"
-#include "retreat_module_ranged/config.hpp"
 
 namespace retreat::modules_ranged {
 

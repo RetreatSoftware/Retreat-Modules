@@ -47,7 +47,8 @@ struct KillReveal {
 };
 
 // Whether a death reveals its killer: a player killed by another player (pure).
-[[nodiscard]] bool reveals_killer(gameplay_api::CombatFaction victim, std::optional<gameplay_api::CombatFaction> killer);
+[[nodiscard]] bool reveals_killer(gameplay_api::CombatFaction victim,
+                                  std::optional<gameplay_api::CombatFaction> killer);
 
 // Numbers the reveal marks of this machine (a resource).
 struct RevealCount {

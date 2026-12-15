@@ -43,8 +43,8 @@ public:
     }
 
     void die(engine_api::Entity victim, CombatFaction faction, std::optional<engine_api::Entity> killer) {
-        gameplay_api::write_message(app.world(), gameplay_api::CombatantDied{
-                                                     .victim = victim, .faction = faction, .killer = killer});
+        gameplay_api::write_message(
+            app.world(), gameplay_api::CombatantDied{.victim = victim, .faction = faction, .killer = killer});
         app.run_fixed_tick();
     }
 
