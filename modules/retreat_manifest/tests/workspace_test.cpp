@@ -10,6 +10,8 @@
 #include <fstream>
 #include <string>
 
+#include "retreat_manifest/dependencies.hpp"
+
 namespace retreat::modules_manifest {
 namespace {
 
@@ -68,6 +70,16 @@ TEST(Workspace, APortedModuleHasItsSourceAndDependenciesChecked) {
     EXPECT_TRUE(report.modules[0].has_library);
     // The glm include, the command listed but not registered, the one registered but not listed, and the other folder.
     EXPECT_EQ(report.problems.size(), 4U) << problems;
+}
+
+// The engine's client and server are for a module's tests (health over the network), never for the module.
+TEST(Workspace, OnlyTestsMayUseTheNetworkHarness) {
+    const std::string cmake =
+        "target_link_libraries(demo PUBLIC retreat_engine_netcore)\n"
+        "target_link_libraries(demo_test PRIVATE retreat_engine_netcore)";
+    EXPECT_EQ(check_link_libraries("demo", cmake, module_dependencies()).size(), 1U);
+    EXPECT_EQ(check_includes("demo", "#include \"retreat_engine_netcore/harness.hpp\"", module_dependencies()).size(),
+              1U);
 }
 
 TEST(RealModules, AWrongRootIsAPlainError) {

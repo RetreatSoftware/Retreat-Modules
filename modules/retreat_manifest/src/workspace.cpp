@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include "retreat_manifest/dependencies.hpp"
 #include "retreat_manifest/validate.hpp"
@@ -85,7 +86,9 @@ namespace fs = std::filesystem;
     }
     std::string source = check_folder_sources(directory / "include", who, allowed, problems);
     source += check_folder_sources(directory / "src", who, allowed, problems);
-    static_cast<void>(check_folder_sources(directory / "tests", who, allowed, problems));
+    std::vector<std::string_view> in_tests(allowed.begin(), allowed.end());
+    std::ranges::copy(test_only_dependencies(), std::back_inserter(in_tests));
+    static_cast<void>(check_folder_sources(directory / "tests", who, in_tests, problems));
     return source;
 }
 

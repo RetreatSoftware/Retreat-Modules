@@ -61,7 +61,8 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   (native presets). A folder with only `module.json` is a module not ported yet (`LoadedModule::has_library` false).
   Once it has a `CMakeLists.txt` its source is checked: ids registered with `register_command(app, "area.verb", ...)`
   and `register_action(app, {.id = "name", ...})` as **string literals at the call**, `void install_<id>(...)` defined,
-  and only allowed libraries linked and included (`retreat_manifest/src/dependencies.cpp`: contracts, kits, CoreSDK
+  and only allowed libraries linked and included (a module's `tests/` and `_test` target may also use the engine's
+  `retreat_engine_netcore`, `_net` and `_core`, for `NetHarness`, decided 2026-12-14, task MA3; `retreat_manifest/src/dependencies.cpp`: contracts, kits, CoreSDK
   math and RNG, `retreat_engine_store` and `retreat_engine_nav` (where C++ keeps the records and the navigation grid of
   the Rust `retreat_engine_api`), `nlohmann_json`, GoogleTest; a new one is a decision recorded there). Each module's own test calls
   `install_<id>` through its header: the scan cannot prove the namespace.
