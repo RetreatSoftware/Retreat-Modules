@@ -1,6 +1,7 @@
 // The ranged module's tuning numbers (port of the config in `lib.rs`).
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <optional>
 #include <string>

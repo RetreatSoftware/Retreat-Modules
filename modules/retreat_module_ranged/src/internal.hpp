@@ -22,9 +22,10 @@ struct RangedInputMemory {
     combat_kit::PressMemory attack;
 };
 
-// Heard (shot count, bolt count) by body name (a resource).
+// Heard (shot count, bolt count) by body name, with the entity they were heard from: a different entity of that name
+// is a first sight again (a resource).
 struct RangedSoundsSeen {  // NOLINT(bugprone-exception-escape): the implicit move of std::map may allocate
-    std::map<std::string, std::pair<std::uint32_t, std::uint32_t>, std::less<>> counts;
+    std::map<std::string, std::pair<engine_api::Entity, std::pair<std::uint32_t, std::uint32_t>>, std::less<>> counts;
 };
 
 // The bow or staff in `body`'s main hand: its name and profile.

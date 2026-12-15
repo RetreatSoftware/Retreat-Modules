@@ -222,7 +222,8 @@ void cancel_shots_of_the_hurt(World& world) {
         if (hit.amount == 0) {
             continue;
         }
-        auto* state = world.try_get<RangedState>(hit.target);
+        auto* state =
+            world.has<engine_api::RetiredEntity>(hit.target) ? nullptr : world.try_get<RangedState>(hit.target);
         if (state != nullptr && state->pending.has_value()) {
             state->pending.reset();
         }

@@ -32,15 +32,15 @@ void play_shot_sounds(engine_api::World& world) {
             const std::string name(*world.name_of(entity));
             const std::pair<std::uint32_t, std::uint32_t> now{state.shots, state.bolts};
             const auto found = heard.find(name);
-            if (found == heard.end()) {
-                heard.emplace(name, now);
+            if (found == heard.end() || found->second.first != entity) {
+                heard.insert_or_assign(name, std::pair{entity, now});
                 return;
             }
-            const auto before = found->second;
+            const auto before = found->second.second;
             if (now.first <= before.first) {
                 return;
             }
-            found->second = {now.first, std::max(now.second, before.second)};
+            found->second.second = {now.first, std::max(now.second, before.second)};
             const bool bolt = now.second > before.second;
             const auto& cue = bolt ? config.bolt_sound : config.bow_sound;
             if (cue.has_value()) {

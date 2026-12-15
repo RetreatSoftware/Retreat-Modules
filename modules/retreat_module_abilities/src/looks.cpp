@@ -7,6 +7,7 @@
 #include "internal.hpp"
 #include "retreat_combat_kit/readout.hpp"
 #include "retreat_combat_kit/who.hpp"
+#include "retreat_coresdk_math/scalar.hpp"
 #include "retreat_engine_api/input_actions.hpp"
 #include "retreat_engine_api/net.hpp"
 #include "retreat_engine_api/render_smoothing.hpp"
@@ -81,7 +82,8 @@ void show_readout(engine_api::World& world) {
                 if (wait == 0) {
                     text += std::format("{} {}", keys[index], name);
                 } else {
-                    text += std::format("{} {} ({} s)", keys[index], name, std::ceil(static_cast<float>(wait) * tick));
+                    text += std::format("{} {} ({} s)", keys[index], name,
+                                        coresdk_math::to_i32_truncated(std::ceil(static_cast<float>(wait) * tick)));
                 }
             }
         }

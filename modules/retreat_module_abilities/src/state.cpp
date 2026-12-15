@@ -31,19 +31,21 @@ void attach_state(engine_api::World& world) {
 void advance_timers(engine_api::World& world) {
     world.for_each_named_in_name_order<gameplay_api::AbilityCooldowns>(
         [&](engine_api::Entity entity, gameplay_api::AbilityCooldowns& state) {
-            if (!world.has<engine_api::RetiredEntity>(entity) && !state.cooldowns.empty()) {
-                state.advance();
-            }
-        });
-    world.for_each_named_in_name_order<gameplay_api::ActiveBuffs>(
-        [&](engine_api::Entity entity, gameplay_api::ActiveBuffs& buffs) {
-            if (world.has<engine_api::RetiredEntity>(entity) || buffs.buffs.empty()) {
+            if (world.has<engine_api::RetiredEntity>(entity)) {
                 return;
             }
-            for (gameplay_api::Buff& buff : buffs.buffs) {
+            if (!state.cooldowns.empty()) {
+                state.advance();
+            }
+            // Buffs count down only on bodies that cast (as in Rust).
+            auto* buffs = world.try_get<gameplay_api::ActiveBuffs>(entity);
+            if (buffs == nullptr || buffs->buffs.empty()) {
+                return;
+            }
+            for (gameplay_api::Buff& buff : buffs->buffs) {
                 buff.ticks_left = buff.ticks_left > 0 ? buff.ticks_left - 1 : 0;
             }
-            std::erase_if(buffs.buffs, [](const gameplay_api::Buff& buff) { return buff.ticks_left == 0; });
+            std::erase_if(buffs->buffs, [](const gameplay_api::Buff& buff) { return buff.ticks_left == 0; });
         });
 }
 

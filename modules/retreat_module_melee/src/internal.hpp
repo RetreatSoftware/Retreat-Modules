@@ -31,9 +31,10 @@ struct MeleeInputMemory {
     std::optional<bool> guard_asked;
 };
 
-// Heard swing counts by body name (a resource).
+// Heard swing counts by body name, with the entity they were heard from: a different entity of that name (a body that
+// came back or was replaced) is a first sight again (a resource).
 struct MeleeSoundsSeen {  // NOLINT(bugprone-exception-escape): the implicit move of std::map may allocate
-    std::map<std::string, std::uint32_t, std::less<>> swings;
+    std::map<std::string, std::pair<engine_api::Entity, std::uint32_t>, std::less<>> swings;
 };
 
 // The melee weapon `body` swings: its main-hand melee weapon, bare hands when it holds none, or empty when it holds a

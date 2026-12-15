@@ -27,14 +27,14 @@ void play_swing_sounds(engine_api::World& world) {
             }
             const std::string name(*world.name_of(entity));
             const auto found = heard.find(name);
-            if (found == heard.end()) {
-                heard.emplace(name, state.swings);
+            if (found == heard.end() || found->second.first != entity) {
+                heard.insert_or_assign(name, std::pair{entity, state.swings});
                 return;
             }
-            if (state.swings <= found->second) {
+            if (state.swings <= found->second.second) {
                 return;
             }
-            found->second = state.swings;
+            found->second.second = state.swings;
             if (config.swing_sound.has_value()) {
                 sounds.play(config.swing_sound->event(std::format("swing/{}/{}", name, state.swings), state.last_origin,
                                                       gameplay_api::event_time(client, player)));
