@@ -41,6 +41,7 @@ void keep_entrances(api::World& world) {
         }
         const auto entity = world.spawn_named(entrance_entity_name(entrance));
         if (!entity) {
+            report_spawn_failure(entrance_entity_name(entrance), entity.error());
             continue;
         }
         world.add<EntranceOf>(*entity, EntranceOf{.name = entrance.name});
@@ -63,6 +64,7 @@ void announce_arrival(api::World& world, const gameplay_api::DungeonEntrance& en
     const auto number = ++world.resource<ArrivalCount>().count;
     const auto entity = world.spawn_named("arrival_" + std::to_string(number));
     if (!entity) {
+        report_spawn_failure("arrival_" + std::to_string(number), entity.error());
         return;
     }
     world.add<api::NetPose>(*entity, api::NetPose{.translation = entrance.feet});

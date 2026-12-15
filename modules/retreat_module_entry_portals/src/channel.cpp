@@ -98,6 +98,8 @@ void cancel_channel(api::World& world, api::Entity body, std::string_view text) 
 void run_channels(api::World& world) {
     const bool authority = gameplay_api::is_authority(world);
     std::vector<std::pair<api::Entity, Channel>> channels;
+    // Retired bodies only, as in Rust (`Without<RetiredEntity>`): a body marked `RemoveNetEntity` still completes its
+    // trip. extraction_portals also skips those, as its Rust code does; the two crates differ, the port keeps both.
     world.for_each_named_in_name_order<const Channel>([&](api::Entity entity, const Channel& channel) {
         if (!world.has<api::RetiredEntity>(entity) && is_entry_action(channel.action)) {
             channels.emplace_back(entity, channel);

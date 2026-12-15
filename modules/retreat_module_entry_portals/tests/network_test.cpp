@@ -19,6 +19,11 @@ namespace api = engine_api;
 using gameplay_api::Vec3;
 
 void portals_game(api::App& app) {
+    // Protection lasts longer than any test, so a protection that is gone after leaving was removed by the leave, not
+    // run out.
+    EntryPortalsConfig config;
+    config.protection_seconds = 60.0F;
+    app.insert_resource(config);
     install_entry_portals(app);
     testing::insert_map(app.world());
 }
@@ -26,6 +31,9 @@ void portals_game(api::App& app) {
 struct Session {
     engine_netcore::NetHarness harness;
     std::uint32_t id = 0;
+    // How many teleports the server's physics step would have run: the trip itself, which cannot be read from the body
+    // afterwards because `run` removes each teleport the way the physics step does.
+    std::uint32_t teleports_seen = 0;
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
@@ -61,6 +69,7 @@ struct Session {
             harness.step();
             api::World& world = harness.server_app().world();
             world.for_each_unordered<api::PhysicsTeleport>([&](api::Entity entity, api::PhysicsTeleport& teleport) {
+                ++teleports_seen;
                 world.get<api::Transform>(entity).translation = teleport.position;
                 world.get<api::NetPose>(entity).translation = teleport.position;
             });
@@ -83,6 +92,14 @@ struct Session {
     }
     [[nodiscard]] bool channeling_on(api::App& app) {
         return app.world().has<gameplay_api::Channel>(body_on(app));
+    }
+    [[nodiscard]] std::string channel_notice_on(api::App& app) {
+        const auto* notice = app.world().try_get<const gameplay_api::ChannelNotice>(body_on(app));
+        return notice == nullptr ? std::string{} : notice->text;
+    }
+    [[nodiscard]] std::string portal_notice_on(api::App& app) {
+        const auto* notice = app.world().try_get<const PortalNotice>(body_on(app));
+        return notice == nullptr ? std::string{} : notice->text;
     }
     [[nodiscard]] std::size_t entrances_seen(api::App& app) {
         std::size_t found = 0;
@@ -128,7 +145,7 @@ TEST_P(PortalsNetwork, EnteringAndLeavingAgreeBetweenTheServerAndTheClient) {
     EXPECT_FALSE(client.world().has<gameplay_api::Protection>(session.body_on(client)));
 }
 
-TEST_P(PortalsNetwork, ADisconnectInTheMiddleOfAChannelLeavesTheServerConsistent) {
+TEST_P(PortalsNetwork, ADisconnectInTheMiddleOfAChannelDoesNotStopIt) {
     Session session(GetParam());
     api::App& server = session.harness.server_app();
     session.harness.client(0).queue_input("portal.enter");
@@ -136,13 +153,48 @@ TEST_P(PortalsNetwork, ADisconnectInTheMiddleOfAChannelLeavesTheServerConsistent
     ASSERT_TRUE(session.channeling_on(server));
     session.harness.client(0).close(session.harness.client_app(0).world());
     session.run(300);
-    // This game has no module that removes a leaver's body, so the body finishes its trip: whole or not at all, never
-    // a channel that stays or a half trip.
+    // As in Rust, the channel belongs to the body, not to the connection: this game has no module that removes a
+    // leaver's body (`player_spawn` does that in a game), so the trip completes, once.
     EXPECT_FALSE(session.channeling_on(server));
-    const auto area = session.area_on(server);
-    EXPECT_TRUE(area == "dungeon" || area == "city") << area;
-    EXPECT_EQ(session.trips_on(server), area == "dungeon" ? 1U : 0U);
-    EXPECT_EQ(server.world().has<gameplay_api::Protection>(session.body_on(server)), area == "dungeon");
+    EXPECT_EQ(session.area_on(server), "dungeon");
+    EXPECT_EQ(session.trips_on(server), 1U);
+    EXPECT_EQ(session.teleports_seen, 1U);
+    EXPECT_TRUE(server.world().has<gameplay_api::Protection>(session.body_on(server)));
+}
+
+TEST_P(PortalsNetwork, PressingTheKeyAgainInTheMiddleCancelsOnBothMachinesWithNoTrip) {
+    Session session(GetParam());
+    api::App& server = session.harness.server_app();
+    api::App& client = session.harness.client_app(0);
+    session.harness.client(0).queue_input("portal.interact");
+    session.run(40);
+    ASSERT_TRUE(session.channeling_on(server));
+    session.harness.client(0).queue_input("portal.interact");
+    session.run(300);
+    EXPECT_FALSE(session.channeling_on(server));
+    EXPECT_FALSE(session.channeling_on(client));
+    EXPECT_EQ(session.channel_notice_on(server), "Cancelled");
+    EXPECT_EQ(session.channel_notice_on(client), "Cancelled") << "the client is told why";
+    EXPECT_EQ(session.area_on(server), "city");
+    EXPECT_EQ(session.teleports_seen, 0U);
+    EXPECT_EQ(session.trips_on(server), 0U);
+}
+
+TEST_P(PortalsNetwork, LeavingAfterTheWayOutClosedIsRefusedAndTheClientSeesTheNotice) {
+    Session session(GetParam());
+    api::App& server = session.harness.server_app();
+    api::App& client = session.harness.client_app(0);
+    session.harness.client(0).queue_input("portal.enter");
+    session.run(300);
+    ASSERT_EQ(session.area_on(server), "dungeon");
+    session.run(400);  // more than the 5 s way out
+    const auto before = session.teleports_seen;
+    session.harness.client(0).queue_input("portal.leave");
+    session.run(300);
+    EXPECT_EQ(session.area_on(server), "dungeon") << "no way out any more";
+    EXPECT_EQ(session.teleports_seen, before);
+    EXPECT_EQ(session.portal_notice_on(server), "The way out is closed");
+    EXPECT_EQ(session.portal_notice_on(client), "The way out is closed") << "the refusal reaches the client";
 }
 
 TEST_P(PortalsNetwork, ABodyRemovedInTheMiddleOfAChannelMakesNoTrip) {
@@ -154,6 +206,7 @@ TEST_P(PortalsNetwork, ABodyRemovedInTheMiddleOfAChannelMakesNoTrip) {
     // What `player_spawn` does when a player leaves a safe area: the body goes at once.
     server.world().add<api::RemoveNetEntity>(session.body_on(server));
     session.run(300);
+    EXPECT_EQ(session.teleports_seen, 0U);
     EXPECT_EQ(session.entrances_seen(server), 1U) << "the permanent entrance is untouched";
     server.world().for_each_unordered<const gameplay_api::Announcement>([&](api::Entity entity,
                                                                             const gameplay_api::Announcement&) {
