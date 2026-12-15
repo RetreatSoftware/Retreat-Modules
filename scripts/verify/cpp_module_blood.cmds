@@ -1,0 +1,17 @@
+# modules: blood
+# Blood on the preview app, default numbers: a spray of drops where a body with health loses points. `preview.body` makes
+# a body with health, `preview.hurt` takes points from it. Expected picture: cpp_blood_spray (drops falling at the body).
+preview.body victim 12 0.9 12
+camera.set_position sandbox_camera 15 1.8 15
+camera.look_at sandbox_camera 12 1 12
+wait 3
+assert.blood_sprays 0
+preview.hurt victim 10
+wait 6
+assert.blood_sprays 1
+snapshot cpp_blood_spray
+wait 100
+preview.hurt victim 10
+wait 2
+assert.blood_sprays 2
+quit

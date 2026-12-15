@@ -1,0 +1,31 @@
+# modules: ranged
+# Ranged on the preview app, default numbers: a bow shot flies 45 m/s to a dummy 10 m ahead and hurts it once; a staff
+# bolt costs mana. Expected pictures: cpp_ranged_arrow (an arrow in flight), cpp_ranged_bolt (a bolt in flight).
+preview.hero 1 100 100
+preview.dummy dummy 12 0.9 2
+camera.set_position sandbox_camera 17 2 9
+camera.look_at sandbox_camera 12 1 7
+preview.arm bow
+ranged.shoot 0 0
+wait 3
+assert.ranged_shots player_1 1
+assert.projectiles 1
+snapshot cpp_ranged_arrow
+wait 30
+assert.projectiles 0
+assert.preview_hits 1 10
+# The bow takes 0.5 s between shots; a shot into the open ends at its reach.
+ranged.shoot 3.14159 0
+wait 80
+assert.projectiles 0
+assert.ranged_shots player_1 2
+assert.preview_hits 1 10
+preview.arm staff
+ranged.shoot 0 0
+wait 4
+assert.projectiles 1
+snapshot cpp_ranged_bolt
+wait 60
+assert.projectiles 0
+assert.preview_hits 2 20
+quit
