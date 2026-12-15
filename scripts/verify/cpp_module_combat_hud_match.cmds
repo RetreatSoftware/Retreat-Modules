@@ -1,5 +1,6 @@
 # modules: arena,player_spawn,character_movement,third_person_camera,character_visuals,health,match,rifle,combat_hud
 # Port of Retreat-Arena scripts/verify/match.cmds (C++ module preview app).
+# The preview runs the match module with its default numbers (300 s, 10 s result), not the arena game's 180 s and 8 s; the asserted clock values follow.
 # The match on one machine, with a shortened clock: timer, kill feed, scoreboard on Tab, winner,
 # restart (scores, health, ammo, positions), then a scoreboard for eight players.
 # Run from the repository root.
@@ -14,7 +15,7 @@ wait_until 600 assert.visual_ready player_0
 wait_until 600 assert.visual_ready player_1
 wait 80
 assert.match_running
-assert.match_clock 170 180
+assert.match_clock 290 300
 assert.hud_shown hud_match_clock true
 assert.hud_shown hud_match_banner false
 assert.hud_shown hud_match_score_head false
@@ -53,7 +54,7 @@ wait 8
 assert.match_finished
 assert.match_winner 0
 assert.hud_text hud_match_banner Red wins
-assert.hud_text hud_match_clock Next match in 8
+assert.hud_text hud_match_clock Next match in 10
 assert.hud_text hud_match_score_row0 > Red 1 1 0
 # Nobody shoots while the result is shown.
 input.tap MouseLeft
@@ -65,7 +66,7 @@ snapshot match_result
 match.set_clock 0.05
 wait 8
 assert.match_running
-assert.match_clock 179 180
+assert.match_clock 299 300
 assert.match_score 0 0
 assert.match_score 1 0
 assert.health 0 100
