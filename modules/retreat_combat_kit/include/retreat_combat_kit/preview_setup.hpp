@@ -155,6 +155,11 @@ inline engine_api::CommandResult arm_command(engine_api::World& world, const eng
     if (!solo) {
         return std::unexpected(args.failure("run preview.hero first"));
     }
+    // `equip` numbers an item by its slot, so what is worn there now leaves first.
+    if (const auto worn =
+            world.find_by_name(std::format("item_{}", gameplay_api::equip_slot_index(base->slots.front()) + 1ULL))) {
+        world.despawn(*worn);
+    }
     testing::equip(world, {.value = std::format("hero-{}", solo->value)}, *solo, *base_id, base->slots.front());
     return engine_api::CommandOutcome::proceed();
 }
