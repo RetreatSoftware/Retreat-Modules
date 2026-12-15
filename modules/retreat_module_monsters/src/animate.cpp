@@ -12,7 +12,7 @@ namespace {
 
 namespace math = coresdk_math;
 
-// Rust's `f32::rem_euclid`: the remainder of `value / length`, never negative. Not the libm remainder (libm is banned in
+// Rust's `f32::rem_euclid`: the remainder of `value / length`, never negative. No libm remainder (banned in
 // simulation code); clip phases are small, so the floor of the quotient is exact.
 float rem_euclid(float value, float length) {
     const float quotient = static_cast<float>(math::to_i32_floor(value / length));
