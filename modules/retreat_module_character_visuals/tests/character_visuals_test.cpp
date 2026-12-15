@@ -165,6 +165,10 @@ TEST(CharacterVisuals, FlatColorsReplaceTheTextureWhenTheGameAsks) {
     EXPECT_TRUE(game.has<engine_api::EntityColorFlat>(entity));
 }
 
+TEST(CharacterVisuals, TheDefaultSmoothingIsTheEngines) {
+    EXPECT_EQ(CharacterVisualsConfig{}.smoothing.half_life, 0.08F);
+}
+
 TEST(CharacterVisuals, AnInvalidConfigIsRefusedAtStartup) {
     CharacterVisualsConfig config;
     config.run_from = 0.0F;
