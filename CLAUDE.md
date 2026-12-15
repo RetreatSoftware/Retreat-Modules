@@ -70,6 +70,15 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   `find_by_name`, which fails on a retired and a live entity of one name); `add`/`remove` happen at once (Rust queued
   them), so do not keep a component reference across them.
 
+- **Monsters (decided 2026-12-15, task MB6).** `modules/retreat_module_monsters/` ports the Rust crate file by file
+  (data headers, pure rules, simulation systems, render systems, `commands*.cpp`, `install_looks.cpp`). There is no C++
+  logging API: a problem the Rust build logged is `report_problem` (`src/report.hpp`, stderr). A test or game inserts
+  `SimulationSeed` next to `SimulationRng` (a drop without it is skipped with an error). Render state is keyed by entity
+  name (the World does not allow `Entity` as a long-lived key). `life.hpp` is public (`drop_stream`, `split_xp`) so tests
+  need no relative include. Tests: `tests/golden_test.cpp` replays `migration/reference/monsters.json` (native only;
+  trig floats within 4 ulps), `network_test.cpp` uses `NetHarness` and prints the tick cost of 400 monsters, the
+  preview is `preview/preview.cpp` with `scripts/verify/cpp_module_monsters.cmds`.
+
 ### Crawler vitals, health, progression, HUD, minimap, music (C++; migration task MB5, 2026-12-15)
 
 - **Ported:** `crawler_health`, `vitals`, `progression`, `death_return`, `crawler_hud`, `minimap`, `music`: same ids, commands, record
