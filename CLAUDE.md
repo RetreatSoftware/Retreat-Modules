@@ -23,6 +23,13 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   PC (`C:/retreat-tools/engine/<12 hex>`; `RETREAT_ENGINE_CACHE` moves it). `coresdk.pin` must equal the pinned
   engine's `engine/coresdk.pin` (configure fails otherwise), so bump them in order CoreSDK, engine, here.
   `RETREAT_ENGINE_DIR=<engine checkout>` overrides the engine pin while developing; a check queue run refuses it.
+- **Module preview app** (decided 2026-12-14, task MA1): `modules/retreat_preview` builds `retreat_modules_preview`,
+  the Engine Sandbox plus the modules a run selects. A module takes part by adding
+  `modules/retreat_module_<id>/preview/preview.cpp` defining `void retreat::preview::preview_<id>(engine_api::App&)`
+  (install the module and any config or demo setup its scripts need). Its scripts are
+  `scripts/verify/cpp_module_<name>.cmds` with a first-lines header `# modules: a,b` (install order; `--modules` /
+  `?modules=` override it). CMake and the gate list find both by glob (native at medium, browser WebGPU and WebGL2 at
+  high), so adding a module edits no shared file.
 - **Namespace** `retreat::modules_<part>`; a contract or kit library's is its own name without the prefix
   (`retreat::gameplay_api`, `retreat::weapon_kit`, `retreat::combat_kit`).
 - **Checks.** `node scripts/verify/all.mjs` (CoreSDK's pattern: runner from the sibling engine checkout; the Rust gates

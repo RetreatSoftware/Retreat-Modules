@@ -10,11 +10,11 @@
 // The C++ gates use `scripts/cpp/cpp.mjs` (the shim of CoreSDK's tool) building in `modules/build/`. The Rust gates
 // are those of the frozen crates and are skipped when no Rust input changed. Check logs land in `target/checks/`.
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { CPP_SIMULATION_FOLDERS, CPP_SIMULATION_MATH } from "./cpp_lists.mjs";
+import { CPP_SIMULATION_FOLDERS, CPP_SIMULATION_MATH, CPP_VERIFY_SCRIPTS } from "./cpp_lists.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = resolve(SELF, "..", "..", "..");
@@ -36,6 +36,26 @@ function checksFolder() {
 const load = (file) => import(pathToFileURL(join(checksFolder(), file)).href);
 const { cppGates } = await load("cpp_gates.mjs");
 
+/** The engine checkout the C++ build compiles (`modules/retreat_deps.cmake`): its web scripts and sandbox assets. */
+function engineFolder() {
+  if (process.env.RETREAT_ENGINE_DIR) return resolve(process.env.RETREAT_ENGINE_DIR);
+  const commit = readFileSync(join(ROOT, "modules", "engine.pin"), "utf8").match(/^commit\s+([0-9a-f]{40})/m)?.[1];
+  if (!commit) throw new Error("modules/engine.pin has no `commit <40 hex>` line");
+  return join(process.env.RETREAT_ENGINE_CACHE ?? "C:/retreat-tools/engine", commit.slice(0, 12));
+}
+
+const ENGINE = engineFolder().replaceAll("\\", "/");
+/** The module preview app (`modules/retreat_preview/`), in its build folder; a script selects modules with `# modules:`. */
+const CPP_APP = "modules/build/native-debug/retreat_preview/retreat_modules_preview.exe";
+
+/** One preview script in the web build of the app, on one graphics backend. */
+const cppBrowserCheck = (stem, backend) => ({
+  name: `cpp_browser:${stem}:${backend}`,
+  pool: "browser",
+  needs: ["cpp_web_page"],
+  run: ["node", `${ENGINE}/scripts/web/run_in_browser.mjs`, `scripts/verify/${stem}.cmds`, "--web-dir", "target/web_cpp", "--snapshot-dir", `target/snapshots/web_cpp_${stem}_${backend}`, "--timeout", "600", "--query", `gpu=${backend}`],
+});
+
 export const RUST_GATES = ["fmt", "test", "clippy", "manifests", "wasm32"];
 
 export const GATES = [
@@ -45,7 +65,9 @@ export const GATES = [
   { name: "manifests", pool: "cargo", uses: ["target-debug"], run: ["cargo", "run", "-q", "-p", "retreat_manifest", "--bin", "check_manifests", "."] },
   // No web build here, so the wasm32 check runs in every full check too.
   { name: "wasm32", pool: "cargo", mode: "both", uses: ["target-wasm32-debug"], run: ["cargo", "check", "--workspace", "--target", "wasm32-unknown-unknown"] },
-  ...cppGates({ simulationMath: CPP_SIMULATION_MATH, simulationFolders: CPP_SIMULATION_FOLDERS }),
+  ...cppGates({ verify: CPP_VERIFY_SCRIPTS, app: CPP_APP, simulationMath: CPP_SIMULATION_MATH, simulationFolders: CPP_SIMULATION_FOLDERS }),
+  { name: "cpp_web_page", pool: "tool", minRisk: "high", needs: ["cpp_web"], run: ["node", `${ENGINE}/scripts/web/build_web.mjs`, "--cpp", "web-dev", "--app", "retreat_modules_preview", "--title", "Retreat Module Preview", "--build-dir", "modules/build/web-dev/retreat_preview", "--assets", `${ENGINE}/sandbox/assets`, "--no-build"] },
+  ...CPP_VERIFY_SCRIPTS.flatMap((stem) => [cppBrowserCheck(stem, "webgpu"), cppBrowserCheck(stem, "webgl2")]),
 ];
 
 if (process.argv[1] && resolve(process.argv[1]) === SELF) {

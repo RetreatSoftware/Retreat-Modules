@@ -1,6 +1,16 @@
 // The C++ lists of the gate list (`all.mjs`): what a C++ task adds to. In their own file so that adding a library
 // is not a Rust input (the engine's `scripts/checks/rust_inputs.mjs`).
 
+import { readdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** Module preview scripts (`scripts/verify/cpp_module_*.cmds`): found by glob, so a module task adds only its own files. */
+export const CPP_VERIFY_SCRIPTS = readdirSync(dirname(fileURLToPath(import.meta.url)))
+  .filter((name) => name.startsWith("cpp_module_") && name.endsWith(".cmds"))
+  .map((name) => name.slice(0, -".cmds".length))
+  .sort();
+
 /** C++ simulation code: it may not call libm (gate `cpp_libm`). A new library that runs in the simulation is added here. */
 export const CPP_SIMULATION_FOLDERS = [
   "modules/retreat_combat_kit",

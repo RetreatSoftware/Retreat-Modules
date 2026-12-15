@@ -1,0 +1,11 @@
+# The module preview app with no module selected: the Engine Sandbox's scene, toolbar and stand-in menu.
+# Run: retreat_modules_preview --headless --commands scripts/verify/cpp_module_preview.cmds
+# A module's script starts its header with `# modules: a,b` (retreat_preview/include/retreat_preview/preview.hpp).
+# Expected pictures: cpp_preview: the cube on the green plane and the toolbar. cpp_preview_menu: the "Paused" column.
+wait 8
+snapshot cpp_preview
+input.tap Escape
+wait 2
+assert.ui_panel_state pause_menu shown
+snapshot cpp_preview_menu
+quit

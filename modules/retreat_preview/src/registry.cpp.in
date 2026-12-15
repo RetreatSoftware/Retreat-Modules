@@ -1,0 +1,13 @@
+// Generated from registry.cpp.in by retreat_preview/CMakeLists.txt. Do not edit.
+#include "retreat_preview/preview.hpp"
+
+namespace retreat::preview {
+
+@RETREAT_PREVIEW_DECLARATIONS@
+const std::vector<Preview>& all_previews() {
+    static const std::vector<Preview> previews{
+@RETREAT_PREVIEW_ENTRIES@    };
+    return previews;
+}
+
+}  // namespace retreat::preview
