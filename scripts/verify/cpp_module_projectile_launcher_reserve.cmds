@@ -1,0 +1,34 @@
+# modules: arena,player_spawn,character_movement,third_person_camera,character_visuals,health,match,rifle,projectile_launcher,inventory,combat_hud
+# Port of Retreat-Arena scripts/verify/rockets_reserve.cmds (C++ module preview app).
+# Rockets are limited by what is carried: fired into the sky until none is left, in the magazine
+# or in the reserve. Run from the repository root.
+# Run: retreat_modules_preview --headless --commands scripts/verify/cpp_module_projectile_launcher_reserve.cmds
+# Expected pictures: see the snapshot names below; compare with Retreat-Arena migration/reference/scripts/verify/rockets_reserve.
+arena.load graybox
+shoulder.follow sandbox_camera
+spawn.solo 0
+wait_until 600 assert.visual_ready player_0
+wait 80
+# Given here, whether or not this game also places the launcher on its map.
+inventory.grant 0 launcher 1
+inventory.grant 0 rockets 8
+wait 3
+assert.hud_text hud_ammo_launcher Rockets 4/4 +8
+input.capture_cursor
+wait 2
+movement.look 0 1.3
+wait 5
+input.key_down MouseRight
+wait_until 200 assert.launcher_ammo 0 0
+wait 140
+assert.inventory 0 rockets 4
+wait_until 900 assert.inventory 0 rockets 0
+wait_until 600 assert.launcher_ammo 0 0
+wait 200
+assert.launcher_ammo 0 0
+input.key_up MouseRight
+assert.hud_text hud_ammo_launcher Rockets 0/4 +0
+movement.look 0 -0.1
+wait 3
+snapshot rockets_reserve_empty
+quit
