@@ -1,0 +1,28 @@
+# modules: monsters
+# Monsters on the preview app: a rat, a spitter and a mole at their spots, a stand-in player that the script places.
+# Expected pictures: cpp_monsters_idle (three monsters standing), cpp_monsters_chase (the rat running at the player),
+# cpp_monsters_attack (the mole's telegraph on the ground), cpp_monsters_spit (a glob in flight).
+wait 10
+assert.monsters 3
+assert.monster_mode rat idle
+assert.monster_mode spitter idle
+assert.monster_mode mole idle
+camera.set_position sandbox_camera 0 9 8
+camera.look_at sandbox_camera 0 0 -5
+wait 20
+snapshot cpp_monsters_idle
+preview.player ada 12 12
+wait 5
+assert.monster_mode rat idle
+preview.place ada -4 -2
+wait_until 200 assert.monster_mode rat chase
+wait 20
+snapshot cpp_monsters_chase
+wait_until 400 assert.monster_mode rat windup
+wait_until 200 assert.monster_mode mole special
+wait 40
+snapshot cpp_monsters_attack
+wait_until 400 assert.monster_mode spitter windup
+wait 24
+snapshot cpp_monsters_spit
+quit
