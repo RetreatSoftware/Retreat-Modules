@@ -1,0 +1,25 @@
+#include "retreat_module_vitals/regen.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace retreat::modules_vitals {
+
+std::uint32_t milli_per_tick(float per_second, engine_api::DurationNs tick_ns) {
+    constexpr engine_api::DurationNs ns_per_second = 1'000'000'000;
+    const float seconds = static_cast<float>(tick_ns / ns_per_second) +
+                          static_cast<float>(tick_ns % ns_per_second) / static_cast<float>(ns_per_second);
+    const float milli_float = static_cast<float>(gameplay_api::milli);
+    return static_cast<std::uint32_t>(std::round(per_second * milli_float * seconds));
+}
+
+void regenerate(gameplay_api::Vitals& vitals, std::uint32_t stamina_milli, std::uint32_t mana_milli) {
+    if (vitals.stamina_rest_ticks > 0) {
+        --vitals.stamina_rest_ticks;
+    } else {
+        vitals.stamina_milli = std::min(vitals.stamina_milli + stamina_milli, vitals.stamina_max * gameplay_api::milli);
+    }
+    vitals.mana_milli = std::min(vitals.mana_milli + mana_milli, vitals.mana_max * gameplay_api::milli);
+}
+
+}  // namespace retreat::modules_vitals
