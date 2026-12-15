@@ -67,6 +67,8 @@ export const GATES = [
   { name: "wasm32", pool: "cargo", mode: "both", uses: ["target-wasm32-debug"], run: ["cargo", "check", "--workspace", "--target", "wasm32-unknown-unknown"] },
   ...cppGates({ verify: CPP_VERIFY_SCRIPTS, app: CPP_APP, simulationMath: CPP_SIMULATION_MATH, simulationFolders: CPP_SIMULATION_FOLDERS }),
   { name: "cpp_web_page", pool: "tool", minRisk: "high", needs: ["cpp_web"], run: ["node", `${ENGINE}/scripts/web/build_web.mjs`, "--cpp", "web-dev", "--app", "retreat_modules_preview", "--title", "Retreat Module Preview", "--build-dir", "modules/build/web-dev/retreat_preview", "--assets", `${ENGINE}/sandbox/assets`, "--no-build"] },
+  // The character movement of two players, a native and a browser client, on a C++ server (timed: real time).
+  { name: "cpp_net_movement", pool: "timing", minRisk: "high", needs: ["cpp_native", "cpp_web_page"], run: ["node", `${ENGINE}/scripts/verify/cpp_net_game.mjs`, "--app", CPP_APP, "--scenarios", "scripts/verify/cpp_net_movement/scenarios.json"] },
   ...CPP_VERIFY_SCRIPTS.flatMap((stem) => [cppBrowserCheck(stem, "webgpu"), cppBrowserCheck(stem, "webgl2")]),
 ];
 

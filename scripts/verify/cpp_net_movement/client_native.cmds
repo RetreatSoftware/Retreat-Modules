@@ -1,0 +1,18 @@
+# modules: player_spawn,character_movement
+# Scenario "movement" of cpp_net_game.mjs, the native client: its character walks forward on W; the walk is predicted, so
+# the client is ahead of the server while it moves and agrees with it once it has stopped.
+wait_until 3000 assert.net_joined
+wait_until 20000 assert.spawn_count 2
+wait 20
+input.key_down W
+wait 40
+input.key_up W
+wait 120
+net.bodies
+net.states
+net.stats
+snapshot cpp_net_movement_native
+assert.net_bytes_below sent 400000
+assert.net_bytes_below received 400000
+wait_until 6000 assert.tally printed 1
+quit

@@ -1,0 +1,11 @@
+# modules: player_spawn,character_movement,first_person_camera
+# The camera sits at the player's eyes.
+spawn.solo 1
+first_person.follow sandbox_camera
+wait 30
+assert.first_person_eyes sandbox_camera
+snapshot cpp_first_person_eyes
+movement.look 1.0 0.2
+wait 5
+snapshot cpp_first_person_turned
+quit
