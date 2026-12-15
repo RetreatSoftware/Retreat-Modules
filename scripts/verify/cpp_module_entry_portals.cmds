@@ -1,0 +1,25 @@
+# modules: player_spawn,character_movement,third_person_camera,areas,entry_portals
+# Solo player in the city portal: the channel, the arrival at the dungeon's fixed entrance (protected, way out open),
+# the way back out of the entrance. Pictures: cpp_entry_in_city_portal, cpp_entry_channeling, cpp_entry_arrived,
+# cpp_entry_back_in_city.
+spawn.solo 1
+shoulder.follow sandbox_camera
+wait 30
+assert.area 1 city
+assert.entrance_portals 1
+snapshot cpp_entry_in_city_portal
+portal.enter
+wait 60
+snapshot cpp_entry_channeling
+wait 80
+assert.area 1 dungeon
+assert.protected player_1
+assert.way_out player_1 yes
+wait 30
+snapshot cpp_entry_arrived
+portal.leave
+wait 140
+assert.area 1 city
+assert.way_out player_1 no
+snapshot cpp_entry_back_in_city
+quit

@@ -1,0 +1,16 @@
+# modules: player_spawn,character_movement,third_person_camera,areas
+# Solo player: the area name label, moving between the two areas of the demo scene with areas.move.
+# Pictures: cpp_areas_city, cpp_areas_dungeon.
+spawn.solo 1
+shoulder.follow sandbox_camera
+wait 30
+assert.area 1 city
+snapshot cpp_areas_city
+areas.move 1 dungeon
+wait 40
+assert.area 1 dungeon
+snapshot cpp_areas_dungeon
+areas.move 1 city
+wait 40
+assert.area 1 city
+quit

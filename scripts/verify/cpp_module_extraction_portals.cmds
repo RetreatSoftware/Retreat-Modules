@@ -1,0 +1,20 @@
+# modules: player_spawn,character_movement,third_person_camera,areas,extraction_portals
+# Solo player in the dungeon at an extraction portal: it opens, the channel runs, and the character is back in the city.
+# Pictures: cpp_extraction_in_dungeon, cpp_extraction_channeling, cpp_extraction_in_city.
+spawn.solo 1
+shoulder.follow sandbox_camera
+wait 20
+areas.move 1 dungeon
+wait 40
+assert.area 1 dungeon
+extraction.open_only exit_a
+wait 5
+assert.extraction_portals 1
+snapshot cpp_extraction_in_dungeon
+extraction.use
+wait 120
+snapshot cpp_extraction_channeling
+wait 160
+assert.area 1 city
+snapshot cpp_extraction_in_city
+quit
