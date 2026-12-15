@@ -1,0 +1,6 @@
+# Monsters: server-driven enemies, attacks, specials, animation, sounds (CLAUDE.md "C++ modules").
+retreat_add_library(retreat_module_monsters
+    src/attack_data.cpp src/burst.cpp src/commands.cpp src/config.cpp src/decide.cpp src/fighting.cpp src/life.cpp
+    src/mode.cpp src/model_data.cpp src/module.cpp src/shots.cpp src/special_data.cpp src/special_effects.cpp
+    src/special_rules.cpp src/special_tick.cpp src/think.cpp src/tmp_stubs.cpp)
+target_link_libraries(retreat_module_monsters PUBLIC retreat_gameplay_api retreat_combat_kit retreat_engine_nav)
