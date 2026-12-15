@@ -70,6 +70,18 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   `find_by_name`, which fails on a retired and a live entity of one name); `add`/`remove` happen at once (Rust queued
   them), so do not keep a component reference across them.
 
+### Account, party, chat (C++; migration task MB2, 2026-12-15)
+
+- **Ported:** `account`, `party`, `chat`: same ids, commands, records, limits and refusals as the Rust crates. Record
+  compatibility: `retreat_module_account/tests/rust_records_test.cpp` reads `migration/reference/records_account/`.
+- **Differences, on purpose:** notices that repeat what a client typed are cut at 160 bytes (a longer value would not
+  fit one network value); a chat log also drops its oldest lines when it would not fit one network value (long
+  non-ASCII lines); a chat log's `NetPrivateTo` follows its character's player every tick (Rust set it only when a line
+  arrived, so after a takeover the new connection got nothing until then).
+- **Tests of a module with a system in `ui.read_grid_views`** (party, chat) call `add_ui_grid_contract` before the install.
+- **Preview:** `party`'s preview adds a second character `Bea` and `preview.as <player>` (which of the two this machine
+  plays); its script and `chat`'s select `crawler_health` first. `account`'s preview keeps its records in memory.
+
 ### Crawler vitals, health, progression, HUD, minimap, music (C++; migration task MB5, 2026-12-15)
 
 - **Ported:** `crawler_health`, `vitals`, `progression`, `death_return`, `crawler_hud`, `minimap`, `music`: same ids, commands, record
