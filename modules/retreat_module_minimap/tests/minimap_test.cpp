@@ -1,5 +1,5 @@
 // The minimap with only the engine API and the contract libraries (port of tests/minimap/main.rs): where things land
-// on the map, which walls are drawn, the character first, marks of its own area only, hidden without a character.
+// on the map, which walls are drawn, the character last, marks of its own area only, hidden without a character.
 //
 // Rust tests replaced: the_larger_side_fills_the_map_and_the_other_is_centered, walls_are_the_tall_boxes_that_touch_
 // the_area, the_map_shows_the_marks_of_its_area_then_the_character_on_top.
