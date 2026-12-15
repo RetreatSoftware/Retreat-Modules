@@ -393,7 +393,7 @@ CommandResult slot_command(World& world, const CommandArgs& args) {
     if (const auto count = args.expect_count(1); !count) {
         return std::unexpected(count.error());
     }
-    const auto slot = args.parse<std::size_t>(0, "slot (1 to 4)");
+    const auto slot = args.parse<std::uint32_t>(0, "slot (1 to 4)");
     if (!slot) {
         return std::unexpected(slot.error());
     }

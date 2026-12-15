@@ -256,7 +256,7 @@ CommandResult assert_projectiles_command(World& world, const CommandArgs& args) 
     if (const auto count = args.expect_count(1); !count) {
         return std::unexpected(count.error());
     }
-    const auto expected = args.parse<std::size_t>(0, "count");
+    const auto expected = args.parse<std::uint32_t>(0, "count");
     if (!expected) {
         return std::unexpected(expected.error());
     }

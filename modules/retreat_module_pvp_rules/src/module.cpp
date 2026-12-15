@@ -116,7 +116,7 @@ CommandResult assert_seen_command(engine_api::World& world, const CommandArgs& a
     if (const auto count = args.expect_count(1); !count) {
         return std::unexpected(count.error());
     }
-    const auto expected = args.parse<std::size_t>(0, "count");
+    const auto expected = args.parse<std::uint32_t>(0, "count");
     if (!expected) {
         return std::unexpected(expected.error());
     }
@@ -132,7 +132,7 @@ CommandResult assert_reveals_command(engine_api::World& world, const CommandArgs
     if (const auto count = args.expect_count(1); !count) {
         return std::unexpected(count.error());
     }
-    const auto expected = args.parse<std::size_t>(0, "count");
+    const auto expected = args.parse<std::uint32_t>(0, "count");
     if (!expected) {
         return std::unexpected(expected.error());
     }
