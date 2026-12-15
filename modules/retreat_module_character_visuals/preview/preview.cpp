@@ -5,6 +5,7 @@
 
 #include <charconv>
 #include <expected>
+#include <numbers>
 #include <string>
 
 #include "retreat_engine_api/app.hpp"
@@ -34,7 +35,7 @@ modules_character_visuals::CharacterVisualsConfig fox_config() {
     modules_character_visuals::CharacterVisualsConfig config;
     config.model = modules_character_visuals::CharacterModel{.path = "models/Fox.glb",
                                                              .scale = 0.012F,
-                                                             .yaw = 3.14159265F,
+                                                             .yaw = std::numbers::pi_v<float>,
                                                              .idle = clip("Survey", 1.0F, std::nullopt),
                                                              .walk = clip("Walk", 1.0F, 3.0F),
                                                              .run = clip("Run", 1.0F, 7.0F),
