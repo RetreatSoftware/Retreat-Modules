@@ -16,8 +16,8 @@ namespace retreat::modules_melee {
 
 // Plays when a body's swing count passes the highest this machine saw. The first sight is silent (it may be old).
 void play_swing_sounds(engine_api::World& world) {
-    const MeleeConfig& config = world.resource<const MeleeConfig>();
-    const engine_api::NetLocalClient client = world.resource<const engine_api::NetLocalClient>();
+    const auto& config = world.resource<const MeleeConfig>();
+    const auto client = world.resource<const engine_api::NetLocalClient>();
     auto& heard = world.resource<MeleeSoundsSeen>().swings;
     auto& sounds = world.resource<engine_api::SoundEvents>();
     world.for_each_named_in_name_order<const gameplay_api::PlayerId, const MeleeState>(

@@ -43,8 +43,8 @@ void advance_timers(engine_api::World& world) {
 // A raised guard drains stamina; it drops when the stamina is gone, the character died or it reels from a hit (contract
 // HitStun).
 void drain_guards(engine_api::World& world) {
-    const MeleeConfig& config = world.resource<const MeleeConfig>();
-    const engine_api::DurationNs timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
+    const auto& config = world.resource<const MeleeConfig>();
+    const auto timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
     const float seconds = world.resource<const engine_api::FixedTime>().timestep_seconds();
     const std::int32_t drain_rounded = coresdk_math::to_i32_rounded(config.guard_stamina_per_second *
                                                                     static_cast<float>(gameplay_api::milli) * seconds);

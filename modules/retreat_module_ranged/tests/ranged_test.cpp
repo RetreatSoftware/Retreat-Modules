@@ -46,7 +46,7 @@ struct Hits {
 
 void collect(api::World& world) {
     for (const auto& hit : gameplay_api::read_messages<gameplay_api::HitRequested>(world)) {
-        world.resource<Hits>().list.push_back({hit.target, hit.amount, hit.kind});
+        world.resource<Hits>().list.push_back({.target = hit.target, .amount = hit.amount, .kind = hit.kind});
     }
 }
 
@@ -157,6 +157,7 @@ public:
     [[nodiscard]] std::vector<std::pair<std::string, std::string>> heard() {
         std::vector<std::pair<std::string, std::string>> result;
         auto& requests = app.world().resource<api::SoundEvents>().requests;
+        result.reserve(requests.size());
         for (const auto& event : requests) {
             result.emplace_back(event.id, event.path);
         }
@@ -224,7 +225,8 @@ TEST(Ranged, ABowShotAndABoltEachHaveTheirSoundOnce) {
         const char* file;
         const char* what;
     };
-    for (const Case& test : {Case{"bow", "sounds/bow.wav", "bow"}, Case{"staff", "sounds/bolt.wav", "bolt"}}) {
+    for (const Case& test : {Case{.held = "bow", .file = "sounds/bow.wav", .what = "bow"},
+                             Case{.held = "staff", .file = "sounds/bolt.wav", .what = "bolt"}}) {
         RangedApp app(test.held, cues());
         app.tick();
         EXPECT_TRUE(app.heard().empty());

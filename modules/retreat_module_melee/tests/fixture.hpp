@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
@@ -68,7 +69,7 @@ inline std::vector<api::CastHit> towards_rat(api::World& world, const api::ArcCa
     const Vec3 to = at - cast.origin;
     const float distance = coresdk_math::length(to) - 0.4F;
     const float cosine = coresdk_math::dot(cast.forward, to) / coresdk_math::length(to);
-    const bool within = std::acos(std::clamp(cosine, -1.0F, 1.0F)) < 10.0F * 3.14159265F / 180.0F;
+    const bool within = std::acos(std::clamp(cosine, -1.0F, 1.0F)) < 10.0F * std::numbers::pi_v<float> / 180.0F;
     if (distance <= cast.reach && within) {
         return {api::CastHit{
             .entity = *rat, .name = "rat", .distance = distance, .point = at, .normal = {0.0F, 1.0F, 0.0F}}};

@@ -20,6 +20,7 @@ MeleeCombo example() {
 TEST(MeleeCombo, TheUsersExampleChainedFourTimes) {
     const MeleeCombo combo = example();
     std::vector<StepTiming> steps;
+    steps.reserve(4);
     for (std::uint32_t index = 0; index < 4; ++index) {
         steps.push_back(step_timing(combo, 4, index, 5, 15, 2));
     }
@@ -79,7 +80,7 @@ TEST(MeleeCombo, TheLastStepNeverChains) {
     std::optional<ComboProgress> progress = ComboProgress::starting(3, 4, timing);
     for (std::uint32_t tick = 0; tick < timing.ends_at; ++tick) {
         EXPECT_FALSE(next_step(progress).has_value());
-        progress = progress->advanced(1);
+        progress = progress.has_value() ? progress->advanced(1) : std::nullopt;
     }
     EXPECT_EQ(next_step(progress), std::optional<std::uint32_t>(0)) << "a new combo after it";
 }

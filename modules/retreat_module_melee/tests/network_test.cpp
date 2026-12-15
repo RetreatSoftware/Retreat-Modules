@@ -35,7 +35,7 @@ struct HitCount {
 };
 
 void count_hits(api::World& world) {
-    HitCount& count = world.resource<HitCount>();
+    auto& count = world.resource<HitCount>();
     for (const auto& hit : gameplay_api::read_messages<gameplay_api::HitRequested>(world)) {
         ++count.requested;
         count.amount += hit.amount;

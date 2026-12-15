@@ -79,7 +79,9 @@ void show_readout(engine_api::World& world) {
     const bool crosshair = weapon.has_value();
     const auto* state = hud.widget(crosshair_widget);
     if (state != nullptr && state->visible != crosshair) {
-        static_cast<void>(hud.set_visible(crosshair_widget, crosshair));
+        if (!hud.set_visible(crosshair_widget, crosshair)) {
+            return;  // the widget is missing: nothing to show
+        }
     }
 }
 

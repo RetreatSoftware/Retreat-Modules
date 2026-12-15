@@ -84,14 +84,14 @@ void expect_every_client_sees_the_kill_reveal(float loss) {
     // The client has it, near the killer.
     const auto seen = reveal_place(harness.client_app(0));
     ASSERT_TRUE(seen.has_value()) << "the client has the reveal";
-    EXPECT_NEAR(seen->x, 10.0F, 0.5F);
+    EXPECT_NEAR(seen.value_or(Vec3{}).x, 10.0F, 0.5F);
     EXPECT_EQ(error_of(harness.client_app(0), "assert.kill_reveals_seen 1"), "");
     // The mark follows the killer while it moves.
     server_world->get<api::Transform>(killer).translation = {20.0F, 0.9F, 0.0F};
     harness.run(60);
     const auto moved = reveal_place(harness.client_app(0));
     ASSERT_TRUE(moved.has_value());
-    EXPECT_NEAR(moved->x, 20.0F, 0.5F);
+    EXPECT_NEAR(moved.value_or(Vec3{}).x, 20.0F, 0.5F);
     // After its five seconds the mark is gone on both machines, and the client still remembers having seen it.
     harness.run(400);
     EXPECT_FALSE(reveal_place(harness.server_app()).has_value());

@@ -19,8 +19,8 @@ namespace retreat::modules_ranged {
 // Plays when a body's shot count passes the highest this machine saw: a bolt when the bolt count rose with it, else an
 // arrow. The first sight is silent (it may be old).
 void play_shot_sounds(engine_api::World& world) {
-    const RangedConfig& config = world.resource<const RangedConfig>();
-    const engine_api::NetLocalClient client = world.resource<const engine_api::NetLocalClient>();
+    const auto& config = world.resource<const RangedConfig>();
+    const auto client = world.resource<const engine_api::NetLocalClient>();
     auto& heard = world.resource<RangedSoundsSeen>().counts;
     auto& sounds = world.resource<engine_api::SoundEvents>();
     world.for_each_named_in_name_order<const gameplay_api::PlayerId, const RangedState, const engine_api::Transform>(

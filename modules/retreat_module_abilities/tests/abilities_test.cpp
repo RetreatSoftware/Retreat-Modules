@@ -38,7 +38,7 @@ struct Hits {
 
 void collect(api::World& world) {
     for (const auto& hit : gameplay_api::read_messages<gameplay_api::HitRequested>(world)) {
-        world.resource<Hits>().list.push_back({hit.target, hit.amount});
+        world.resource<Hits>().list.push_back({.target = hit.target, .amount = hit.amount});
     }
 }
 
