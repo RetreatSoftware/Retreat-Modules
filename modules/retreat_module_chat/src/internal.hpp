@@ -16,13 +16,13 @@ namespace retreat::modules_chat::detail {
 inline constexpr const char* panel = "chat";
 
 // When each character last spoke, in server ticks (server only, not simulation state). Keyed by character id.
-struct ChatRates {
+struct ChatRates {  // NOLINT(bugprone-exception-escape): the implicit move of std::map may allocate
     std::uint64_t clock = 0;
     std::map<std::string, std::vector<std::uint64_t>> sent;
 };
 
 // The newest line serial this machine has heard, per character (this machine's state).
-struct ChatHeard {
+struct ChatHeard {  // NOLINT(bugprone-exception-escape): the implicit move of std::map may allocate
     std::map<std::string, std::uint32_t> newest;
 };
 

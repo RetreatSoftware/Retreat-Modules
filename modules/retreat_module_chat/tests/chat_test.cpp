@@ -2,7 +2,7 @@
 // in the same order (a_typed_line_..., local_speech_..., the_rate_limit_..., lines_wrap_..., whispers_read_...,
 // each_channel_..., a_whisper_reaches_..., too_many_lines_..., a_log_keeps_..., a_line_longer_...,
 // a_line_from_someone_else_..., the_first_line_..., lines_are_silent_by_default, a_too_loud_line_...,
-// after_a_logout_and_login_...); the last two tests are new in C++.
+// after_a_logout_and_login_...); the last three tests are new in C++.
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -180,6 +180,7 @@ public:
     [[nodiscard]] std::vector<std::pair<std::string, bool>> heard() {
         std::vector<std::pair<std::string, bool>> found;
         auto& requests = app.world().resource<engine_api::SoundEvents>().requests;
+        found.reserve(requests.size());
         for (const engine_api::SoundEvent& event : requests) {
             found.emplace_back(event.id, event.at.has_value());
         }
@@ -361,6 +362,16 @@ TEST(ChatModule, AClientSpeaksOnlyAsItsOwnCharacter) {
     // A connection that plays nothing says nothing.
     game.send(9, "chat.world ghost");
     EXPECT_FALSE(game.heard_text("ada", "ghost"));
+}
+
+TEST(ChatModule, ATakeoverGivesTheLogToTheNewConnectionWithoutANewLine) {
+    Game game;
+    const auto ada = game.player(0, "Ada", 0.0F, "city");
+    game.send(0, "chat.world hi");
+    EXPECT_EQ(game.log_client("ada"), 0U);
+    game.app.world().get<PlayerId>(ada).value = 7;
+    game.tick();
+    EXPECT_EQ(game.log_client("ada"), 7U);
 }
 
 TEST(ChatModule, AFullLogAlwaysFitsOneNetworkValue) {

@@ -142,7 +142,7 @@ void PartyBook::keep_only(std::span<const CharacterId> playing) {
     }
     for (const CharacterId& member : gone) {
         // A party that already ended with an earlier leaver has nobody left to take out.
-        static_cast<void>(leave(member));
+        [[maybe_unused]] const auto left = leave(member);
     }
     std::erase_if(invites_,
                   [&](const Invite& i) { return !contains(playing, i.inviter) || !contains(playing, i.invitee); });

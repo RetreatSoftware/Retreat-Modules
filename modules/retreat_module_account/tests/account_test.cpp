@@ -14,6 +14,7 @@
 
 #include "harness.hpp"
 #include "retreat_gameplay_api/local_player.hpp"
+#include "retreat_module_account/records.hpp"
 
 namespace retreat::modules_account {
 namespace {
@@ -29,6 +30,30 @@ using testing::PlayerId;
 }
 [[nodiscard]] std::string problem(const std::string& name) {
     return name_problem(name, {.shortest = 3, .longest = 8}).value_or("");
+}
+
+// Ports `a_change_refused_by_a_conflict_is_decided_again_and_gives_up_with_a_reason` (a unit test of records.rs).
+TEST(Account, AChangeRefusedByAConflictIsDecidedAgainAndGivesUpWithAReason) {
+    std::size_t tries = 0;
+    const auto done = decide_until_written<std::size_t>([&]() -> std::expected<std::size_t, AttemptFailure> {
+        if (++tries < 3) {
+            return std::unexpected(AttemptFailure{.conflict = true, .message = {}});
+        }
+        return tries;
+    });
+    EXPECT_EQ(done, (std::expected<std::size_t, std::string>(3U)));
+    tries = 0;
+    const auto gave_up = decide_until_written<int>([&]() -> std::expected<int, AttemptFailure> {
+        ++tries;
+        return std::unexpected(AttemptFailure{.conflict = true, .message = {}});
+    });
+    EXPECT_EQ(tries, conflict_attempts);
+    ASSERT_FALSE(gave_up.has_value());
+    EXPECT_NE(gave_up.error().find("try again"), std::string::npos) << gave_up.error();
+    const auto refused = decide_until_written<int>([]() -> std::expected<int, AttemptFailure> {
+        return std::unexpected(AttemptFailure{.conflict = false, .message = "taken"});
+    });
+    EXPECT_EQ(refused, (std::expected<int, std::string>(std::unexpect, "taken")));
 }
 
 TEST(Account, NamesAreLettersAndDigitsOfALengthStartingWithALetter) {
@@ -174,8 +199,9 @@ TEST(Account, OneAccountOnTwoWorldsAtOnceKeepsEveryCharacterOfBoth) {
     const engine_store::RecordStore store(std::move(reader));
     const auto account = store.read({.owner = "account/alice", .part = "account"});
     ASSERT_TRUE(account.has_value() && account->has_value());
+    const auto record = account.value_or(std::nullopt).value_or(engine_store::StoredRecord{});
     std::vector<std::tuple<std::string, std::string, std::string>> listed;
-    for (const auto& c : (*account)->data["characters"]) {
+    for (const auto& c : record.data["characters"]) {
         listed.emplace_back(c["id"].get<std::string>(), c["name"].get<std::string>(), c["world"].get<std::string>());
     }
     const std::vector<std::tuple<std::string, std::string, std::string>> expected = {

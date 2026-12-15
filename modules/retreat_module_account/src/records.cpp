@@ -40,7 +40,7 @@ struct CharacterRecord {
     std::string world;
 };
 
-struct WorldNames {
+struct WorldNames {  // NOLINT(bugprone-exception-escape): the implicit move of std::map may allocate
     // Lowercase name -> character id.
     std::map<std::string, std::string> names;
 };

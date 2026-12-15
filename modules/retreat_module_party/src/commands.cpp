@@ -204,7 +204,7 @@ CommandResult toggle_command(World& world, const CommandArgs& args) {
     if (auto count = args.expect_count(0); !count) {
         return std::unexpected(count.error());
     }
-    PanelWanted& panel_wanted = world.resource<PanelWanted>();
+    auto& panel_wanted = world.resource<PanelWanted>();
     panel_wanted.wanted = !panel_wanted.wanted;
     return CommandOutcome::proceed();
 }

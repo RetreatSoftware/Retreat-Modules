@@ -41,7 +41,7 @@ void play_chat_sounds(api::World& world) {
     }
     const std::string& id = playing->character.id.value;
     const std::uint32_t newest = *log && !(*log)->lines.empty() ? (*log)->lines.back().serial : 0;
-    ChatHeard& heard = world.resource<ChatHeard>();
+    auto& heard = world.resource<ChatHeard>();
     const auto found = heard.newest.find(id);
     if (found == heard.newest.end()) {
         heard.newest.emplace(id, newest);

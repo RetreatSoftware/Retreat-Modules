@@ -145,7 +145,7 @@ void add_line(World& world, const CharacterId& character, PlayerId player, ChatL
 [[nodiscard]] bool count_line(World& world, const ChatConfig& config, const CharacterId& speaker) {
     const auto timestep = world.resource<const api::FixedTime>().timestep_ns();
     const std::uint64_t window = std::max(gameplay_api::ticks_from_seconds(config.window_seconds, timestep), 1U);
-    ChatRates& rates = world.resource<ChatRates>();
+    auto& rates = world.resource<ChatRates>();
     const std::uint64_t now = rates.clock;
     std::vector<std::uint64_t>& sent = rates.sent[speaker.value];
     std::erase_if(sent, [&](std::uint64_t tick) { return now - tick >= window; });
@@ -261,7 +261,11 @@ void add_line(World& world, const CharacterId& character, PlayerId player, ChatL
     if (!log) {
         return std::unexpected(args.failure("this machine's player is not playing"));
     }
-    return *log ? std::move((*log)->lines) : std::vector<ChatLine>{};
+    std::optional<ChatLog>& found = *log;
+    if (!found) {
+        return std::vector<ChatLine>{};
+    }
+    return std::move(found->lines);
 }
 
 void check(const std::expected<void, std::string>& result) {

@@ -266,7 +266,7 @@ void show_party(World& world) {
     const float seconds = world.resource<PartyConfig>().notice_seconds;
     std::optional<PartyView> view = own_view(world);
     if (view) {
-        NoticeShown& shown = world.resource<NoticeShown>();
+        auto& shown = world.resource<NoticeShown>();
         if (shown.serial != view->notice_serial) {
             shown = NoticeShown{.serial = view->notice_serial, .since = now};
         }

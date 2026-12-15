@@ -2,6 +2,7 @@
 // lines wrap into HUD rows.
 #include <algorithm>
 #include <format>
+#include <utility>
 
 #include "retreat_engine_api/ui_grid.hpp"
 #include "retreat_engine_api/ui_hud.hpp"
@@ -114,7 +115,7 @@ bool hears_local(const std::optional<std::string>& speaker_area, coresdk_math::V
 bool rate_allows(std::span<const std::uint64_t> sent, std::uint64_t now, std::uint64_t window, std::size_t max) {
     const auto recent =
         std::ranges::count_if(sent, [&](std::uint64_t tick) { return (now > tick ? now - tick : 0) < window; });
-    return static_cast<std::size_t>(recent) < max;
+    return std::cmp_less(recent, max);
 }
 
 std::string line_text(const ChatLine& line) {

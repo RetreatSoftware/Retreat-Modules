@@ -197,7 +197,9 @@ void show_screen(api::World& world) {
     const AccountPicker& picker = world.resource<AccountPicker>();
     const std::string local_notice = picker.local_notice;
     const std::string login_sent = picker.login_sent.value_or("");
-    const std::size_t count = local.session ? local.session->session.characters.size() : 0;
+    // Empty before a session: the login and joining screens read none of it.
+    const auto shown = local.session.value_or(typename decltype(local.session)::value_type{});
+    const std::size_t count = shown.session.characters.size();
     const std::size_t picked = std::min(picker.picked, count > 0 ? count - 1 : 0);
     std::string title;
     std::string notice;
@@ -211,14 +213,13 @@ void show_screen(api::World& world) {
             notice = local_notice;
             break;
         case AccountScreen::Characters:
-            title = std::format("{}: {} of {} characters in world {}", local.session->session.account.value,
-                                local.session->session.characters.size(), config.max_characters,
-                                local.session->session.world);
-            notice = local_notice.empty() ? local.session->session.notice : local_notice;
+            title = std::format("{}: {} of {} characters in world {}", shown.session.account.value,
+                                shown.session.characters.size(), config.max_characters, shown.session.world);
+            notice = local_notice.empty() ? shown.session.notice : local_notice;
             break;
         case AccountScreen::Playing:
             // Nothing names the player while playing: the screen is the game's.
-            notice = local.session->session.notice;
+            notice = shown.session.notice;
             break;
     }
     set_line(world, title_widget, title);
@@ -227,7 +228,7 @@ void show_screen(api::World& world) {
     for (std::size_t index = 0; index < config.max_characters; ++index) {
         std::string line;
         if (listing && index < count) {
-            line = std::format("{} {}", index == picked ? ">" : " ", local.session->session.characters[index].name);
+            line = std::format("{} {}", index == picked ? ">" : " ", shown.session.characters[index].name);
         }
         set_line(world, line_widget_prefix + std::to_string(index), line);
     }
