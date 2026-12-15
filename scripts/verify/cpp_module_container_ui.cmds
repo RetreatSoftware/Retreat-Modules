@@ -1,0 +1,30 @@
+# modules: item_rolls,grid_inventory,equipment,container_ui
+# The item windows: the bag and the equipment of the demo character with gold, rolled items and tooltips.
+# Expected pictures: cpp_container_ui_closed (no windows), cpp_container_ui_open (equipment and bag side by side, the
+# bag holding items and gold stacks, its footer "Gold carried: 150"), cpp_container_ui_worn (a short sword drawn in the
+# equipment's main hand slot, the bag keeps the other items).
+# Run from the repository root: retreat_modules_preview --headless --commands scripts/verify/cpp_module_container_ui.cmds
+items_demo.play
+wait 5
+assert.items_visible 0
+snapshot cpp_container_ui_closed
+items.grant short_sword rare 1
+items.grant_test 5
+items.grant_gold 150
+wait 5
+assert.items_visible 8
+container_ui.open
+wait 5
+snapshot cpp_container_ui_open
+bag.put 1 0 0 0
+equipment.put 1 5 0 0
+wait 5
+assert.equipped main_hand short_sword
+assert.bag_items 7
+snapshot cpp_container_ui_worn
+container_ui.close
+wait 3
+container_ui.toggle
+wait 3
+container_ui.close
+quit

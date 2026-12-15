@@ -1,0 +1,16 @@
+# modules: item_rolls,grid_inventory,equipment,corpse_loot,container_ui
+# Corpse loot: when the character dies (the preview's `corpse_demo.die`), what it carried and wore is packed into a
+# corpse record at its feet. No picture: the corpse's loot window belongs to world_loot, which is not part of this
+# preview; this checks that everything left the bag and the corpse exists.
+items_demo.play
+wait 5
+items.grant short_sword rare 1
+items.grant_gold 40
+wait 5
+assert.bag_items 2
+assert.corpses 0
+corpse_demo.die
+wait 10
+assert.corpses 1
+assert.bag_items 0
+quit

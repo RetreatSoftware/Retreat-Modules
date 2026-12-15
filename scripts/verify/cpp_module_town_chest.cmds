@@ -1,0 +1,21 @@
+# modules: item_rolls,grid_inventory,town_chest,container_ui
+# The town chest: opens at a chest spot (the demo has one at the character's feet), keeps what is put in it. Expected
+# picture: cpp_town_chest_open (the bag and the chest side by side, the chest holding the short sword, footer "Safe:
+# never lost").
+items_demo.play
+wait 5
+items.grant short_sword rare 1
+items.grant_gold 40
+wait 5
+chest.open
+wait 5
+assert.chest_open
+chest.put 1 0 0 0
+wait 5
+assert.chest_items 1
+assert.bag_items 1
+snapshot cpp_town_chest_open
+chest.close
+wait 5
+assert.chest_closed
+quit

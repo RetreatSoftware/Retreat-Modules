@@ -1,0 +1,20 @@
+# modules: item_rolls,grid_inventory,wallet,container_ui
+# The wallet: gold carried in the bag moves to the account's safe balance and back, in one step each. Expected
+# picture: cpp_wallet_deposited (the bag footer "Gold carried: 50   Safe balance: 100" after depositing 150 and
+# withdrawing 50).
+items_demo.play
+wait 5
+items.grant_gold 150
+wait 5
+wallet.deposit
+wait 40
+assert.wallet_balance 150
+assert.bag_quantity gold 0
+wallet.withdraw 50
+wait 40
+assert.wallet_balance 100
+assert.bag_quantity gold 50
+container_ui.open
+wait 40
+snapshot cpp_wallet_deposited
+quit
