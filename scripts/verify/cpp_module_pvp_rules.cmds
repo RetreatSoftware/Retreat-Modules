@@ -1,0 +1,26 @@
+# modules: pvp_rules
+# The kill reveal on the preview app, with the module's default numbers (a mark follows the killer for 5 s). The
+# fighters stand in for players and monsters; `preview.kill` writes the death the health module would. No picture: the
+# mark is only a map marker (the minimap draws it). Run from the repository root:
+# retreat_modules_preview --headless --commands scripts/verify/cpp_module_pvp_rules.cmds
+preview.fighter killer player 5 0.9 0
+preview.fighter victim player 8 0.9 0
+preview.fighter rat monster 12 0.9 0
+assert.kill_reveals 0
+# A player kill reveals the killer.
+preview.kill victim killer
+wait 1
+assert.kill_reveals 1
+assert.kill_reveals_seen 1
+# Gone after 5 s (320 ticks), but this machine saw it.
+wait 330
+assert.kill_reveals 0
+assert.kill_reveals_seen 1
+# A monster killing a player, a player killing a monster and a death without a killer reveal nothing.
+preview.kill victim rat
+preview.kill rat killer
+preview.kill victim none
+wait 5
+assert.kill_reveals 0
+assert.kill_reveals_seen 1
+quit
