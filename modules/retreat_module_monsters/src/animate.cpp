@@ -12,10 +12,12 @@ namespace {
 
 namespace math = coresdk_math;
 
-// Rust's `f32::rem_euclid`: the remainder of `value / length`, never negative.
+// Rust's `f32::rem_euclid`: the remainder of `value / length`, never negative. Not the libm remainder (libm is banned in
+// simulation code); clip phases are small, so the floor of the quotient is exact.
 float rem_euclid(float value, float length) {
-    const float rest = std::fmod(value, length);
-    return rest < 0.0F ? rest + std::fabs(length) : rest;
+    const float quotient = static_cast<float>(math::to_i32_floor(value / length));
+    const float rest = value - quotient * length;
+    return rest < 0.0F ? rest + math::abs_of(length) : rest;
 }
 
 // The length of the clip called `name` among the model's clips (1 s when it has none of that name).
