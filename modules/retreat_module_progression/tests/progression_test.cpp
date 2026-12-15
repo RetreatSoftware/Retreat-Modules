@@ -103,6 +103,7 @@ public:
     [[nodiscard]] std::vector<std::pair<std::string, bool>> heard() {
         auto& sounds = app.world().resource<engine_api::SoundEvents>();
         std::vector<std::pair<std::string, bool>> result;
+        result.reserve(sounds.requests.size());
         for (const auto& event : sounds.requests) {
             result.emplace_back(event.id, event.at.has_value());
         }
@@ -217,8 +218,9 @@ TEST(Progression, ProgressIsSavedAndComesBack) {
         const auto saved = store().read({.owner = "character/ada-1", .part = std::string(progress_record_part)});
         ASSERT_TRUE(saved.has_value());
         ASSERT_TRUE(saved->has_value());
-        EXPECT_EQ((*saved)->data.at("level").get<int>(), 10);
-        EXPECT_EQ((*saved)->data.at("class").get<std::string>(), "warrior");
+        const engine_store::Json stored = saved && *saved ? (*saved)->data : engine_store::Json();
+        EXPECT_EQ(stored.at("level").get<int>(), 10);
+        EXPECT_EQ(stored.at("class").get<std::string>(), "warrior");
     }
     ProgressionApp again(store());
     again.body();

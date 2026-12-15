@@ -28,8 +28,8 @@ Json golden() {
 
 // [strength, agility, intelligence, vitality]
 Stats stats_of(const Json& array) {
-    return Stats(array.at(0).get<std::int32_t>(), array.at(1).get<std::int32_t>(), array.at(2).get<std::int32_t>(),
-                 array.at(3).get<std::int32_t>());
+    return {array.at(0).get<std::int32_t>(), array.at(1).get<std::int32_t>(), array.at(2).get<std::int32_t>(),
+            array.at(3).get<std::int32_t>()};
 }
 
 gameplay_api::CharacterProgress progress_of(const Json& state) {

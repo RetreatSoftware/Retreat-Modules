@@ -26,11 +26,20 @@ MusicMood after(const std::vector<Situation>& situations) {
     return state.mood;
 }
 
-const Situation calm = Situation::danger(std::nullopt);
-const Situation fight = Situation::danger(false);
-const Situation boss = Situation::danger(true);
+Situation calm_situation() {
+    return Situation::danger(std::nullopt);
+}
+Situation fight_situation() {
+    return Situation::danger(false);
+}
+Situation boss_situation() {
+    return Situation::danger(true);
+}
 
 TEST(Mood, AFightStartsAtOnceAndEndsAfterTheHold) {
+    const Situation calm = calm_situation();
+    const Situation fight = fight_situation();
+    const Situation boss = boss_situation();
     EXPECT_EQ(after({calm}), MusicMood::Dungeon);
     EXPECT_EQ(after({calm, fight}), MusicMood::Combat);
     EXPECT_EQ(after({fight, boss}), MusicMood::Boss);
@@ -42,6 +51,9 @@ TEST(Mood, AFightStartsAtOnceAndEndsAfterTheHold) {
 }
 
 TEST(Mood, AFightThatComesBackRestartsTheHold) {
+    const Situation calm = calm_situation();
+    const Situation fight = fight_situation();
+    const Situation boss = boss_situation();
     std::vector<Situation> run{boss};
     run.insert(run.end(), hold - 1, calm);
     run.push_back(boss);
@@ -52,6 +64,7 @@ TEST(Mood, AFightThatComesBackRestartsTheHold) {
 }
 
 TEST(Mood, LeavingTheDangerEndsTheFightMusicAtOnce) {
+    const Situation boss = boss_situation();
     EXPECT_EQ(after({boss, Situation::safe_area()}), MusicMood::Safe);
     EXPECT_EQ(after({boss, Situation::no_character()}), MusicMood::Menu);
 }

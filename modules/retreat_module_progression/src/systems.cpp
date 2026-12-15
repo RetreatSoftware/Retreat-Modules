@@ -51,7 +51,7 @@ struct SavedProgress {
 
 // The saved progress of a character (level 1 when there is none or it cannot be read).
 [[nodiscard]] CharacterProgress saved_progress(engine_api::World& world, const PlayingCharacter& character) {
-    const CharacterProgress fresh{.level = 1};
+    CharacterProgress fresh{.level = 1};
     const engine_store::RecordStore* store = world.try_resource<engine_store::RecordStore>();
     if (store == nullptr) {
         return fresh;

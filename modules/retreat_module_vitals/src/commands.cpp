@@ -54,7 +54,7 @@ CommandResult set_command(engine_api::World& world, const CommandArgs& args) {
     if (!entity) {
         return std::unexpected(entity.error());
     }
-    Vitals& vitals = world.get<Vitals>(*entity);
+    auto& vitals = world.get<Vitals>(*entity);
     vitals.stamina_milli = std::min(*stamina, vitals.stamina_max) * gameplay_api::milli;
     vitals.mana_milli = std::min(*mana, vitals.mana_max) * gameplay_api::milli;
     return CommandOutcome::proceed();

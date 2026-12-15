@@ -5,6 +5,7 @@
 #include <format>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "retreat_engine_api/input_actions.hpp"
@@ -95,8 +96,8 @@ void show_hud(engine_api::World& world) {
             .text = std::move(text), .fill = std::nullopt, .style = {.color = color, .panel = config.bar_background}};
     };
     std::vector<std::pair<std::string_view, std::optional<Line>>> lines;
-    const auto get = [&world](const std::optional<engine_api::Entity>& entity, auto tag) {
-        using T = decltype(tag);
+    const auto get = [&world](const std::optional<engine_api::Entity>& entity, const auto& tag) {
+        using T = std::remove_cvref_t<decltype(tag)>;
         const T* found = entity ? world.try_get<const T>(*entity) : nullptr;
         return found != nullptr ? std::optional<T>(*found) : std::nullopt;
     };

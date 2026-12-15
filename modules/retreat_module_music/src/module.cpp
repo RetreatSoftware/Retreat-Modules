@@ -17,7 +17,7 @@
 namespace retreat::modules_music {
 
 const gameplay_api::SoundCue* MusicConfig::music(MusicMood mood) const {
-    const std::optional<gameplay_api::SoundCue>* cue = &menu;
+    const std::optional<gameplay_api::SoundCue>* cue = nullptr;
     switch (mood) {
         case MusicMood::Menu:
             cue = &menu;

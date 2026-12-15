@@ -31,7 +31,7 @@ Json state_of(const Vitals& vitals) {
 TEST(VitalsGolden, MilliPerTickMatchesRust) {
     const Json reference = golden();
     ASSERT_FALSE(reference.is_discarded());
-    const Json config = reference.at("config");
+    const Json& config = reference.at("config");
     const auto tick_ns = static_cast<std::int64_t>(config.at("tick_micros").get<std::int64_t>()) * 1000;
     EXPECT_EQ(milli_per_tick(config.at("stamina_per_second").get<float>(), tick_ns),
               config.at("stamina_milli_per_tick").get<std::uint32_t>());
@@ -50,7 +50,7 @@ TEST(VitalsGolden, MilliPerTickMatchesRust) {
 
 TEST(VitalsGolden, SequencesOfSpendingAndRegenerationMatchRust) {
     const Json reference = golden();
-    const Json config = reference.at("config");
+    const Json& config = reference.at("config");
     const auto stamina_rate = config.at("stamina_milli_per_tick").get<std::uint32_t>();
     const auto mana_rate = config.at("mana_milli_per_tick").get<std::uint32_t>();
     std::size_t steps = 0;

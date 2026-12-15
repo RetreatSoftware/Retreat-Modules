@@ -60,6 +60,7 @@ void install_progression(engine_api::App& app) {
                                 .visible = false});
     // One button per class of the data, in its order.
     std::vector<engine_api::UiButtonEntry> class_entries;
+    class_entries.reserve(classes.classes.size());
     for (const gameplay_api::ClassDef& class_def : classes.classes) {
         class_entries.push_back(
             engine_api::UiButtonEntry{.id = class_def.id,

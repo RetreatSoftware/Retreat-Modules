@@ -84,6 +84,7 @@ CommandResult choose_class_command(engine_api::World& world, const CommandArgs& 
     const gameplay_api::ClassDef* chosen = catalog.class_of(*class_name);
     if (chosen == nullptr) {
         std::vector<std::string> known;
+        known.reserve(catalog.classes.size());
         for (const auto& each : catalog.classes) {
             known.push_back(each.id);
         }

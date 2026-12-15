@@ -59,6 +59,18 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   `find_by_name`, which fails on a retired and a live entity of one name); `add`/`remove` happen at once (Rust queued
   them), so do not keep a component reference across them.
 
+### Crawler vitals, health, progression, HUD, minimap, music (C++; migration task MB5, 2026-12-15)
+
+- **Ported:** `crawler_health`, `vitals`, `progression`, `death_return`, `crawler_hud`, `minimap`, `music`: same ids, commands, record
+  formats and numbers as the Rust crates (goldens: `retreat_module_vitals/tests/golden_test.cpp`, `retreat_module_progression/tests/golden_test.cpp`;
+  `split_xp` and `tier_strength_and_scaled` of `progression.json` belong to the `monsters` port). Each test file lists the Rust tests it replaced.
+- **No change detection in C++:** what Rust saved with `Changed<>` (progression's record, crawler_health's recovery) is compared with a
+  module-owned "last saved" resource (`SavedProgress`); Rust's `Local<HashMap>` is a resource struct keyed by entity bits and name.
+- **Preview demo scene:** `crawler_health`'s preview spawns the playing character `player_0` in the home area `demo` (70 x 70 m, PvP) with
+  one spawn point and `preview.place <x> <z>`; the other crawler previews and scripts select `crawler_health` first. `minimap` adds
+  `preview.mark`, `crawler_hud` adds `preview.protect|channel|announce`. Do not select `arena` with it: `arena.load` replaces the areas and spawn points.
+- `music` uses the engine's looping effects (never `SoundKind::Music`) so loops crossfade; the preview has no sound files.
+
 ### Module manifest (C++): `module.json` (decided 2026-12-14, migration task M2)
 
 - **File:** `modules/retreat_module_<id>/module.json`, beside the module's `CMakeLists.txt`. The keys, their meaning,

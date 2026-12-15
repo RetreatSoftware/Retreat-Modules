@@ -102,7 +102,7 @@ void draw_minimap(engine_api::World& world) {
     // In the byte order of the names, as Rust sorted them.
     std::ranges::stable_sort(marks, [](const Mark& a, const Mark& b) { return a.name < b.name; });
     for (const Mark& mark : marks) {
-        const std::pair<float, engine_api::SrgbColor>* look = &config.entrance_mark;
+        const std::pair<float, engine_api::SrgbColor>* look = nullptr;
         switch (mark.kind) {
             case gameplay_api::MarkerKind::EntrancePortal:
                 look = &config.entrance_mark;

@@ -32,6 +32,7 @@ struct Heard {
 std::vector<Heard> heard(CrawlerApp& app) {
     auto& requests = app.app.world().resource<engine_api::SoundEvents>().requests;
     std::vector<Heard> out;
+    out.reserve(requests.size());
     for (const auto& event : requests) {
         out.push_back(Heard{.id = event.id,
                             .path = event.path,
@@ -123,13 +124,14 @@ TEST(CrawlerHealthSounds, ATooLoudCueNamesItsField) {
 // the victim's own machine hears its own death, once.
 TEST(CrawlerHealthSounds, APlayerKillIsHeardFromTheKillerAndByTheVictimItself) {
     struct Machine {
-        std::uint32_t local;
-        std::string id;
-        std::optional<Vec3> at;
+        std::uint32_t local = 0;
+        std::string id{};
+        std::optional<Vec3> at{};
     };
     const std::optional<Vec3> bob_at = Vec3{501.0F, 1.0F, 0.0F};
-    for (const Machine& machine : {Machine{0, "kill/ada/1", bob_at}, Machine{1, "death/bob/1", std::nullopt},
-                                   Machine{2, "kill/ada/1", bob_at}}) {
+    for (const Machine& machine : {Machine{.local = 0, .id = "kill/ada/1", .at = bob_at},
+                                   Machine{.local = 1, .id = "death/bob/1", .at = std::nullopt},
+                                   Machine{.local = 2, .id = "kill/ada/1", .at = bob_at}}) {
         CrawlerApp app(cues(), machine.local);
         const Entity ada = app.player("ada", 500.0F, 0);
         const Entity bob = app.player("bob", 501.0F, 1);
