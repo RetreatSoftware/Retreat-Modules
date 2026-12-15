@@ -16,7 +16,12 @@ export const CPP_SIMULATION_FOLDERS = [
   "modules/retreat_combat_kit",
   "modules/retreat_gameplay_api",
   "modules/retreat_module_arena",
+  "modules/retreat_module_areas",
+  "modules/retreat_module_entry_portals",
+  "modules/retreat_module_extraction_portals",
   "modules/retreat_module_character_movement",
+  "modules/retreat_module_crawler_health",
+  "modules/retreat_module_death_return",
   "modules/retreat_module_health",
   "modules/retreat_module_match",
   "modules/retreat_module_match_rewards",
@@ -24,7 +29,9 @@ export const CPP_SIMULATION_FOLDERS = [
   "modules/retreat_module_orbit_camera",
   "modules/retreat_module_player_spawn",
   "modules/retreat_module_players",
+  "modules/retreat_module_progression",
   "modules/retreat_module_spawner",
+  "modules/retreat_module_vitals",
   "modules/retreat_weapon_kit",
 ];
 

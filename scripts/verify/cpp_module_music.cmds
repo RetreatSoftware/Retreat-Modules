@@ -1,0 +1,9 @@
+# modules: music
+# The mood without a character is the menu; the loops' volume command and the toggle. No picture (sound only).
+wait 3
+assert.music menu
+music.volume 0.5
+music.toggle
+music.toggle
+wait 2
+quit

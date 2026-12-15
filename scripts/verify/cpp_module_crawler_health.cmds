@@ -1,0 +1,17 @@
+# modules: crawler_health
+# Damage, death and recovery of the demo character player_0 (the preview's home area `demo`, PvP on). No picture:
+# numbers and order. Run from the repository root:
+# retreat_modules_preview --headless --commands scripts/verify/cpp_module_crawler_health.cmds
+wait 5
+assert.crawler_health player_0 100
+crawler_health.hurt player_0 30
+wait 2
+assert.crawler_health_below player_0 71
+assert.hit_stun player_0 off
+crawler_health.test_heal
+wait 2
+assert.crawler_health player_0 100
+crawler_health.hurt player_0 1000
+wait 2
+assert.crawler_dead player_0
+quit

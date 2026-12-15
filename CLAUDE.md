@@ -47,6 +47,17 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   the preview app; gates `cpp_net_modules:*`): `players` and `preset_players`, ported from the engine's Rust sandbox.
   Known, as in Rust: `orbit_camera` turns in `FixedUpdate` with no `NetReplaying` guard, so a client's replayed ticks
   turn its camera again.
+- **Areas and portals (task MB7, 2026-12-15):** `areas`, `entry_portals` and `extraction_portals` are ported. `areas`
+  declares the engine's `map_zone.systems` through `add_physics_contract` (its `art_zone.systems` has no declarer in the
+  engine API: a game that sets `stream_area_art` installs the engine's art zones, and a test declares the set). Where Rust
+  filtered `Added<>`, a module-local tag component marks the entity as seen (`MapPieceChecked`, `EntranceDressed`,
+  `PortalDressed`); a long-lived memory is a component on the entity (`TripsHeard`, `ExtractionsHeard`), never keyed by an
+  `Entity` handle. `extraction_portals::open_by_chance` and `open_portals` are public so
+  `tests/golden_test.cpp` can replay the Rust dice of `migration/reference/selection.json` (`extraction_openings`; native
+  only, so the test is in `always_tests.json`). Each module has a `NetHarness` test (`tests/network_test.cpp`) with and
+  without loss; they emulate the physics step's teleport, because the test game has no physics. Preview scripts:
+  `scripts/verify/cpp_module_{areas,entry_portals,extraction_portals}.cmds`; the previews add a demo city and dungeon and
+  make every player body a `PlayingCharacter` (the account module does that in a game).
 - **Messages** (`messages.hpp`): `add_message<T>(app)`, `write_message`, `read_messages`. Written and read in the same
   tick, cleared at FixedLast. Not the engine's `TickMessages`, which arrives a tick later.
 - **Order**: sets `gameplay.act` .. `gameplay.respawned` (`schedule.hpp`); a system names one in `in_sets`.
@@ -67,6 +78,18 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   need no relative include. Tests: `tests/golden_test.cpp` replays `migration/reference/monsters.json` (native only;
   trig floats within 4 ulps), `network_test.cpp` uses `NetHarness` and prints the tick cost of 400 monsters, the
   preview is `preview/preview.cpp` with `scripts/verify/cpp_module_monsters.cmds`.
+
+### Crawler vitals, health, progression, HUD, minimap, music (C++; migration task MB5, 2026-12-15)
+
+- **Ported:** `crawler_health`, `vitals`, `progression`, `death_return`, `crawler_hud`, `minimap`, `music`: same ids, commands, record
+  formats and numbers as the Rust crates (goldens: `retreat_module_vitals/tests/golden_test.cpp`, `retreat_module_progression/tests/golden_test.cpp`;
+  `split_xp` and `tier_strength_and_scaled` of `progression.json` belong to the `monsters` port). Each test file lists the Rust tests it replaced.
+- **No change detection in C++:** what Rust saved with `Changed<>` (progression's record) is compared with a
+  module-owned "last saved" resource (`SavedProgress`); Rust's `Local<HashMap>` is a resource struct keyed by entity bits and name.
+- **Preview demo scene:** `crawler_health`'s preview spawns the playing character `player_0` in the home area `demo` (70 x 70 m, PvP) with
+  one spawn point and `preview.place <x> <z>`; the other crawler previews and scripts select `crawler_health` first. `minimap` adds
+  `preview.mark`, `crawler_hud` adds `preview.protect|channel|announce`. Do not select `arena` with it: `arena.load` replaces the areas and spawn points.
+- `music` uses the engine's looping effects (never `SoundKind::Music`) so loops crossfade; the preview has no sound files.
 
 ### Module manifest (C++): `module.json` (decided 2026-12-14, migration task M2)
 

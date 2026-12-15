@@ -1,0 +1,168 @@
+// Entry portals over the network (new in C++; the Rust build checked it in the crawler testbed): entering and leaving
+// agree between the server and a client under latency, jitter and loss, a channel is the server's whatever the client
+// sees, and a player that disconnects (or whose body is removed) in the middle of one leaves nothing half done.
+// A real server and a client joined by the engine's in-process network (NetHarness).
+#include <gtest/gtest.h>
+
+#include <string>
+
+#include "harness.hpp"
+#include "retreat_engine_api/net_pose.hpp"
+#include "retreat_engine_api/physics_body.hpp"
+#include "retreat_engine_api/retired.hpp"
+#include "retreat_engine_netcore/harness.hpp"
+
+namespace retreat::modules_entry_portals {
+namespace {
+
+namespace api = engine_api;
+using gameplay_api::Vec3;
+
+void portals_game(api::App& app) {
+    install_entry_portals(app);
+    testing::insert_map(app.world());
+}
+
+struct Session {
+    engine_netcore::NetHarness harness;
+    std::uint32_t id = 0;
+
+    static engine_netcore::HarnessConfig config(float loss) {
+        engine_netcore::HarnessConfig made;
+        made.margin_ticks = 4;
+        made.seed = 7;
+        made.up = {.latency_ticks = 4, .jitter_ticks = 1, .loss = loss};
+        made.down = made.up;
+        made.allowed_commands = {"portal.enter", "portal.leave", "portal.interact"};
+        return made;
+    }
+
+    explicit Session(float loss) : harness(config(loss), 1, &portals_game) {
+        EXPECT_TRUE(harness.run_until_joined(600));
+        id = harness.client(0).id();
+        api::World& world = harness.server_app().world();
+        const gameplay_api::CharacterSize size;
+        const Vec3 feet{0.0F, 0.0F, -25.0F};
+        const api::Entity body =
+            world.spawn_named(gameplay_api::player_entity_name({.value = id})).value_or(api::Entity{});
+        world.add<gameplay_api::PlayerId>(body, gameplay_api::PlayerId{.value = id});
+        world.add<gameplay_api::PlayingCharacter>(
+            body, gameplay_api::PlayingCharacter{.id = {"ada-1"}, .name = "Ada", .account = {"ada"}});
+        world.add<gameplay_api::LookAngles>(body);
+        world.add<gameplay_api::InArea>(body, gameplay_api::InArea{.area = {"city"}});
+        world.add<api::Transform>(body, api::Transform{.translation = size.center(feet)});
+        world.add<api::NetPose>(body, api::NetPose{.translation = size.center(feet)});
+        run(200);
+    }
+
+    // Runs `ticks` ticks; after each, does what the physics step does with a teleport (this game has no physics).
+    void run(int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            harness.step();
+            api::World& world = harness.server_app().world();
+            world.for_each_unordered<api::PhysicsTeleport>([&](api::Entity entity, api::PhysicsTeleport& teleport) {
+                world.get<api::Transform>(entity).translation = teleport.position;
+                world.get<api::NetPose>(entity).translation = teleport.position;
+            });
+            for (const auto entity : world.holders_of<api::PhysicsTeleport>()) {
+                world.remove<api::PhysicsTeleport>(entity);
+            }
+        }
+    }
+
+    [[nodiscard]] api::Entity body_on(api::App& app) {
+        return app.world().find_by_name(gameplay_api::player_entity_name({.value = id})).value_or(api::Entity{});
+    }
+    [[nodiscard]] std::string area_on(api::App& app) {
+        const auto* in_area = app.world().try_get<const gameplay_api::InArea>(body_on(app));
+        return in_area == nullptr ? "(none)" : in_area->area.value;
+    }
+    [[nodiscard]] std::uint32_t trips_on(api::App& app) {
+        const auto* trips = app.world().try_get<const PortalTrips>(body_on(app));
+        return trips == nullptr ? 0 : trips->trips;
+    }
+    [[nodiscard]] bool channeling_on(api::App& app) {
+        return app.world().has<gameplay_api::Channel>(body_on(app));
+    }
+    [[nodiscard]] std::size_t entrances_seen(api::App& app) {
+        std::size_t found = 0;
+        app.world().for_each_unordered<const gameplay_api::MapMarker>(
+            [&](api::Entity entity, const gameplay_api::MapMarker& marker) {
+                if (marker.kind == gameplay_api::MarkerKind::EntrancePortal &&
+                    !app.world().has<api::RetiredEntity>(entity) && !app.world().has<api::RemoveNetEntity>(entity)) {
+                    ++found;
+                }
+            });
+        return found;
+    }
+};
+
+class PortalsNetwork : public ::testing::TestWithParam<float> {};
+
+TEST_P(PortalsNetwork, EnteringAndLeavingAgreeBetweenTheServerAndTheClient) {
+    Session session(GetParam());
+    api::App& server = session.harness.server_app();
+    api::App& client = session.harness.client_app(0);
+    EXPECT_EQ(session.area_on(client), "city");
+    session.harness.client(0).queue_input("portal.enter");
+    session.run(40);
+    EXPECT_TRUE(session.channeling_on(server)) << "the server's channel runs";
+    EXPECT_EQ(session.area_on(server), "city") << "nothing before the channel completes";
+    session.run(260);
+    EXPECT_FALSE(session.channeling_on(server));
+    EXPECT_EQ(session.area_on(server), "dungeon");
+    EXPECT_EQ(session.area_on(client), "dungeon");
+    EXPECT_EQ(session.trips_on(server), 1U);
+    EXPECT_EQ(session.trips_on(client), 1U);
+    EXPECT_TRUE(server.world().has<gameplay_api::Protection>(session.body_on(server)));
+    EXPECT_TRUE(client.world().has<gameplay_api::Protection>(session.body_on(client)));
+    EXPECT_EQ(session.entrances_seen(client), 1U) << "the entrance reaches the client that arrived";
+    // Out again through the entrance, inside the way-out time.
+    session.harness.client(0).queue_input("portal.leave");
+    session.run(260);
+    EXPECT_EQ(session.area_on(server), "city");
+    EXPECT_EQ(session.area_on(client), "city");
+    EXPECT_EQ(session.trips_on(server), 2U);
+    EXPECT_EQ(session.trips_on(client), 2U);
+    EXPECT_FALSE(server.world().has<gameplay_api::Protection>(session.body_on(server)));
+    EXPECT_FALSE(client.world().has<gameplay_api::Protection>(session.body_on(client)));
+}
+
+TEST_P(PortalsNetwork, ADisconnectInTheMiddleOfAChannelLeavesTheServerConsistent) {
+    Session session(GetParam());
+    api::App& server = session.harness.server_app();
+    session.harness.client(0).queue_input("portal.enter");
+    session.run(40);
+    ASSERT_TRUE(session.channeling_on(server));
+    session.harness.client(0).close(session.harness.client_app(0).world());
+    session.run(300);
+    // This game has no module that removes a leaver's body, so the body finishes its trip: whole or not at all, never
+    // a channel that stays or a half trip.
+    EXPECT_FALSE(session.channeling_on(server));
+    const auto area = session.area_on(server);
+    EXPECT_TRUE(area == "dungeon" || area == "city") << area;
+    EXPECT_EQ(session.trips_on(server), area == "dungeon" ? 1U : 0U);
+    EXPECT_EQ(server.world().has<gameplay_api::Protection>(session.body_on(server)), area == "dungeon");
+}
+
+TEST_P(PortalsNetwork, ABodyRemovedInTheMiddleOfAChannelMakesNoTrip) {
+    Session session(GetParam());
+    api::App& server = session.harness.server_app();
+    session.harness.client(0).queue_input("portal.enter");
+    session.run(40);
+    ASSERT_TRUE(session.channeling_on(server));
+    // What `player_spawn` does when a player leaves a safe area: the body goes at once.
+    server.world().add<api::RemoveNetEntity>(session.body_on(server));
+    session.run(300);
+    EXPECT_EQ(session.entrances_seen(server), 1U) << "the permanent entrance is untouched";
+    server.world().for_each_unordered<const gameplay_api::Announcement>([&](api::Entity entity,
+                                                                            const gameplay_api::Announcement&) {
+        EXPECT_TRUE(server.world().has<api::RetiredEntity>(entity) || server.world().has<api::RemoveNetEntity>(entity))
+            << "no arrival was announced";
+    });
+}
+
+INSTANTIATE_TEST_SUITE_P(Links, PortalsNetwork, ::testing::Values(0.0F, 0.1F));
+
+}  // namespace
+}  // namespace retreat::modules_entry_portals

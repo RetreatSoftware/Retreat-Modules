@@ -1,0 +1,9 @@
+# modules: crawler_health,death_return
+# A character killed in the dungeon wakes at the city's arrival point (the demo map has one spawn point) and revives.
+wait 5
+preview.place 12 12
+wait 2
+crawler_health.hurt player_0 1000
+wait 5
+assert.crawler_health player_0 100
+quit
