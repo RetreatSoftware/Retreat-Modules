@@ -136,6 +136,9 @@ std::string joined_problems(MonsterKind kind) {
 
 TEST(MonstersBehaviour, InvalidModelDataIsReported) {
     MonsterKind bad = giant_rat();
+    if (!bad.model.has_value() || !bad.model->clips.attack.has_value() || !bad.model->clips.hit.has_value()) {
+        FAIL() << "giant_rat() must have a model with attack and hit clips";
+    }
     bad.model->clips.attack->hit_seconds = 2.0F;
     bad.model->clips.hit->moving_mask = "tail";
     contains_all(joined_problems(bad), {"hit time 2", "hit mask `tail`"});
@@ -164,6 +167,9 @@ float distance_from_sweep(const SwingShape& shape, const Vec3& point) {
 
 TEST(MonstersBehaviour, ACommittedStrikeSweepsToItsSpotAndASideStepLeavesIt) {
     const MonsterKind miner = striker();
+    if (!miner.strike.has_value()) {
+        FAIL() << "striker() must have a strike";
+    }
     EXPECT_TRUE(miner.strike->problems("striker").empty());
     // Facing -Z (yaw 0): forward -Z, left -X.
     const gameplay_api::GroundAxes axes = gameplay_api::horizontal_axes(0.0F);

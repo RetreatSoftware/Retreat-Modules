@@ -127,9 +127,12 @@ TEST(MonsterBrain, ARangedMonsterSpitsFromItsReachAndBacksAwayWhenThePlayerClose
     const Decision back = decide(ranged_senses(Mode::Chase, near_place, 4.0F));
     EXPECT_EQ(back.mode, Mode::Back);
     EXPECT_EQ(back.face, std::optional<Vec3>(near_place));
-    ASSERT_TRUE(back.walk_to.has_value());
-    EXPECT_LT(back.walk_to->x, 0.0F) << "away from the player at +x";
-    EXPECT_GT(len(*back.walk_to - near_place), 4.0F) << "it backs past its keep_distance";
+    if (!back.walk_to.has_value()) {
+        FAIL() << "a monster too near must walk away";
+    }
+    const Vec3 walk_to = *back.walk_to;
+    EXPECT_LT(walk_to.x, 0.0F) << "away from the player at +x";
+    EXPECT_GT(len(walk_to - near_place), 4.0F) << "it backs past its keep_distance";
     // Backing away with room again, it attacks.
     EXPECT_EQ(decide(ranged_senses(Mode::Back, in_range, 4.0F)).mode, Mode::Windup);
     // The player gone, it goes home like any monster.
@@ -290,6 +293,7 @@ MonsterSpecialSpots cave_in_spots() {
 TEST(MonsterSpecialRules, TheCooldownLiesBetweenItsTwoNumbersAndVariesByUse) {
     const MonsterSpecial special = burrower().specials[0];
     std::vector<float> picks;
+    picks.reserve(20);
     for (std::uint32_t count = 0; count < 20; ++count) {
         picks.push_back(special_cooldown_seconds(special, "monster_mole_1", count));
     }

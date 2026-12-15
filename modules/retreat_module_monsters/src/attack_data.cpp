@@ -1,4 +1,5 @@
 // The checks and pure helpers of the attack data types (port of the `impl` blocks in `lib.rs`).
+#include <array>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -18,18 +19,18 @@ constexpr float radians_per_degree = 0.017453292F;
 
 std::vector<std::string> MonsterProjectile::problems(const std::string& owner, float reach) const {
     std::vector<std::string> found;
-    const std::pair<const char*, float> positive[] = {
-        {"speed", speed}, {"radius", radius}, {"flight", flight}, {"glow", glow}};
+    const auto positive = std::to_array<std::pair<const char*, float>>(
+        {{"speed", speed}, {"radius", radius}, {"flight", flight}, {"glow", glow}});
     for (const auto& [field, value] : positive) {
         if (!is_positive(value)) {
             found.push_back(more_than_zero(owner, "projectile", field, value));
         }
     }
-    const std::pair<const char*, float> numbers[] = {{"muzzle_forward", muzzle_forward},
-                                                     {"muzzle_side", muzzle_side},
-                                                     {"muzzle_height", muzzle_height},
-                                                     {"launch_pitch_degrees", launch_pitch_degrees},
-                                                     {"launch_yaw_degrees", launch_yaw_degrees}};
+    const auto numbers = std::to_array<std::pair<const char*, float>>({{"muzzle_forward", muzzle_forward},
+                                                                       {"muzzle_side", muzzle_side},
+                                                                       {"muzzle_height", muzzle_height},
+                                                                       {"launch_pitch_degrees", launch_pitch_degrees},
+                                                                       {"launch_yaw_degrees", launch_yaw_degrees}});
     for (const auto& [field, value] : numbers) {
         if (!std::isfinite(value)) {
             found.push_back(owner + ": projectile." + field + " must be a number");
@@ -44,7 +45,8 @@ std::vector<std::string> MonsterProjectile::problems(const std::string& owner, f
 
 std::vector<std::string> MonsterRanged::problems(const std::string& owner, float reach) const {
     std::vector<std::string> found;
-    const std::pair<const char*, float> positive[] = {{"keep_distance", keep_distance}, {"back_speed", back_speed}};
+    const auto positive =
+        std::to_array<std::pair<const char*, float>>({{"keep_distance", keep_distance}, {"back_speed", back_speed}});
     for (const auto& [field, value] : positive) {
         if (!is_positive(value)) {
             found.push_back(more_than_zero(owner, "ranged", field, value));
@@ -61,7 +63,7 @@ std::vector<std::string> MonsterRanged::problems(const std::string& owner, float
 
 std::vector<std::string> MonsterStrike::problems(const std::string& owner) const {
     std::vector<std::string> found;
-    const std::pair<const char*, float> positive[] = {{"forward", forward}, {"radius", radius}};
+    const auto positive = std::to_array<std::pair<const char*, float>>({{"forward", forward}, {"radius", radius}});
     for (const auto& [field, value] : positive) {
         if (!is_positive(value)) {
             found.push_back(more_than_zero(owner, "strike", field, value));
@@ -101,13 +103,13 @@ std::pair<Vec3, float> MonsterSweep::aim(Vec3 forward_axis, Vec3 left) const {
 
 std::vector<std::string> MonsterArea::problems(const std::string& owner, float reach) const {
     std::vector<std::string> found;
-    const std::pair<const char*, float> positive[] = {{"radius", radius},
-                                                      {"telegraph.opacity", telegraph.opacity},
-                                                      {"telegraph.rim", telegraph.rim},
-                                                      {"fragments.speed", fragments.speed},
-                                                      {"fragments.radius", fragments.radius},
-                                                      {"fragments.flight", fragments.flight},
-                                                      {"fragments.glow", fragments.glow}};
+    const auto positive = std::to_array<std::pair<const char*, float>>({{"radius", radius},
+                                                                        {"telegraph.opacity", telegraph.opacity},
+                                                                        {"telegraph.rim", telegraph.rim},
+                                                                        {"fragments.speed", fragments.speed},
+                                                                        {"fragments.radius", fragments.radius},
+                                                                        {"fragments.flight", fragments.flight},
+                                                                        {"fragments.glow", fragments.glow}});
     for (const auto& [field, value] : positive) {
         if (!is_positive(value)) {
             found.push_back(more_than_zero(owner, "area", field, value));
@@ -126,10 +128,11 @@ std::vector<std::string> MonsterArea::problems(const std::string& owner, float r
     if (fragments.count == 0) {
         found.push_back(owner + ": area.fragments.count must be at least 1");
     }
-    const std::pair<const char*, float> numbers[] = {{"fragments.from_forward", fragments.from_forward},
-                                                     {"fragments.from_side", fragments.from_side},
-                                                     {"fragments.from_height", fragments.from_height},
-                                                     {"fragments.pitch_degrees", fragments.pitch_degrees}};
+    const auto numbers =
+        std::to_array<std::pair<const char*, float>>({{"fragments.from_forward", fragments.from_forward},
+                                                      {"fragments.from_side", fragments.from_side},
+                                                      {"fragments.from_height", fragments.from_height},
+                                                      {"fragments.pitch_degrees", fragments.pitch_degrees}});
     for (const auto& [field, value] : numbers) {
         if (!std::isfinite(value)) {
             found.push_back(owner + ": area." + field + " must be a number");

@@ -69,7 +69,7 @@ TEST(MonsterSpecial, APlayerInItsBandIsMarkedAndTheHitLandsOnTheMarkAtItsHitTime
     app.ok("assert.monster_bite den 128");
     app.ok("assert.monster_mode den special_recover");
     EXPECT_FALSE(app.world().has<MonsterMark>(mole)) << "the mark goes at the hit";
-    const Monster& state = app.world().get<const Monster>(mole);
+    const auto& state = app.world().get<const Monster>(mole);
     EXPECT_EQ(state.specials, 1U);
     EXPECT_EQ(state.swings, 0U);
 }

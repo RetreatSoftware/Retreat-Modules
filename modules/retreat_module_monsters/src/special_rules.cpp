@@ -22,7 +22,7 @@ struct Flat {
 };
 
 Flat flat(Vec3 point) {
-    return {point.x, point.z};
+    return {.x = point.x, .y = point.z};
 }
 
 float flat_gap(Flat a, Flat b) {
@@ -38,9 +38,9 @@ Flat direction_or_z(Vec3 from, Vec3 to) {
     const float length = std::sqrt((dx * dx) + (dz * dz));
     const float reciprocal = 1.0F / length;
     if (std::isfinite(reciprocal) && reciprocal > 0.0F) {
-        return {dx * reciprocal, dz * reciprocal};
+        return {.x = dx * reciprocal, .y = dz * reciprocal};
     }
-    return {0.0F, 1.0F};
+    return {.x = 0.0F, .y = 1.0F};
 }
 
 // A number from `name` and `count`, the same on every machine and platform (FNV-1a).
@@ -86,8 +86,7 @@ std::vector<Vec3> marked_players(const std::optional<MonsterSpecialSpots>& spots
             others.emplace_back(distance, at);
         }
     }
-    std::stable_sort(others.begin(), others.end(),
-                     [](const auto& a, const auto& b) { return total_less(a.first, b.first); });
+    std::ranges::stable_sort(others, [](const auto& a, const auto& b) { return total_less(a.first, b.first); });
     const std::size_t take = spots->max_marked > 0 ? spots->max_marked - 1 : 0;
     for (std::size_t index = 0; index < others.size() && index < take; ++index) {
         marked.push_back(others[index].second);
@@ -105,7 +104,8 @@ std::vector<Vec3> special_spots(const std::optional<MonsterSpecialSpots>& spots,
         }
         const Flat line = direction_or_z(monster, mark);
         for (std::uint32_t extra = 1; extra <= spots->extra_per_mark; ++extra) {
-            const float steps = static_cast<float>((extra + 1) / 2);
+            const std::uint32_t pair_number = (extra + 1U) / 2U;
+            const auto steps = static_cast<float>(pair_number);
             const float side = extra % 2 == 1 ? 1.0F : -1.0F;
             const float offset_x = line.x * spots->spacing * steps * side;
             const float offset_z = line.y * spots->spacing * steps * side;
@@ -133,7 +133,7 @@ std::vector<Vec3> special_marks(const MonsterSpecial& special, Vec3 feet, Vec3 t
 std::vector<Vec3> spots_in_order(const MonsterSpecial& special, Vec3 feet, const std::vector<Vec3>& marks) {
     std::vector<Vec3> spots = special_spots(special.spots, feet, marks);
     if (special.stagger_seconds > 0.0F) {
-        std::stable_sort(spots.begin(), spots.end(), [&](const Vec3& a, const Vec3& b) {
+        std::ranges::stable_sort(spots, [&](const Vec3& a, const Vec3& b) {
             return total_less(flat_gap(flat(a), flat(feet)), flat_gap(flat(b), flat(feet)));
         });
     }
@@ -146,7 +146,7 @@ float spot_hit_seconds(const MonsterSpecial& special, std::size_t index) {
 
 bool in_special_box(Vec3 feet, Vec3 spot, float length, float width, Vec3 point) {
     const Flat along = direction_or_z(feet, spot);
-    const Flat across{-along.y, along.x};
+    const Flat across{.x = -along.y, .y = along.x};
     const float offset_x = point.x - spot.x;
     const float offset_z = point.z - spot.z;
     const float along_distance = (offset_x * along.x) + (offset_z * along.y);
@@ -180,17 +180,16 @@ float escape_distance(const std::vector<Vec3>& spots, float radius, Vec3 from) {
     constexpr std::uint32_t directions = 32;
     constexpr float step = 0.05F;
     const auto inside = [&](Flat point) {
-        return std::any_of(spots.begin(), spots.end(),
-                           [&](const Vec3& spot) { return flat_gap(flat(spot), point) <= radius; });
+        return std::ranges::any_of(spots, [&](const Vec3& spot) { return flat_gap(flat(spot), point) <= radius; });
     };
     constexpr float tau = 2.0F * std::numbers::pi_v<float>;
     float best = std::numeric_limits<float>::infinity();
     for (std::uint32_t index = 0; index < directions; ++index) {
         const float angle = tau * static_cast<float>(index) / static_cast<float>(directions);
-        const Flat direction{coresdk_math::cosine(angle), coresdk_math::sine(angle)};
+        const Flat direction{.x = coresdk_math::cosine(angle), .y = coresdk_math::sine(angle)};
         float walked = 0.0F;
         while (walked <= 20.0F) {
-            const Flat point{from.x + direction.x * walked, from.z + direction.y * walked};
+            const Flat point{.x = from.x + direction.x * walked, .y = from.z + direction.y * walked};
             if (!inside(point)) {
                 best = coresdk_math::min_of(best, walked);
                 break;

@@ -86,7 +86,9 @@ TEST(MonstersGolden, TheBehaviourRuleDecidesAsTheRustOneDid) {
     for (const Json& entry : cases) {
         const Json& in = entry.at("senses");
         Senses senses;
-        senses.mode = mode_from_word(in.at("mode").get<std::string>()).value();
+        const std::optional<Mode> mode = mode_from_word(in.at("mode").get<std::string>());
+        ASSERT_TRUE(mode.has_value()) << "unknown mode word in case " << index;
+        senses.mode = *mode;
         senses.timer = in.at("timer").get<std::uint32_t>();
         senses.position = vec3_of(in.at("position"));
         senses.home = vec3_of(in.at("home"));

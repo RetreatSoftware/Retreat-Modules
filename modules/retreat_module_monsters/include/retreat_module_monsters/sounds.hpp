@@ -98,7 +98,8 @@ struct ChitterClock {
 
 // What each monster this machine has was last heard doing, by entity name. A resource (local to this machine, never
 // part of the simulation).
-struct HeardMonsters {
+struct HeardMonsters {  // NOLINT(bugprone-exception-escape): the implicit destructor of a std::map member cannot throw
+                        // in practice.
     std::map<std::string, MonsterSoundMemory> memory{};
 };
 

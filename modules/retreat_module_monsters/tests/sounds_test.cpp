@@ -107,7 +107,7 @@ TEST(MonsterSoundRules, TheSpecialCuePlaysItsTicksAfterTheStartOnceAndNeverOnALa
     int cues = 0;
     for (int tick = 0; tick < 5; ++tick) {
         auto next = monster_sounds(memory, special(1), true, 3);
-        if (std::ranges::contains(next.sounds, MonsterSound{Kind::SpecialCue, 2})) {
+        if (std::ranges::contains(next.sounds, MonsterSound{.kind = Kind::SpecialCue, .number = 2})) {
             EXPECT_EQ(tick, 3);
             ++cues;
         }
@@ -134,6 +134,7 @@ TEST(MonsterSoundRules, ChittersOnlyWhileIdleOrWalkingHome) {
 TEST(MonsterSoundRules, ChitterGapsSpreadAroundTheKindsSpacingAndDifferBetweenRats) {
     const std::uint32_t every = 400;
     std::vector<std::uint32_t> gaps;
+    gaps.reserve(50);
     for (std::uint32_t count = 0; count < 50; ++count) {
         gaps.push_back(chitter_gap_ticks(every, "monster_r1_1", count));
     }
@@ -143,6 +144,7 @@ TEST(MonsterSoundRules, ChitterGapsSpreadAroundTheKindsSpacingAndDifferBetweenRa
         << "two rats are not in step";
     EXPECT_EQ(chitter_gap_ticks(0, "x", 0), 1U) << "never every tick at 0";
     std::vector<std::size_t> variants;
+    variants.reserve(20);
     for (std::uint32_t count = 0; count < 20; ++count) {
         variants.push_back(chitter_variant(2, "monster_r1_1", count));
     }
@@ -172,6 +174,7 @@ std::vector<api::SoundEvent> take(MonstersApp& app) {
 
 std::vector<std::string> ids(const std::vector<api::SoundEvent>& events) {
     std::vector<std::string> found;
+    found.reserve(events.size());
     for (const auto& event : events) {
         found.push_back(event.id);
     }
@@ -245,7 +248,9 @@ TEST(MonsterSounds, AnIdleRatChittersNowAndThenNearbyAndNeverWhileChasing) {
         for (const auto& event : take(app)) {
             EXPECT_TRUE(event.id.starts_with("monster_idle/monster_den_1/")) << event.id;
             EXPECT_NE(event.path.find("rat_idle_"), std::string::npos);
-            ASSERT_TRUE(event.at.has_value());
+            if (!event.at.has_value()) {
+                FAIL() << "the idle sound must be heard at a place";
+            }
             EXPECT_EQ(event.at->reach, 15.0F) << "heard only nearby";
             ticks_of.push_back(at);
         }

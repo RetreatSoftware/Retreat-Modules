@@ -3,6 +3,7 @@
 #include "retreat_module_monsters/config.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -51,13 +52,13 @@ void append(std::vector<std::string>& into, const std::vector<std::string>& more
 std::vector<std::string> kind_problems(const MonsterKind& kind) {
     std::vector<std::string> found;
     const std::string owner = "monster kind `" + kind.id + "`";
-    const std::pair<const char*, float> positive[] = {{"speed", kind.speed},
-                                                      {"notice_radius", kind.notice_radius},
-                                                      {"leash_radius", kind.leash_radius},
-                                                      {"respawn_seconds", kind.respawn_seconds},
-                                                      {"attack.reach", kind.attack.reach},
-                                                      {"scale", kind.scale},
-                                                      {"return_speed", kind.speed_home()}};
+    const auto positive = std::to_array<std::pair<const char*, float>>({{"speed", kind.speed},
+                                                                        {"notice_radius", kind.notice_radius},
+                                                                        {"leash_radius", kind.leash_radius},
+                                                                        {"respawn_seconds", kind.respawn_seconds},
+                                                                        {"attack.reach", kind.attack.reach},
+                                                                        {"scale", kind.scale},
+                                                                        {"return_speed", kind.speed_home()}});
     for (const auto& [field, value] : positive) {
         if (!is_positive(value)) {
             found.push_back(owner + ": " + field + " must be more than 0, got " + number_text(value));
@@ -66,10 +67,11 @@ std::vector<std::string> kind_problems(const MonsterKind& kind) {
     if (kind.health == 0) {
         found.push_back(owner + " has no health");
     }
-    const std::pair<const char*, float> unsigned_fields[] = {{"notice_seconds", kind.notice_seconds},
-                                                             {"death_seconds", kind.death_seconds},
-                                                             {"attack.windup_seconds", kind.attack.windup_seconds},
-                                                             {"attack.recover_seconds", kind.attack.recover_seconds}};
+    const auto unsigned_fields =
+        std::to_array<std::pair<const char*, float>>({{"notice_seconds", kind.notice_seconds},
+                                                      {"death_seconds", kind.death_seconds},
+                                                      {"attack.windup_seconds", kind.attack.windup_seconds},
+                                                      {"attack.recover_seconds", kind.attack.recover_seconds}});
     for (const auto& [field, value] : unsigned_fields) {
         if (!is_unsigned(value)) {
             found.push_back(owner + ": " + field + " must be 0 or more, got " + number_text(value));
@@ -144,8 +146,8 @@ std::vector<std::string> kind_problems(const MonsterKind& kind) {
 
 std::vector<std::string> MonsterSpecialSounds::problems(const std::string& owner) const {
     std::vector<std::string> found;
-    const std::pair<const char*, const std::optional<SoundCue>*> cues[] = {
-        {"start", &start}, {"hit", &hit}, {"cue", &cue}};
+    const auto cues = std::to_array<std::pair<const char*, const std::optional<SoundCue>*>>(
+        {{"start", &start}, {"hit", &hit}, {"cue", &cue}});
     for (const auto& [field, one] : cues) {
         if (const auto problem = cue_problem(*one)) {
             found.push_back(owner + "." + field + ": " + *problem);
@@ -159,8 +161,8 @@ std::vector<std::string> MonsterSpecialSounds::problems(const std::string& owner
 
 std::vector<std::string> MonsterSounds::problems(const std::string& owner) const {
     std::vector<std::string> found;
-    const std::pair<const char*, const std::optional<SoundCue>*> cues[] = {
-        {"bite_windup", &bite_windup}, {"bite", &bite}, {"hurt", &hurt}, {"notice", &notice}, {"death", &death}};
+    const auto cues = std::to_array<std::pair<const char*, const std::optional<SoundCue>*>>(
+        {{"bite_windup", &bite_windup}, {"bite", &bite}, {"hurt", &hurt}, {"notice", &notice}, {"death", &death}});
     for (const auto& [field, one] : cues) {
         if (const auto problem = cue_problem(*one)) {
             found.push_back(owner + ": sounds." + field + ": " + *problem);
@@ -188,7 +190,7 @@ std::vector<std::string> MonsterSounds::problems(const std::string& owner) const
 }
 
 const MonsterKind* MonstersConfig::kind(const std::string& id) const {
-    const auto found = std::find_if(kinds.begin(), kinds.end(), [&](const MonsterKind& item) { return item.id == id; });
+    const auto found = std::ranges::find_if(kinds, [&](const MonsterKind& item) { return item.id == id; });
     return found == kinds.end() ? nullptr : &*found;
 }
 

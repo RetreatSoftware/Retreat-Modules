@@ -14,7 +14,7 @@ namespace retreat::modules_monsters {
 
 void special_tick(engine_api::World& world, engine_api::Entity entity, const MonsterSpecial& special,
                   const gameplay_api::CharacterSize& body, Mode mode, engine_api::DurationNs timestep_ns) {
-    const Brain* found = world.try_get<const Brain>(entity);
+    const auto* found = world.try_get<const Brain>(entity);
     if (found == nullptr) {
         return;
     }
@@ -25,7 +25,7 @@ void special_tick(engine_api::World& world, engine_api::Entity entity, const Mon
     const std::uint32_t age = brain.windup_age;
     const auto ticks = [&](float seconds) { return gameplay_api::ticks_from_seconds(seconds, timestep_ns); };
     const MonsterMark shared{brain.marks};
-    const MonsterMark* shown = world.try_get<const MonsterMark>(entity);
+    const auto* shown = world.try_get<const MonsterMark>(entity);
     if (shown == nullptr || !(*shown == shared)) {
         world.add<MonsterMark>(entity, shared);
     }
@@ -40,7 +40,7 @@ void special_tick(engine_api::World& world, engine_api::Entity entity, const Mon
             if (age == ticks(relocate.move_at)) {
                 world.add<engine_api::PhysicsTeleport>(entity,
                                                        engine_api::PhysicsTeleport{mark + up * (body.height / 2.0F)});
-                if (Brain* writable = world.try_get<Brain>(entity)) {
+                if (auto* writable = world.try_get<Brain>(entity)) {
                     writable->relocated = std::make_pair(age, mark);
                 }
             }
@@ -54,9 +54,9 @@ void special_tick(engine_api::World& world, engine_api::Entity entity, const Mon
     if (age == hit_ticks && special.relocate.has_value()) {
         world.remove<engine_api::Intangible>(entity);
     }
-    const engine_api::Transform* transform = world.try_get<const engine_api::Transform>(entity);
+    const auto* transform = world.try_get<const engine_api::Transform>(entity);
     const Vec3 feet = transform != nullptr ? body.feet(transform->translation) : Vec3{};
-    const Strength* strength = world.try_get<const Strength>(entity);
+    const auto* strength = world.try_get<const Strength>(entity);
     const std::uint32_t damage = scaled(special.damage, strength != nullptr ? strength->value : 1.0F);
     const auto middle_of = [&](const Vec3& spot) { return spot + up * (body.height / 2.0F); };
     std::vector<engine_api::Entity> struck = brain.special_struck;
@@ -109,12 +109,12 @@ void special_tick(engine_api::World& world, engine_api::Entity entity, const Mon
         case MonsterSpecialArea::Kind::Shockwave: {
             // Its releases: the hit (the wave starts) and every tick it reached someone.
             released = age == hit_ticks;
-            const float seconds_per_tick = static_cast<float>(static_cast<double>(timestep_ns) / 1.0e9);
+            const auto seconds_per_tick = static_cast<float>(static_cast<double>(timestep_ns) / 1.0e9);
             const float since_hit = (static_cast<float>(age) - static_cast<float>(hit_ticks)) * seconds_per_tick;
             if (const std::optional<float> front = shockwave_front(special.area.wave, special.radius, since_hit)) {
                 const Vec3 centre = brain.marks[0];
                 const Vec3 from = middle_of(centre);
-                const gameplay_api::CharacterSize players = world.resource<const gameplay_api::CharacterSize>();
+                const auto players = world.resource<const gameplay_api::CharacterSize>();
                 const MonsterShockwave wave = special.area.wave;
                 const float reach_front = *front;
                 const std::vector<engine_api::Entity> hit =
@@ -132,7 +132,7 @@ void special_tick(engine_api::World& world, engine_api::Entity entity, const Mon
         }
     }
     const bool over = age >= ticks(special.last_hit_seconds()) || mode != Mode::SpecialRecover;
-    if (Brain* writable = world.try_get<Brain>(entity)) {
+    if (auto* writable = world.try_get<Brain>(entity)) {
         if (released) {
             writable->releases.push_back(age);
         }

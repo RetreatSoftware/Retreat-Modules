@@ -50,7 +50,7 @@ struct PlayerSeen {
 
 void build_grids(World& world) {
     const std::vector<gameplay_api::MonsterSpot> spots = world.resource<const gameplay_api::MonsterSpots>().spots;
-    const gameplay_api::MapAreas areas = world.resource<const gameplay_api::MapAreas>();
+    const auto areas = world.resource<const gameplay_api::MapAreas>();
     if (spots.empty()) {
         return;
     }
@@ -58,8 +58,8 @@ void build_grids(World& world) {
     if (boxes.empty()) {
         return;
     }
-    const gameplay_api::CharacterSize size = world.resource<const gameplay_api::CharacterSize>();
-    const float cell = world.resource<const MonstersConfig>().nav_cell;
+    const auto size = world.resource<const gameplay_api::CharacterSize>();
+    const auto cell = world.resource<const MonstersConfig>().nav_cell;
     std::map<std::string, engine_nav::NavGrid> grids;
     for (const gameplay_api::MonsterSpot& spot : spots) {
         const gameplay_api::Area* area = areas.at(spot.feet);
@@ -80,7 +80,7 @@ void build_grids(World& world) {
             report_problem(std::format("no navigation in area `{}`: {}", area->id.value, grid.error().message));
         }
     }
-    AreaGrids& built = world.resource<AreaGrids>();
+    auto& built = world.resource<AreaGrids>();
     built.grids = std::move(grids);
     built.built = true;
 }
@@ -129,7 +129,7 @@ std::optional<Vec3> step_towards(World& world, Brain& brain, const std::optional
 }
 
 std::uint32_t brain_age_of(World& world, Entity entity) {
-    const Brain* brain = world.try_get<const Brain>(entity);
+    const auto* brain = world.try_get<const Brain>(entity);
     return brain != nullptr ? brain->windup_age : 0;
 }
 
@@ -229,7 +229,7 @@ void think_about(World& world, const MonsterToThink& item, const gameplay_api::M
     // The special's start: the target's feet (and with `spots` the nearest other players' in range) are marked, locked
     // until the hit.
     if (starts(Mode::Special) && chosen_special != nullptr) {
-        const gameplay_api::CharacterSize players_size = world.resource<const gameplay_api::CharacterSize>();
+        const auto players_size = world.resource<const gameplay_api::CharacterSize>();
         std::vector<Vec3> in_area_feet;
         for (const Vec3& at : players) {
             if (area_id_at(areas, at) == area) {
@@ -280,7 +280,7 @@ void think_about(World& world, const MonsterToThink& item, const gameplay_api::M
     if (starts(Mode::Special) && chosen.has_value()) {
         next.special = static_cast<std::uint32_t>(*chosen);
     }
-    const gameplay_api::LookAngles* look_found = world.try_get<const gameplay_api::LookAngles>(entity);
+    const auto* look_found = world.try_get<const gameplay_api::LookAngles>(entity);
     const gameplay_api::LookAngles look = look_found != nullptr ? *look_found : gameplay_api::LookAngles{};
     float yaw = look.yaw;
     if (face.has_value()) {
@@ -297,7 +297,7 @@ void think_about(World& world, const MonsterToThink& item, const gameplay_api::M
         world.add<Monster>(entity, next);
     }
     if (decision.heal) {
-        if (gameplay_api::Health* health = world.try_get<gameplay_api::Health>(entity)) {
+        if (auto* health = world.try_get<gameplay_api::Health>(entity)) {
             // Home again: whole, and who hurt it before no longer counts.
             health->restore();
             world.remove<DamageTally>(entity);
@@ -310,7 +310,7 @@ void think_about(World& world, const MonsterToThink& item, const gameplay_api::M
         if (decision.special_hit) {
             const float cooldown = special_cooldown_seconds(special, item.name, next.specials);
             const float after_hit = special.last_hit_seconds() - special.hit_seconds;
-            if (Brain* writable = world.try_get<Brain>(entity)) {
+            if (auto* writable = world.try_get<Brain>(entity)) {
                 const std::size_t index = next.special;
                 if (writable->special_cooldowns.size() <= index) {
                     writable->special_cooldowns.resize(index + 1, 0);
@@ -322,12 +322,12 @@ void think_about(World& world, const MonsterToThink& item, const gameplay_api::M
         }
     }
     const auto strength_of = [&]() {
-        const Strength* strength = world.try_get<const Strength>(entity);
+        const auto* strength = world.try_get<const Strength>(entity);
         return strength != nullptr ? strength->value : 1.0F;
     };
     if (decision.swing && kind.area.has_value()) {
         const std::uint32_t age = brain_age_of(world, entity);
-        if (Brain* writable = world.try_get<Brain>(entity)) {
+        if (auto* writable = world.try_get<Brain>(entity)) {
             writable->releases.push_back(age);
             writable->cooldown = gameplay_api::ticks_from_seconds(kind.area->cooldown_seconds, timestep);
         }
@@ -336,7 +336,7 @@ void think_about(World& world, const MonsterToThink& item, const gameplay_api::M
         burst_hits(world, entity, position, size.feet(position), kind.area->radius, damage);
     } else if (decision.swing && kind.ranged.has_value()) {
         const std::uint32_t age = brain_age_of(world, entity);
-        if (Brain* writable = world.try_get<Brain>(entity)) {
+        if (auto* writable = world.try_get<Brain>(entity)) {
             writable->releases.push_back(age);
         }
         release_projectile(world, item.name, entity, position, yaw, kind, next.swings);
@@ -365,9 +365,9 @@ void think(World& world) {
     if (!world.resource<const AreaGrids>().built) {
         build_grids(world);
     }
-    const gameplay_api::MapAreas areas = world.resource<const gameplay_api::MapAreas>();
-    const MonstersConfig config = world.resource<const MonstersConfig>();
-    const engine_api::DurationNs timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
+    const auto areas = world.resource<const gameplay_api::MapAreas>();
+    const auto config = world.resource<const MonstersConfig>();
+    const auto timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
     std::vector<Vec3> players;
     world.for_each_named_in_name_order<const engine_api::Transform, const gameplay_api::CombatFaction,
                                        const gameplay_api::Health>(
@@ -390,8 +390,10 @@ void think(World& world) {
             !health.is_alive()) {
             return;
         }
-        monsters.push_back(
-            MonsterToThink{std::string(world.name_of(entity).value_or("")), entity, monster, transform.translation});
+        monsters.push_back(MonsterToThink{.name = std::string(world.name_of(entity).value_or("")),
+                                          .entity = entity,
+                                          .monster = monster,
+                                          .position = transform.translation});
     });
     for (const MonsterToThink& item : monsters) {
         think_about(world, item, areas, config, timestep, players);
@@ -403,7 +405,7 @@ void log_bites(World& world) {
         if (!hit.attacker.has_value()) {
             continue;
         }
-        if (Brain* brain = world.try_get<Brain>(*hit.attacker)) {
+        if (auto* brain = world.try_get<Brain>(*hit.attacker)) {
             brain->bite_hits.push_back(brain->windup_age);
         }
     }

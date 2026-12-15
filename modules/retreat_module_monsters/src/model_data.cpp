@@ -1,6 +1,7 @@
 // The checks and pure helpers of the looks data types (port of the `impl` blocks of `lib.rs`).
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <string>
 #include <utility>
 #include <vector>
@@ -18,8 +19,7 @@ using Curves = std::vector<std::pair<std::string, std::vector<float>>>;
 // The curve of `clip` in `curves` at `seconds` and `fps` (linear between frames, held after the last), empty when the
 // clip has no curve.
 std::optional<float> sample_curves(const Curves& curves, float fps, const std::string& clip, float seconds) {
-    const auto found =
-        std::find_if(curves.begin(), curves.end(), [&](const auto& entry) { return entry.first == clip; });
+    const auto found = std::ranges::find_if(curves, [&](const auto& entry) { return entry.first == clip; });
     if (found == curves.end() || found->second.empty()) {
         return std::nullopt;
     }
@@ -82,22 +82,27 @@ std::vector<std::string> MonsterGlow::problems(const std::string& owner) const {
         found.push_back(owner + ": glow names no material");
     }
     std::vector<std::pair<std::string, const std::vector<float>*>> all;
+    std::size_t curve_count = curves.size();
+    for (const MonsterMaterialCurves& own : own_curves) {
+        curve_count += own.curves.size();
+    }
+    all.reserve(curve_count);
     for (const auto& [clip, curve] : curves) {
         all.emplace_back(clip, &curve);
     }
     for (const MonsterMaterialCurves& own : own_curves) {
         for (const auto& [clip, curve] : own.curves) {
-            all.emplace_back(clip + "` of `" + own.material, &curve);
+            all.emplace_back(std::format("{}` of `{}", clip, own.material), &curve);
         }
     }
     for (const auto& [clip, curve] : all) {
         if (curve->empty()) {
-            found.push_back(owner + ": glow curve of `" + clip + "` is empty");
+            found.push_back(std::format("{}: glow curve of `{}` is empty", owner, clip));
         }
         for (const float value : *curve) {
             if (!(value >= -1.0F && value <= 1.0F)) {
-                found.push_back(owner + ": glow curve of `" + clip + "` has " + number_text(value) +
-                                ", outside -1 to 1");
+                found.push_back(
+                    std::format("{}: glow curve of `{}` has {}, outside -1 to 1", owner, clip, number_text(value)));
                 break;
             }
         }
@@ -160,10 +165,13 @@ std::vector<std::string> MonsterModel::problems(const std::string& owner) const 
         if (!ordered) {
             std::string starts;
             for (const MonsterSpecialPart& part : special.parts) {
-                starts += (starts.empty() ? "" : ", ") + number_text(part.starts_at);
+                if (!starts.empty()) {
+                    starts += ", ";
+                }
+                starts += number_text(part.starts_at);
             }
-            found.push_back(owner + ": the special's clips must start at 0 and then later and later, got [" + starts +
-                            "]");
+            found.push_back(std::format("{}: the special's clips must start at 0 and then later and later, got [{}]",
+                                        owner, starts));
         }
         if (!(special.hit_seconds > 0.0F && special.hit_seconds <= special.seconds())) {
             found.push_back(owner + ": the special's hit time " + number_text(special.hit_seconds) +
@@ -196,8 +204,7 @@ std::vector<std::string> MonsterModel::problems(const std::string& owner) const 
     }
     if (clips.hit && clips.hit->moving_mask) {
         const std::string& mask = *clips.hit->moving_mask;
-        const bool listed =
-            std::any_of(masks.begin(), masks.end(), [&](const auto& item) { return item.name == mask; });
+        const bool listed = std::ranges::any_of(masks, [&](const auto& item) { return item.name == mask; });
         if (!listed) {
             found.push_back(owner + ": hit mask `" + mask + "` is not in the model's masks");
         }

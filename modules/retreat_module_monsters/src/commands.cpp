@@ -101,7 +101,7 @@ CommandResult kill_all_command(World& world, const CommandArgs& args) {
     }
     for (const std::string& spot : spots) {
         if (const std::optional<Entity> monster = monster_of(world, spot)) {
-            const gameplay_api::Health* health = world.try_get<const gameplay_api::Health>(*monster);
+            const auto* health = world.try_get<const gameplay_api::Health>(*monster);
             gameplay_api::write_message(world,
                                         gameplay_api::HitRequested{.target = *monster,
                                                                    .attacker = std::nullopt,
@@ -127,7 +127,7 @@ CommandResult assert_count_command(World& world, const CommandArgs& args) {
     if (const auto count = args.expect_count(1); !count) {
         return std::unexpected(count.error());
     }
-    const auto expected = args.parse<std::size_t>(0, "alive");
+    const auto expected = args.parse<std::uint32_t>(0, "alive");
     if (!expected) {
         return std::unexpected(expected.error());
     }
@@ -181,7 +181,7 @@ CommandResult assert_mode_command(World& world, const CommandArgs& args) {
     if (!monster) {
         return std::unexpected(monster.error());
     }
-    const Monster* found = world.try_get<const Monster>(*monster);
+    const auto* found = world.try_get<const Monster>(*monster);
     const std::string mode = found != nullptr ? std::string(mode_word(found->mode)) : "none";
     if (mode != *expected) {
         return std::unexpected(args.failure(std::format("it is in mode {}, expected {}", mode, *expected)));
@@ -193,7 +193,7 @@ CommandResult assert_seen_command(World& world, const CommandArgs& args) {
     if (const auto count = args.expect_count(1); !count) {
         return std::unexpected(count.error());
     }
-    const auto expected = args.parse<std::size_t>(0, "count");
+    const auto expected = args.parse<std::uint32_t>(0, "count");
     if (!expected) {
         return std::unexpected(expected.error());
     }
@@ -203,7 +203,7 @@ CommandResult assert_seen_command(World& world, const CommandArgs& args) {
         if (world.has<engine_api::RetiredEntity>(entity) || world.has<engine_api::RemovePhysicsBody>(entity)) {
             return;
         }
-        const gameplay_api::Health* health = world.try_get<const gameplay_api::Health>(entity);
+        const auto* health = world.try_get<const gameplay_api::Health>(entity);
         seen += (health == nullptr || health->is_alive()) ? 1 : 0;
     });
     if (seen != *expected) {
@@ -216,7 +216,7 @@ CommandResult special_cooldown_command(World& world, const CommandArgs& args) {
     if (const auto count = args.expect_count(3); !count) {
         return std::unexpected(count.error());
     }
-    const auto index = args.parse<std::size_t>(1, "index");
+    const auto index = args.parse<std::uint32_t>(1, "index");
     if (!index) {
         return std::unexpected(index.error());
     }
@@ -232,19 +232,19 @@ CommandResult special_cooldown_command(World& world, const CommandArgs& args) {
     if (!monster) {
         return std::unexpected(monster.error());
     }
-    const Monster* found = world.try_get<const Monster>(*monster);
+    const auto* found = world.try_get<const Monster>(*monster);
     if (found == nullptr) {
         return std::unexpected(args.failure("the spot's entity is not a monster"));
     }
     const std::string kind_id = found->kind;
-    const MonsterKind* kind = world.resource<const MonstersConfig>().kind(kind_id);
+    const auto* kind = world.resource<const MonstersConfig>().kind(kind_id);
     const std::size_t specials = kind != nullptr ? kind->specials.size() : 0;
     if (*index >= specials) {
         return std::unexpected(args.failure(
             std::format("kind `{}` has {} specials (numbered from 0), not number {}", kind_id, specials, *index)));
     }
-    const engine_api::DurationNs timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
-    Brain* brain = world.try_get<Brain>(*monster);
+    const auto timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
+    auto* brain = world.try_get<Brain>(*monster);
     if (brain == nullptr) {
         return std::unexpected(args.failure("only the machine that decides the game has its brain"));
     }
@@ -267,7 +267,7 @@ CommandResult assert_bite_command(World& world, const CommandArgs& args) {
     if (!monster) {
         return std::unexpected(monster.error());
     }
-    const Brain* brain = world.try_get<const Brain>(*monster);
+    const auto* brain = world.try_get<const Brain>(*monster);
     if (brain == nullptr) {
         return std::unexpected(args.failure("only the machine that decides the game knows its bites"));
     }
@@ -295,7 +295,7 @@ CommandResult assert_release_command(World& world, const CommandArgs& args) {
     if (!monster) {
         return std::unexpected(monster.error());
     }
-    const Brain* brain = world.try_get<const Brain>(*monster);
+    const auto* brain = world.try_get<const Brain>(*monster);
     if (brain == nullptr) {
         return std::unexpected(args.failure("only the machine that decides the game knows its releases"));
     }
@@ -328,7 +328,7 @@ CommandResult assert_releases_command(World& world, const CommandArgs& args) {
     if (!monster) {
         return std::unexpected(monster.error());
     }
-    const Brain* brain = world.try_get<const Brain>(*monster);
+    const auto* brain = world.try_get<const Brain>(*monster);
     if (brain == nullptr) {
         return std::unexpected(args.failure("only the machine that decides the game knows its releases"));
     }
@@ -352,7 +352,7 @@ CommandResult assert_relocated_command(World& world, const CommandArgs& args) {
     if (!monster) {
         return std::unexpected(monster.error());
     }
-    const Brain* brain = world.try_get<const Brain>(*monster);
+    const auto* brain = world.try_get<const Brain>(*monster);
     if (brain == nullptr) {
         return std::unexpected(args.failure("only the machine that decides the game knows its moves"));
     }
@@ -365,7 +365,7 @@ CommandResult assert_relocated_command(World& world, const CommandArgs& args) {
         return std::unexpected(
             args.failure(std::format("it moved at tick {} of its special, expected {}", age, *expected)));
     }
-    const engine_api::Transform* transform = world.try_get<const engine_api::Transform>(*monster);
+    const auto* transform = world.try_get<const engine_api::Transform>(*monster);
     const Vec3 at = transform != nullptr ? transform->translation : Vec3{};
     const float off = flat_distance(at, mark);
     if (off > 0.5F) {
@@ -395,7 +395,7 @@ CommandResult assert_special_command(World& world, const CommandArgs& args) {
             "this machine draws no monster at spot `{}` (wait for it to appear or for its model's first frame)",
             *spot)));
     }
-    const Monster* monster = world.try_get<const Monster>(found.front());
+    const auto* monster = world.try_get<const Monster>(found.front());
     if (monster == nullptr) {
         return std::unexpected(args.failure("the spot's entity is not a monster"));
     }
@@ -448,7 +448,7 @@ CommandResult assert_projectiles_command(World& world, const CommandArgs& args) 
     if (!spot) {
         return std::unexpected(spot.error());
     }
-    const auto expected = args.parse<std::size_t>(1, "count");
+    const auto expected = args.parse<std::uint32_t>(1, "count");
     if (!expected) {
         return std::unexpected(expected.error());
     }

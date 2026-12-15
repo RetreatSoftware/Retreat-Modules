@@ -15,9 +15,9 @@ void mark_fighting_monsters(engine_api::World& world) {
     if (world.resource<const engine_api::NetReplaying>().replaying) {
         return;
     }
-    const MonstersConfig& config = world.resource<const MonstersConfig>();
+    const auto& config = world.resource<const MonstersConfig>();
     world.for_each_named_in_name_order<const Monster>([&](engine_api::Entity entity, const Monster& monster) {
-        const gameplay_api::Health* health = world.try_get<const gameplay_api::Health>(entity);
+        const auto* health = world.try_get<const gameplay_api::Health>(entity);
         const bool alive = health == nullptr || health->is_alive();
         const bool retired = world.has<engine_api::RetiredEntity>(entity);
         std::optional<gameplay_api::Fighting> wanted;
@@ -26,7 +26,7 @@ void mark_fighting_monsters(engine_api::World& world) {
                 wanted = gameplay_api::Fighting{.boss_music = kind->boss_music};
             }
         }
-        const gameplay_api::Fighting* marked = world.try_get<const gameplay_api::Fighting>(entity);
+        const auto* marked = world.try_get<const gameplay_api::Fighting>(entity);
         if (wanted.has_value()) {
             if (marked == nullptr || marked->boss_music != wanted->boss_music) {
                 world.add<gameplay_api::Fighting>(entity, *wanted);

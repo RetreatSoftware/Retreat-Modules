@@ -1,4 +1,5 @@
 // The checks and pure helpers of the special data types (port of the `impl` blocks in `lib.rs`).
+#include <array>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -104,20 +105,21 @@ std::vector<std::string> MonsterSpecial::problems(const std::string& owner, floa
     const bool boxed = area.kind == MonsterSpecialArea::Kind::Box;
     // A box's size is its own; its radius is unused.
     const float checked_radius = boxed ? 1.0F : radius;
-    const std::pair<const char*, float> positive[] = {{"max_range", max_range},
-                                                      {"hit_seconds", hit_seconds},
-                                                      {"radius", checked_radius},
-                                                      {"telegraph.opacity", telegraph.opacity},
-                                                      {"telegraph.rim", telegraph.rim}};
+    const auto positive = std::to_array<std::pair<const char*, float>>({{"max_range", max_range},
+                                                                        {"hit_seconds", hit_seconds},
+                                                                        {"radius", checked_radius},
+                                                                        {"telegraph.opacity", telegraph.opacity},
+                                                                        {"telegraph.rim", telegraph.rim}});
     for (const auto& [field, value] : positive) {
         if (!is_positive(value)) {
             found.push_back(more_than_zero(owner, "special", field, value));
         }
     }
-    const std::pair<const char*, float> unsigned_fields[] = {{"min_range", min_range},
-                                                             {"recover_seconds", recover_seconds},
-                                                             {"cooldown_seconds[0]", cooldown_seconds[0]},
-                                                             {"telegraph.crack_glow", telegraph.crack_glow}};
+    const auto unsigned_fields =
+        std::to_array<std::pair<const char*, float>>({{"min_range", min_range},
+                                                      {"recover_seconds", recover_seconds},
+                                                      {"cooldown_seconds[0]", cooldown_seconds[0]},
+                                                      {"telegraph.crack_glow", telegraph.crack_glow}});
     for (const auto& [field, value] : unsigned_fields) {
         if (!is_unsigned(value)) {
             found.push_back(zero_or_more(owner, "special", field, value));
@@ -181,9 +183,10 @@ std::vector<std::string> MonsterSpecial::problems(const std::string& owner, floa
         }
     }
     if (relocate) {
-        const std::pair<const char*, float> times[] = {{"move_at", relocate->move_at},
-                                                       {"intangible_from", relocate->intangible_from},
-                                                       {"intangible_until", relocate->intangible_until}};
+        const auto times =
+            std::to_array<std::pair<const char*, float>>({{"move_at", relocate->move_at},
+                                                          {"intangible_from", relocate->intangible_from},
+                                                          {"intangible_until", relocate->intangible_until}});
         bool bad_time = false;
         for (const auto& entry : times) {
             bad_time = bad_time || !is_unsigned(entry.second);

@@ -89,7 +89,7 @@ MonsterSoundsDue monster_sounds(const std::optional<MonsterSoundMemory>& heard, 
     now.chitters = monster.chitters;
     now.windup_of = winding_up ? monster.swings + 1 : monster.swings;
     if (!heard.has_value()) {
-        return {{}, now};
+        return {.sounds = {}, .memory = now};
     }
     const MonsterSoundMemory& before = *heard;
     std::uint32_t special_cue_of = before.special_cue_of;
@@ -97,32 +97,32 @@ MonsterSoundsDue monster_sounds(const std::optional<MonsterSoundMemory>& heard, 
     std::uint32_t notices = before.notices;
     if (fighting && !before.fighting) {
         notices += 1;
-        sounds.push_back({Kind::Notice, notices});
+        sounds.push_back({.kind = Kind::Notice, .number = notices});
     }
     if (before.alive && !alive) {
-        sounds.push_back({Kind::Death, 0});
+        sounds.push_back({.kind = Kind::Death, .number = 0});
     }
     if (winding_up && now.windup_of > before.windup_of) {
-        sounds.push_back({Kind::BiteWindup, now.windup_of});
+        sounds.push_back({.kind = Kind::BiteWindup, .number = now.windup_of});
     }
     if (now.swings > before.swings) {
-        sounds.push_back({Kind::Bite, now.swings});
+        sounds.push_back({.kind = Kind::Bite, .number = now.swings});
     }
     if (now.hurts > before.hurts) {
-        sounds.push_back({Kind::Hurt, now.hurts});
+        sounds.push_back({.kind = Kind::Hurt, .number = now.hurts});
     }
     if (now.chitters > before.chitters) {
-        sounds.push_back({Kind::Chitter, now.chitters});
+        sounds.push_back({.kind = Kind::Chitter, .number = now.chitters});
     }
     if (in_special && now.special_of > before.special_of) {
-        sounds.push_back({Kind::SpecialStart, now.special_of});
+        sounds.push_back({.kind = Kind::SpecialStart, .number = now.special_of});
     }
     if (now.specials > before.specials) {
-        sounds.push_back({Kind::SpecialHit, now.specials});
+        sounds.push_back({.kind = Kind::SpecialHit, .number = now.specials});
     }
     if (in_special && special_cue_ticks.has_value() && special_ticks >= *special_cue_ticks &&
         special_cue_of < special_of) {
-        sounds.push_back({Kind::SpecialCue, special_of});
+        sounds.push_back({.kind = Kind::SpecialCue, .number = special_of});
         special_cue_of = special_of;
     }
     // A rewound count is not heard again: keep the highest seen.
@@ -138,7 +138,7 @@ MonsterSoundsDue monster_sounds(const std::optional<MonsterSoundMemory>& heard, 
     memory.alive = alive;
     memory.fighting = fighting;
     memory.notices = notices;
-    return {std::move(sounds), memory};
+    return {.sounds = std::move(sounds), .memory = memory};
 }
 
 std::uint32_t chitter_gap_ticks(std::uint32_t every_ticks, const std::string& name, std::uint32_t chitters) {
@@ -158,8 +158,8 @@ void count_chitters(engine_api::World& world) {
     if (!gameplay_api::is_authority(world)) {
         return;
     }
-    const MonstersConfig config = world.resource<const MonstersConfig>();
-    const engine_api::DurationNs timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
+    const auto config = world.resource<const MonstersConfig>();
+    const auto timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
     struct Change {
         engine_api::Entity entity;
         ChitterClock clock;
@@ -175,11 +175,11 @@ void count_chitters(engine_api::World& world) {
             if (kind == nullptr || kind->sounds.idle.empty() || !health.is_alive()) {
                 return;
             }
-            const ChitterClock* old = world.try_get<const ChitterClock>(entity);
+            const auto* old = world.try_get<const ChitterClock>(entity);
             ChitterClock clock = old != nullptr ? *old : ChitterClock{};
             if (!chitters_while(monster.mode)) {
                 clock.ticks = 0;
-                changes.push_back({entity, clock, std::nullopt});
+                changes.push_back({.entity = entity, .clock = clock, .chitters = std::nullopt});
                 return;
             }
             clock.ticks += 1;
@@ -187,15 +187,15 @@ void count_chitters(engine_api::World& world) {
             const std::string name(world.name_of(entity).value_or(""));
             if (clock.ticks >= chitter_gap_ticks(every, name, monster.chitters)) {
                 clock.ticks = 0;
-                changes.push_back({entity, clock, monster.chitters + 1});
+                changes.push_back({.entity = entity, .clock = clock, .chitters = monster.chitters + 1});
             } else {
-                changes.push_back({entity, clock, std::nullopt});
+                changes.push_back({.entity = entity, .clock = clock, .chitters = std::nullopt});
             }
         });
     for (const Change& change : changes) {
         world.add<ChitterClock>(change.entity, change.clock);
         if (change.chitters.has_value()) {
-            if (Monster* monster = world.try_get<Monster>(change.entity)) {
+            if (auto* monster = world.try_get<Monster>(change.entity)) {
                 monster->chitters = *change.chitters;
             }
         }
@@ -206,13 +206,13 @@ void play_monster_sounds(engine_api::World& world) {
     if (world.resource<const engine_api::NetReplaying>().replaying) {
         return;
     }
-    const MonstersConfig& config = world.resource<const MonstersConfig>();
-    const engine_api::DurationNs timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
+    const auto& config = world.resource<const MonstersConfig>();
+    const auto timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
     // Monsters are drawn in the server's past on a client.
-    const engine_api::EffectTime time = world.resource<const engine_api::NetLocalClient>().client_id.has_value()
-                                            ? engine_api::EffectTime::RemoteView
-                                            : engine_api::EffectTime::Present;
-    HeardMonsters& heard = world.resource<HeardMonsters>();
+    const auto time = world.resource<const engine_api::NetLocalClient>().client_id.has_value()
+                          ? engine_api::EffectTime::RemoteView
+                          : engine_api::EffectTime::Present;
+    auto& heard = world.resource<HeardMonsters>();
     std::map<std::string, MonsterSoundMemory> seen_now;
     world.for_each_named_in_name_order<const Monster, const engine_api::Transform>(
         [&](engine_api::Entity entity, const Monster& monster, const engine_api::Transform& transform) {
@@ -220,7 +220,7 @@ void play_monster_sounds(engine_api::World& world) {
                 return;
             }
             const std::string name(world.name_of(entity).value_or(""));
-            const gameplay_api::Health* health = world.try_get<const gameplay_api::Health>(entity);
+            const auto* health = world.try_get<const gameplay_api::Health>(entity);
             const bool alive = health == nullptr || health->is_alive();
             const MonsterKind* kind = config.kind(monster.kind);
             if (kind == nullptr) {
@@ -242,7 +242,7 @@ void play_monster_sounds(engine_api::World& world) {
             if (const auto old = heard.memory.find(name); old != heard.memory.end()) {
                 before = old->second;
             }
-            MonsterSoundsDue due = monster_sounds(before, monster, alive, cue_ticks);
+            const MonsterSoundsDue due = monster_sounds(before, monster, alive, cue_ticks);
             seen_now.insert_or_assign(name, due.memory);
             for (const MonsterSound& sound : due.sounds) {
                 const std::optional<SoundCue>* cue = nullptr;

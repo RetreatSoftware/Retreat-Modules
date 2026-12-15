@@ -48,7 +48,7 @@ void release_projectile(engine_api::World& world, const std::string& monster, en
     const MonsterProjectile& shot = kind.ranged->projectile;
     const gameplay_api::CharacterSize size = kind.body(world.resource<const gameplay_api::CharacterSize>());
     const auto [from, direction] = muzzle(shot, size.feet(center), yaw);
-    const Strength* strength = world.try_get<const Strength>(entity);
+    const auto* strength = world.try_get<const Strength>(entity);
     const std::uint32_t damage = scaled(kind.attack.damage, strength != nullptr ? strength->value : 1.0F);
     const auto spawned = world.spawn_named(projectile_name(monster, shots));
     if (!spawned) {

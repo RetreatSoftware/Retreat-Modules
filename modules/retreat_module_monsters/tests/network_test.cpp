@@ -5,7 +5,8 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
-#include <cstdio>
+#include <format>
+#include <iostream>
 #include <string>
 
 #include "harness.hpp"
@@ -110,15 +111,16 @@ TEST(MonstersNetwork, TheClientSeesTheServersMonstersUnderLoss) {
 // report; the bound is four server frames: loose enough for a debug build on a busy PC, tight enough to catch a
 // quadratic walk.
 TEST(MonstersTickCost, FourHundredMonstersCostLessThanFourFramesOfTheServerEvenInDebug) {
-    std::vector<MonsterKind> kinds{rat_kind()};
+    const std::vector<MonsterKind> kinds{rat_kind()};
     MonstersApp app(kinds);
     gameplay_api::MonsterSpots spots;
     for (int index = 0; index < 400; ++index) {
-        spots.spots.push_back(gameplay_api::MonsterSpot{.name = "m" + std::to_string(index),
-                                                        .kind = "rat",
-                                                        .feet = {455.0F + static_cast<float>(index % 20) * 4.0F, 0.0F,
-                                                                 -45.0F + static_cast<float>(index / 20) * 4.0F},
-                                                        .yaw = 0.0F});
+        const int row = index / 20;
+        spots.spots.push_back(gameplay_api::MonsterSpot{
+            .name = "m" + std::to_string(index),
+            .kind = "rat",
+            .feet = {455.0F + static_cast<float>(index % 20) * 4.0F, 0.0F, -45.0F + static_cast<float>(row) * 4.0F},
+            .yaw = 0.0F});
     }
     app.world().insert_resource(spots);
     app.ticks(5);
@@ -126,7 +128,8 @@ TEST(MonstersTickCost, FourHundredMonstersCostLessThanFourFramesOfTheServerEvenI
         const auto start = std::chrono::steady_clock::now();
         app.ticks(100);
         const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
-        std::printf("monsters tick cost (%s): %.3f ms per tick with 400 monsters\n", label, elapsed.count() / 100.0);
+        std::cout << std::format("monsters tick cost ({}): {:.3f} ms per tick with 400 monsters\n", label,
+                                 elapsed.count() / 100.0);
         return elapsed.count() / 100.0;
     };
     const double resting = measure("resting");

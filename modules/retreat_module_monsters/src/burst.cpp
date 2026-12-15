@@ -65,7 +65,7 @@ std::vector<FragmentFlight> fragment_flights(const MonsterFragments& fragments, 
         const float turn = tau * static_cast<float>(index) / static_cast<float>(fragments.count);
         const Vec3 flat = math::rotate(math::quat_from_axis_angle(Vec3{0.0F, 1.0F, 0.0F}, turn), axes.forward);
         const Vec3 direction = flat * math::cosine(pitch) + Vec3{0.0F, 1.0F, 0.0F} * math::sine(pitch);
-        flights.push_back(FragmentFlight{from, direction * fragments.speed});
+        flights.push_back(FragmentFlight{.from = from, .velocity = direction * fragments.speed});
     }
     return flights;
 }
@@ -79,8 +79,9 @@ std::vector<engine_api::Entity> area_hits_where(engine_api::World& world, engine
             if (world.has<engine_api::RetiredEntity>(entity) || world.has<engine_api::Intangible>(entity)) {
                 return;
             }
-            combatants.push_back(
-                Combatant{std::string(world.name_of(entity).value_or("")), entity, transform.translation});
+            combatants.push_back(Combatant{.name = std::string(world.name_of(entity).value_or("")),
+                                           .entity = entity,
+                                           .at = transform.translation});
         });
     // Combatants never shield each other: only walls (any other body) stop the hit.
     std::vector<engine_api::Entity> exclude;

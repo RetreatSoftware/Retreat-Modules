@@ -121,6 +121,9 @@ TEST(MonsterBurst, AfterABurstItStandsThroughItsCooldownThenBurstsAgain) {
 
 TEST(MonsterBurst, InvalidAreaDataIsReported) {
     MonsterKind bad = burster();
+    if (!bad.area.has_value()) {
+        FAIL() << "burster() must have an area";
+    }
     bad.area->radius = 1.5F;
     bad.area->fragments.count = 0;
     bad.area->telegraph.opacity = 2.0F;

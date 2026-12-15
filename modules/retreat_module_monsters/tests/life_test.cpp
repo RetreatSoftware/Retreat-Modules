@@ -254,7 +254,7 @@ TEST(MonstersLife, AHigherTierMakesHealthStrongerByTheStrengthPerTier) {
     EXPECT_EQ(scaled(20, 2.25F), 45U);
     EXPECT_EQ(scaled(1, 0.1F), 1U);
     EXPECT_EQ(scaled(0, 3.0F), 0U);
-    MonsterKind rat = rat_kind();
+    const MonsterKind rat = rat_kind();
     MonstersApp strong({rat, spitter_kind()}, false, 3);
     strong.world().resource<MonstersConfig>().strength_per_tier = 1.5F;
     strong.ticks();

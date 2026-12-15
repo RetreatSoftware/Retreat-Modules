@@ -84,7 +84,7 @@ CommandResult assert_mark_count(World& world, const CommandArgs& args, std::stri
     if (const auto count = args.expect_count(2); !count) {
         return std::unexpected(count.error());
     }
-    const auto expected = args.parse<std::size_t>(1, "count");
+    const auto expected = args.parse<std::uint32_t>(1, "count");
     if (!expected) {
         return std::unexpected(expected.error());
     }
@@ -260,7 +260,7 @@ CommandResult assert_fragments_command(World& world, const CommandArgs& args) {
     if (const auto count = args.expect_count(2); !count) {
         return std::unexpected(count.error());
     }
-    const auto expected = args.parse<std::size_t>(1, "count");
+    const auto expected = args.parse<std::uint32_t>(1, "count");
     if (!expected) {
         return std::unexpected(expected.error());
     }

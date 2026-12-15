@@ -55,7 +55,8 @@ struct MonsterMark {
 };
 
 // One navigation grid per area that has monster spots, built once from the map's boxes. A resource.
-struct AreaGrids {
+struct AreaGrids {  // NOLINT(bugprone-exception-escape): the implicit destructor of a std::map member cannot throw in
+                    // practice.
     bool built = false;
     std::map<std::string, engine_nav::NavGrid> grids{};
 };
@@ -73,7 +74,8 @@ struct SpotLife {
 };
 
 // Every spot's monster, by spot name. A resource.
-struct SpotLives {
+struct SpotLives {  // NOLINT(bugprone-exception-escape): the implicit destructor of a std::map member cannot throw in
+                    // practice.
     std::map<std::string, SpotLife> lives{};
 };
 
@@ -93,7 +95,8 @@ struct DropAge {
 };
 
 // On a monster: the damage each attacker (by entity name) dealt to it since it last went home and healed.
-struct DamageTally {
+struct DamageTally {  // NOLINT(bugprone-exception-escape): the implicit destructor of a std::map member cannot throw in
+                      // practice.
     std::map<std::string, std::uint32_t> dealt{};
 };
 

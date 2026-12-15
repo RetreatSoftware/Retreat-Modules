@@ -40,13 +40,13 @@ using engine_api::Entity;
 using engine_api::World;
 
 float strength_at(World& world, const Vec3& feet) {
-    const gameplay_api::Area* area = world.resource<const gameplay_api::MapAreas>().at(feet);
+    const auto* area = world.resource<const gameplay_api::MapAreas>().at(feet);
     const std::uint32_t tier = area != nullptr ? area->rules.tier : 1;
     return tier_strength(world.resource<const MonstersConfig>().strength_per_tier, tier);
 }
 
 std::optional<std::string> spawn_monster(World& world, const gameplay_api::MonsterSpot& spot, std::uint32_t life) {
-    const MonstersConfig& config = world.resource<const MonstersConfig>();
+    const auto& config = world.resource<const MonstersConfig>();
     const MonsterKind* kind = config.kind(spot.kind);
     if (kind == nullptr) {
         report_problem(
@@ -80,7 +80,7 @@ std::optional<std::string> spawn_monster(World& world, const gameplay_api::Monst
 
 void drop_loot(World& world, const MonstersConfig& config, const MonsterKind& kind, const std::string& table_id,
                const std::string& spot, std::uint32_t life, const Vec3& center) {
-    const gameplay_api::LootTables& tables = world.resource<const gameplay_api::LootTables>();
+    const auto& tables = world.resource<const gameplay_api::LootTables>();
     const gameplay_api::LootTable* table = tables.table(table_id);
     if (table == nullptr) {
         report_problem(std::format("kind `{}` names unknown loot table `{}`", kind.id, table_id));
@@ -105,7 +105,7 @@ void drop_loot(World& world, const MonstersConfig& config, const MonsterKind& ki
     const Entity pile = gameplay_api::spawn_loot_pile(
         world, std::format("drop_{}_{}", spot, life), std::format("{}'s loot", kind.name), gameplay_api::LootLook::Drop,
         config.drop_reach, feet + Vec3{0.0F, 0.3F, 0.0F}, std::move(items));
-    const engine_api::DurationNs timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
+    const auto timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
     world.add<DropAge>(pile, DropAge{gameplay_api::ticks_from_seconds(config.drop_seconds, timestep)});
 }
 
@@ -163,7 +163,7 @@ void spawn_due(World& world) {
     const std::vector<gameplay_api::MonsterSpot> spots = world.resource<const gameplay_api::MonsterSpots>().spots;
     for (const gameplay_api::MonsterSpot& spot : spots) {
         // A dungeon no gate leads to holds no monster (its spot waits, its timer unchanged).
-        const gameplay_api::Area* area = world.resource<const gameplay_api::MapAreas>().at(spot.feet);
+        const auto* area = world.resource<const gameplay_api::MapAreas>().at(spot.feet);
         if (area != nullptr && world.resource<const gameplay_api::ClosedDungeons>().is_closed(area->id)) {
             continue;
         }
@@ -201,7 +201,7 @@ void reward_deaths(World& world) {
         if (hit.amount == 0 || hit.blocked || hit.remaining == 0 || dies) {
             continue;
         }
-        if (Monster* monster = world.try_get<Monster>(hit.target)) {
+        if (auto* monster = world.try_get<Monster>(hit.target)) {
             monster->hurts += 1;
         }
     }
@@ -219,19 +219,19 @@ void reward_deaths(World& world) {
             continue;
         }
         DamageTally tally;
-        if (const DamageTally* old = world.try_get<DamageTally>(hit.target)) {
+        if (const auto* old = world.try_get<DamageTally>(hit.target)) {
             tally = *old;
         }
         tally.dealt[name] += hit.amount;
         world.add<DamageTally>(hit.target, std::move(tally));
     }
-    const MonstersConfig config = world.resource<const MonstersConfig>();
-    const engine_api::DurationNs timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
+    const auto config = world.resource<const MonstersConfig>();
+    const auto timestep = world.resource<const engine_api::FixedTime>().timestep_ns();
     for (const gameplay_api::CombatantDied& death : died) {
         if (death.faction.kind != gameplay_api::CombatFaction::Kind::Monster) {
             continue;
         }
-        const Monster* found_monster = world.try_get<Monster>(death.victim);
+        const auto* found_monster = world.try_get<Monster>(death.victim);
         if (found_monster == nullptr) {
             continue;
         }
@@ -242,10 +242,10 @@ void reward_deaths(World& world) {
         }
         const MonsterKind kind = *found_kind;
         DamageTally tally;
-        if (const DamageTally* old = world.try_get<DamageTally>(death.victim)) {
+        if (const auto* old = world.try_get<DamageTally>(death.victim)) {
             tally = *old;
         }
-        const Strength* strength_found = world.try_get<Strength>(death.victim);
+        const auto* strength_found = world.try_get<Strength>(death.victim);
         const float strength = strength_found != nullptr ? strength_found->value : 1.0F;
         for (const auto& [who, amount] : split_xp(scaled(kind.xp, strength), tally.dealt)) {
             const std::optional<Entity> body = combat_kit::named(world, who);
@@ -270,7 +270,7 @@ void reward_deaths(World& world) {
         world.remove<Brain>(death.victim);
         if (kind.boss) {
             const Vec3 feet = kind.body(world.resource<const gameplay_api::CharacterSize>()).feet(death.position);
-            const gameplay_api::Area* area = world.resource<const gameplay_api::MapAreas>().at(feet);
+            const auto* area = world.resource<const gameplay_api::MapAreas>().at(feet);
             if (area != nullptr) {
                 gameplay_api::write_message(world, gameplay_api::BossDefeated{.area = area->id, .feet = feet});
             } else {
@@ -320,7 +320,7 @@ void reset_dungeons(World& world) {
     if (!gameplay_api::is_authority(world) || resets.empty()) {
         return;
     }
-    const gameplay_api::MapAreas areas = world.resource<const gameplay_api::MapAreas>();
+    const auto areas = world.resource<const gameplay_api::MapAreas>();
     const auto in_reset = [&](const Vec3& at) {
         const gameplay_api::Area* area = areas.at(at);
         return area != nullptr &&
