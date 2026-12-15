@@ -1,0 +1,20 @@
+# modules: item_rolls,grid_inventory,equipment,container_ui
+# Equipment: a two-handed sword fills the main hand and blocks the off hand. Expected pictures: cpp_equipment_sword
+# (the great sword drawn in the main hand slot, the shield left in the bag), cpp_equipment_refused (the same, after the
+# shield was refused: the notice at the bottom).
+items_demo.play
+wait 5
+items.grant great_sword rare 1
+items.grant shield rare 1
+wait 5
+container_ui.open
+equipment.put 1 5 0 0
+wait 5
+assert.equipped main_hand great_sword
+snapshot cpp_equipment_sword
+equipment.put 2 6 0 0
+wait 5
+assert.equipped off_hand nothing
+assert.item_notice the main hand holds a two-handed item
+snapshot cpp_equipment_refused
+quit

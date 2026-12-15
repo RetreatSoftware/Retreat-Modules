@@ -1,0 +1,24 @@
+# modules: item_rolls,grid_inventory,container_ui
+# The grid bag: items sit in cells, turn, move and split. Expected pictures: cpp_grid_inventory_full (a rolled sword,
+# 150 gold in two stacks), cpp_grid_inventory_moved (the sword turned and moved to the fourth column; the gold split
+# into three stacks).
+items_demo.play
+wait 5
+items.grant short_sword rare 1
+items.grant_gold 150
+wait 5
+container_ui.open
+wait 5
+snapshot cpp_grid_inventory_full
+bag.put 1 3 0 1
+wait 3
+bag.split 2 30
+wait 5
+assert.bag_items 4
+assert.bag_quantity gold 150
+snapshot cpp_grid_inventory_moved
+# A move outside the bag is refused with a notice, nothing moves.
+bag.put 1 20 20 0
+assert.item_notice it does not fit there in the bag
+assert.bag_items 4
+quit
