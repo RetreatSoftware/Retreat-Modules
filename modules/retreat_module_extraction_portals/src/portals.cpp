@@ -50,7 +50,8 @@ void open_portal_for(api::World& world, const ExtractionSpot& spot, float second
     const auto config = world.resource<const ExtractionPortalsConfig>();
     const auto lifetime = std::max<std::uint32_t>(
         gameplay_api::ticks_from_seconds(seconds, world.resource<const api::FixedTime>().timestep_ns()), 1);
-    // The counter moves even when the spawn fails (as in Rust), so a name that is taken is skipped, not retried forever.
+    // The counter moves even when the spawn fails (as in Rust), so a name that is taken is skipped, not retried
+    // forever.
     const auto number = ++world.resource<PortalClock>().opened;
     const auto made = world.spawn_named("extraction_" + std::to_string(number));
     if (!made) {

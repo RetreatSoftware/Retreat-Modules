@@ -51,8 +51,7 @@ struct Session {
         return made;
     }
 
-    explicit Session(float loss, engine_netcore::HarnessGame game = &extraction_game)
-        : harness(config(loss), 1, game) {
+    explicit Session(float loss, engine_netcore::HarnessGame game = &extraction_game) : harness(config(loss), 1, game) {
         EXPECT_TRUE(harness.run_until_joined(600));
         id = harness.client(0).id();
         api::World& world = harness.server_app().world();
