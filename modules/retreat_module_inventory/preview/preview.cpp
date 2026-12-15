@@ -1,13 +1,14 @@
-// The module preview of the inventory: the rifle's reserve ammunition and the health kit, the arena's loadout. Install it
-// after `projectile_launcher` (one slot per item of the game, so nothing is ever turned away for lack of room). Its items
-// go first in the catalog, so the order on screen is the arena's whatever else the run selects. Sounds stay off.
+// The module preview of the inventory: the rifle's reserve ammunition and the health kit, the arena's loadout. Install
+// it after `projectile_launcher` (one slot per item of the game, so nothing is ever turned away for lack of room). Its
+// items go first in the catalog, so the order on screen is the arena's whatever else the run selects. Sounds stay off.
+#include "retreat_preview/preview.hpp"
+
 #include <algorithm>
 
 #include "retreat_engine_api/app.hpp"
 #include "retreat_gameplay_api/item.hpp"
 #include "retreat_module_inventory/config.hpp"
 #include "retreat_module_inventory/module.hpp"
-#include "retreat_preview/preview.hpp"
 
 namespace retreat::preview {
 

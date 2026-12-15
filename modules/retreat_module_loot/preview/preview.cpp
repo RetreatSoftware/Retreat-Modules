@@ -1,6 +1,8 @@
 // The module preview of the loot: what lies at the arena map's pickup spots (health, rifle rounds, rockets, the
 // launcher) and what the dead leave. A kind exists only when the catalog has its items, so install it after `inventory`
 // and `projectile_launcher`. Sounds stay off: the preview has no sound files.
+#include "retreat_preview/preview.hpp"
+
 #include <algorithm>
 #include <optional>
 #include <utility>
@@ -9,7 +11,6 @@
 #include "retreat_gameplay_api/item.hpp"
 #include "retreat_module_loot/config.hpp"
 #include "retreat_module_loot/module.hpp"
-#include "retreat_preview/preview.hpp"
 
 namespace retreat::preview {
 

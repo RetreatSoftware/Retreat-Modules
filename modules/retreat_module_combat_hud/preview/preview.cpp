@@ -1,10 +1,11 @@
 // The module preview of the combat HUD: the arena's players (names and colors, in player order) and the HUD's own
 // numbers. Sounds stay off: the preview has no sound files.
+#include "retreat_preview/preview.hpp"
+
 #include "retreat_engine_api/app.hpp"
 #include "retreat_gameplay_api/roster.hpp"
 #include "retreat_module_combat_hud/config.hpp"
 #include "retreat_module_combat_hud/module.hpp"
-#include "retreat_preview/preview.hpp"
 
 namespace retreat::preview {
 

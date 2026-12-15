@@ -1,11 +1,12 @@
 // The module preview of the rocket launcher: the arena's numbers, and the launcher and its rockets as catalog items
 // (a game with an inventory carries them; a game without one has them from the start). Install it BEFORE `inventory`
 // so the inventory has a slot for each item. Sounds stay off: the preview has no sound files.
+#include "retreat_preview/preview.hpp"
+
 #include "retreat_engine_api/app.hpp"
 #include "retreat_gameplay_api/item.hpp"
 #include "retreat_module_projectile_launcher/config.hpp"
 #include "retreat_module_projectile_launcher/module.hpp"
-#include "retreat_preview/preview.hpp"
 
 namespace retreat::preview {
 

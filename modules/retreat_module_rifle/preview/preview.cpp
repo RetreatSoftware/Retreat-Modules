@@ -1,10 +1,12 @@
 // The module preview of the rifle: the arena's numbers and the fox-sized characters its shots are aimed at (the
-// scripts are ports of Retreat-Arena's, whose characters are the fox's). Sounds stay off: the preview has no sound files.
+// scripts are ports of Retreat-Arena's, whose characters are the fox's). Sounds stay off: the preview has no sound
+// files.
+#include "retreat_preview/preview.hpp"
+
 #include "retreat_engine_api/app.hpp"
 #include "retreat_gameplay_api/player.hpp"
 #include "retreat_module_rifle/config.hpp"
 #include "retreat_module_rifle/module.hpp"
-#include "retreat_preview/preview.hpp"
 
 namespace retreat::preview {
 
