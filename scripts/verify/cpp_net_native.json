@@ -1,0 +1,45 @@
+[
+  {
+    "name": "players_native",
+    "compareBodies": true,
+    "clients": [
+      {
+        "kind": "native",
+        "script": "scripts/verify/cpp_net_players_client_a.cmds",
+        "draws": false
+      },
+      {
+        "kind": "native",
+        "script": "scripts/verify/cpp_net_players_client_b.cmds",
+        "draws": false
+      }
+    ],
+    "server": "scripts/verify/cpp_net_players_server.cmds"
+  },
+  {
+    "name": "preset_players_native",
+    "compareBodies": true,
+    "clients": [
+      {
+        "kind": "native",
+        "script": "scripts/verify/cpp_net_preset_players_client_a.cmds",
+        "draws": false
+      },
+      {
+        "kind": "native",
+        "script": "scripts/verify/cpp_net_preset_players_client_b.cmds",
+        "draws": true
+      }
+    ],
+    "moved": {
+      "bodies": [
+        "player_0",
+        "player_1"
+      ],
+      "spawnZ": 2,
+      "atLeast": 0.5,
+      "idleBelow": 0.05
+    },
+    "server": "scripts/verify/cpp_net_preset_players_server.cmds"
+  }
+]

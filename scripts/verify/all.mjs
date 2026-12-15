@@ -56,6 +56,15 @@ const cppBrowserCheck = (stem, backend) => ({
   run: ["node", `${ENGINE}/scripts/web/run_in_browser.mjs`, `scripts/verify/${stem}.cmds`, "--web-dir", "target/web_cpp", "--snapshot-dir", `target/snapshots/web_cpp_${stem}_${backend}`, "--timeout", "600", "--query", `gpu=${backend}`],
 });
 
+/** The `players` and `preset_players` scenarios: a server and two clients in real time, client B native or the browser. */
+const networkGate = (client) => ({
+  name: `cpp_net_modules:${client}`,
+  pool: "timing",
+  needs: ["cpp_native", "cpp_web_page"],
+  run: ["node", `${ENGINE}/scripts/verify/cpp_net_game.mjs`, "--app", CPP_APP, "--scenarios", `scripts/verify/cpp_net_${client}.json`],
+  whenChanged: { paths: ["modules/**", "scripts/verify/cpp_net_*.cmds", "scripts/verify/cpp_net_*.json"] },
+});
+
 export const RUST_GATES = ["fmt", "test", "clippy", "manifests", "wasm32"];
 
 export const GATES = [
@@ -68,6 +77,8 @@ export const GATES = [
   ...cppGates({ verify: CPP_VERIFY_SCRIPTS, app: CPP_APP, simulationMath: CPP_SIMULATION_MATH, simulationFolders: CPP_SIMULATION_FOLDERS }),
   { name: "cpp_web_page", pool: "tool", minRisk: "high", needs: ["cpp_web"], run: ["node", `${ENGINE}/scripts/web/build_web.mjs`, "--cpp", "web-dev", "--app", "retreat_modules_preview", "--title", "Retreat Module Preview", "--build-dir", "modules/build/web-dev/retreat_preview", "--assets", `${ENGINE}/sandbox/assets`, "--no-build"] },
   ...CPP_VERIFY_SCRIPTS.flatMap((stem) => [cppBrowserCheck(stem, "webgpu"), cppBrowserCheck(stem, "webgl2")]),
+  networkGate("native"),
+  networkGate("browser"),
 ];
 
 if (process.argv[1] && resolve(process.argv[1]) === SELF) {

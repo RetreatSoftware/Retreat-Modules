@@ -1,0 +1,36 @@
+# modules: players,orbit_camera,menu
+# Viewer of the preset check `preset_players` (cpp_net_native.json, cpp_net_browser.json): engine + players +
+# orbit_camera + menu, seen by a client that renders (native or the browser page). It turns the camera with the orbit
+# module (rebound to Q/E, because players and orbit_camera both default to the arrow keys), opens the pause menu and
+# writes PNGs. The other client (client_a, no renderer) holds ArrowUp (forward, -z) for 16 ticks; the runner asserts
+# that exactly that player moved and that every process agrees on every body.
+# The native viewer's camera may turn further than the browser's: orbit_camera turns in FixedUpdate, which a
+# client's replayed ticks run again (as in the Rust module).
+# Expected pictures (target/snapshots/cpp natively, target/snapshots/web_cpp_net in the browser):
+#   preset_start.png:  the sandbox scene and toolbar, seen before this client joined.
+#   preset_moved.png:  the blue sandbox cube and two red player cubes, the view turned by the orbit camera.
+#   preset_menu.png:   the same scene with the centered "Paused" menu (Resume, Reset boxes, Quit).
+input.unbind orbit_left ArrowLeft
+input.unbind orbit_right ArrowRight
+input.bind orbit_left Q
+input.bind orbit_right E
+orbit.start sandbox_camera 8 4
+snapshot preset_start
+wait_until 3000 assert.net_joined
+input.key_down E
+wait 32
+input.key_up E
+# Time for the other client to move its player and for the cube to come to rest.
+wait 1000
+net.bodies
+net.stats
+# An input message a tick; since wire 12 each carries the newest input number (a byte more).
+assert.net_bytes_below sent 30000
+assert.net_bytes_below received 100000
+snapshot preset_moved
+input.tap Escape
+wait 2
+snapshot preset_menu
+# Stay connected until the server has printed (see the server script).
+wait 1400
+quit

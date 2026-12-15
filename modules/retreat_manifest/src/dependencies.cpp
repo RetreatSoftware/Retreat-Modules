@@ -13,10 +13,12 @@ namespace {
 
 // The libraries by CMake target; the include folder of each has the same name. `engine_store` and `engine_nav` are
 // where C++ keeps what the Rust `retreat_engine_api` held (server records, the navigation grid), and `nlohmann_json`
-// is the port of the Rust rule's `serde`.
-constexpr std::array<std::string_view, 9> module_allowed{
-    "retreat_combat_kit",   "retreat_coresdk_math", "retreat_coresdk_rng", "retreat_engine_api", "retreat_engine_nav",
-    "retreat_engine_store", "retreat_gameplay_api", "retreat_weapon_kit",  "nlohmann_json"};
+// is the port of the Rust rule's `serde`. `engine_assets` is where C++ keeps meshes and materials, which a Rust module
+// took from Bevy; `engine_gpu` holds their filter and colour types.
+constexpr std::array<std::string_view, 11> module_allowed{
+    "retreat_combat_kit", "retreat_coresdk_math",  "retreat_coresdk_rng",  "retreat_engine_api",
+    "retreat_engine_nav", "retreat_engine_store",  "retreat_gameplay_api", "retreat_weapon_kit",
+    "nlohmann_json",      "retreat_engine_assets", "retreat_engine_gpu"};
 constexpr std::array<std::string_view, 6> contract_allowed{"retreat_coresdk_math", "retreat_coresdk_rng",
                                                            "retreat_engine_api",   "retreat_engine_nav",
                                                            "retreat_engine_store", "nlohmann_json"};

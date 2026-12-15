@@ -40,6 +40,13 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   links `retreat_engine_store` besides the engine API (decided 2026-12-14): `item_world` writes `RecordStore` batches.
   `retreat_weapon_kit` and `retreat_combat_kit` are libraries that register nothing. A module library is
   `modules/retreat_module_<name>/` and links the contract (and a kit), never another module.
+- **Start-up and maps** (decided 2026-12-14, task MA1): the C++ `App` has no finish hook, so what a Rust plugin did in
+  `finish` is a `Startup` system that throws `std::invalid_argument` (`keybindings.check`, then `keybindings.load`).
+  `add_arena_map(App&, id, builder)` replaces `ArenaMapsExt` and throws on a taken id.
+- **Module network scenarios** (`scripts/verify/cpp_net_{native,browser}.json`, run by the engine's `cpp_net_game.mjs` on
+  the preview app; gates `cpp_net_modules:*`): `players` and `preset_players`, ported from the engine's Rust sandbox.
+  Known, as in Rust: `orbit_camera` turns in `FixedUpdate` with no `NetReplaying` guard, so a client's replayed ticks
+  turn its camera again.
 - **Messages** (`messages.hpp`): `add_message<T>(app)`, `write_message`, `read_messages`. Written and read in the same
   tick, cleared at FixedLast. Not the engine's `TickMessages`, which arrives a tick later.
 - **Order**: sets `gameplay.act` .. `gameplay.respawned` (`schedule.hpp`); a system names one in `in_sets`.
@@ -71,7 +78,7 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   and only allowed libraries linked and included (a module's `tests/` and `_test` target may also use the engine's
   `retreat_engine_netcore`, `_net` and `_core`, for `NetHarness`, decided 2026-12-14, task MA3; `retreat_manifest/src/dependencies.cpp`: contracts, kits, CoreSDK
   math and RNG, `retreat_engine_store` and `retreat_engine_nav` (where C++ keeps the records and the navigation grid of
-  the Rust `retreat_engine_api`), `nlohmann_json`, GoogleTest; a new one is a decision recorded there). Each module's own test calls
+  the Rust `retreat_engine_api`), `retreat_engine_assets` and `retreat_engine_gpu` (meshes and materials, which Rust modules took from Bevy; decided 2026-12-14, task MA1, for `arena`), `nlohmann_json`, GoogleTest; a new one is a decision recorded there). Each module's own test calls
   `install_<id>` through its header: the scan cannot prove the namespace.
 - `--fast` runs the manifest check on every change under `modules/`: `modules/always_tests.json` lists
   `retreat_manifest_test`, which reads files it does not link (task Q3; CoreSDK `CLAUDE.md` "C++ tooling").

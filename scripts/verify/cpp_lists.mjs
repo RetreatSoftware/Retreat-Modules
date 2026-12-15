@@ -15,9 +15,15 @@ export const CPP_VERIFY_SCRIPTS = readdirSync(dirname(fileURLToPath(import.meta.
 export const CPP_SIMULATION_FOLDERS = [
   "modules/retreat_combat_kit",
   "modules/retreat_gameplay_api",
+  "modules/retreat_module_arena",
   "modules/retreat_module_character_movement",
   "modules/retreat_module_health",
+  "modules/retreat_module_match",
+  "modules/retreat_module_match_rewards",
+  "modules/retreat_module_orbit_camera",
   "modules/retreat_module_player_spawn",
+  "modules/retreat_module_players",
+  "modules/retreat_module_spawner",
   "modules/retreat_weapon_kit",
 ];
 
