@@ -25,9 +25,21 @@ void extraction_game(api::App& app) {
     testing::insert_map(app.world());
 }
 
+// The same game with a portal that lives 8 s (512 ticks), to watch one end by its own lifetime.
+void short_lived_game(api::App& app) {
+    auto config = testing::quick(0);
+    config.lifetime_seconds = 8.0F;
+    app.insert_resource(config);
+    install_extraction_portals(app);
+    testing::insert_map(app.world());
+}
+
 struct Session {
     engine_netcore::NetHarness harness;
     std::uint32_t id = 0;
+    // How many teleports the server's physics step would have run for the body: the proof of a trip that cannot be
+    // read from the body afterwards, because `run` removes each teleport the way the physics step does.
+    std::uint32_t teleports_seen = 0;
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
@@ -39,7 +51,8 @@ struct Session {
         return made;
     }
 
-    explicit Session(float loss) : harness(config(loss), 1, &extraction_game) {
+    explicit Session(float loss, engine_netcore::HarnessGame game = &extraction_game)
+        : harness(config(loss), 1, game) {
         EXPECT_TRUE(harness.run_until_joined(600));
         id = harness.client(0).id();
         api::World& world = harness.server_app().world();
@@ -64,6 +77,7 @@ struct Session {
             harness.step();
             api::World& world = harness.server_app().world();
             world.for_each_unordered<api::PhysicsTeleport>([&](api::Entity entity, api::PhysicsTeleport& teleport) {
+                ++teleports_seen;
                 world.get<api::Transform>(entity).translation = teleport.position;
                 world.get<api::NetPose>(entity).translation = teleport.position;
             });
@@ -86,6 +100,10 @@ struct Session {
     }
     [[nodiscard]] bool channeling_on(api::App& app) {
         return app.world().has<gameplay_api::Channel>(body_on(app));
+    }
+    [[nodiscard]] std::string notice_on(api::App& app) {
+        const auto* notice = app.world().try_get<const gameplay_api::ChannelNotice>(body_on(app));
+        return notice == nullptr ? std::string{} : notice->text;
     }
     [[nodiscard]] std::size_t portals_on(api::App& app) {
         return open_portals(app.world()).size();
@@ -123,6 +141,7 @@ TEST_P(ExtractionNetwork, APortalThatClosesInTheMiddleCancelsTheChannelOnBothMac
     ASSERT_TRUE(session.channeling_on(server));
     ASSERT_EQ(api::run_command_line(server.world(), "extraction.open_only west").has_value(), true);
     session.run(300);
+    EXPECT_EQ(session.teleports_seen, 0U);
     EXPECT_FALSE(session.channeling_on(server));
     EXPECT_FALSE(session.channeling_on(client));
     EXPECT_EQ(session.area_on(server), "dungeon");
@@ -130,7 +149,7 @@ TEST_P(ExtractionNetwork, APortalThatClosesInTheMiddleCancelsTheChannelOnBothMac
     EXPECT_EQ(session.extractions_on(server), 0U);
 }
 
-TEST_P(ExtractionNetwork, ADisconnectInTheMiddleOfAChannelLeavesTheServerConsistent) {
+TEST_P(ExtractionNetwork, ADisconnectInTheMiddleOfAChannelDoesNotStopIt) {
     Session session(GetParam());
     api::App& server = session.harness.server_app();
     session.harness.client(0).queue_input("extraction.use");
@@ -138,12 +157,41 @@ TEST_P(ExtractionNetwork, ADisconnectInTheMiddleOfAChannelLeavesTheServerConsist
     ASSERT_TRUE(session.channeling_on(server));
     session.harness.client(0).close(session.harness.client_app(0).world());
     session.run(300);
-    // This game has no module that removes a leaver's body, so the body finishes its trip: whole or not at all, never a
-    // channel that stays or a half trip.
+    // As in Rust, the channel belongs to the body, not to the connection: this game has no module that removes a
+    // leaver's body (`player_spawn` does that in a game), so the trip completes, once.
     EXPECT_FALSE(session.channeling_on(server));
-    const auto area = session.area_on(server);
-    EXPECT_TRUE(area == "city" || area == "dungeon") << area;
-    EXPECT_EQ(session.extractions_on(server), area == "city" ? 1U : 0U);
+    EXPECT_EQ(session.area_on(server), "city");
+    EXPECT_EQ(session.extractions_on(server), 1U);
+    EXPECT_EQ(session.teleports_seen, 1U);
+}
+
+TEST_P(ExtractionNetwork, PressingAgainInTheMiddleCancelsOnBothMachinesWithNoTrip) {
+    Session session(GetParam());
+    api::App& server = session.harness.server_app();
+    api::App& client = session.harness.client_app(0);
+    session.harness.client(0).queue_input("extraction.use");
+    session.run(60);
+    ASSERT_TRUE(session.channeling_on(server));
+    session.harness.client(0).queue_input("extraction.use");
+    session.run(300);
+    EXPECT_FALSE(session.channeling_on(server));
+    EXPECT_FALSE(session.channeling_on(client));
+    EXPECT_EQ(session.notice_on(server), "Cancelled");
+    EXPECT_EQ(session.notice_on(client), "Cancelled") << "the client is told why";
+    EXPECT_EQ(session.area_on(server), "dungeon");
+    EXPECT_EQ(session.teleports_seen, 0U);
+    EXPECT_EQ(session.extractions_on(server), 0U);
+}
+
+TEST_P(ExtractionNetwork, APortalThatReachesTheEndOfItsLifetimeIsGoneOnBothMachines) {
+    Session session(GetParam(), &short_lived_game);
+    api::App& server = session.harness.server_app();
+    api::App& client = session.harness.client_app(0);
+    ASSERT_EQ(session.portals_on(server), 1U);
+    ASSERT_EQ(session.portals_on(client), 1U);
+    session.run(500);
+    EXPECT_EQ(session.portals_on(server), 0U) << "the server ends it";
+    EXPECT_EQ(session.portals_on(client), 0U) << "and the client no longer sees it";
 }
 
 TEST_P(ExtractionNetwork, ABodyRemovedInTheMiddleOfAChannelMakesNoTrip) {
@@ -157,7 +205,7 @@ TEST_P(ExtractionNetwork, ABodyRemovedInTheMiddleOfAChannelMakesNoTrip) {
     server.world().add<api::RemoveNetEntity>(body);
     session.run(300);
     EXPECT_EQ(session.portals_on(server), 1U) << "the portal is untouched";
-    EXPECT_FALSE(server.world().has<api::PhysicsTeleport>(body));
+    EXPECT_EQ(session.teleports_seen, 0U) << "no teleport was ever requested for the removed body";
 }
 
 INSTANTIATE_TEST_SUITE_P(Links, ExtractionNetwork, ::testing::Values(0.0F, 0.1F));

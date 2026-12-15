@@ -2,18 +2,26 @@
 #pragma once
 
 #include <cstdint>
+#include <iostream>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "retreat_engine_api/command_registry.hpp"
 #include "retreat_engine_api/entity.hpp"
+#include "retreat_engine_api/name.hpp"
 #include "retreat_engine_api/world.hpp"
 #include "retreat_gameplay_api/expedition.hpp"
 #include "retreat_gameplay_api/interaction.hpp"
 #include "retreat_gameplay_api/spawn.hpp"
 
 namespace retreat::modules_entry_portals {
+
+// A spawn that fails names the entity and says why; the contract has no logger, so it goes to stderr like the other
+// module diagnostics. Silently skipping it would leave the object missing with no trace.
+inline void report_spawn_failure(const std::string& name, const engine_api::NameError& error) {
+    std::cerr << "error: entry_portals: cannot spawn `" << name << "`: " << error.message << '\n';
+}
 
 // ---- module-local state (never sent; the World owns it, so snapshots see it) ----
 

@@ -47,6 +47,7 @@ void place_city_portals(api::World& world) {
     for (const auto& spot : spots) {
         const auto entity = world.spawn_named("entry_portal_look_" + spot.name);
         if (!entity) {
+            report_spawn_failure("entry_portal_look_" + spot.name, entity.error());
             continue;
         }
         world.add<CityPortalLook>(*entity);
