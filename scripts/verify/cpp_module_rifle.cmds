@@ -15,14 +15,14 @@ wait_until 600 assert.visual_ready player_1
 wait 80
 movement.look 0.0859 -0.128
 wait 20
-snapshot combat_aim
+snapshot rifle_aim
 # The cursor is taken first, as a player's first click does (that click does not shoot).
 input.capture_cursor
 wait 2
 input.key_down MouseLeft
 wait 3
 assert.health 1 80
-snapshot combat_hit
+snapshot rifle_hit
 wait_until 100 assert.health_dead 1
 input.key_up MouseLeft
 wait 2
@@ -31,10 +31,10 @@ assert.rifle_ammo 0 25
 assert.match_score 0 1
 assert.visuals_hidden 1 true
 wait 20
-snapshot combat_killed
+snapshot rifle_killed
 input.tap R
 wait 3
-snapshot combat_reloading
+snapshot rifle_reloading
 wait 100
 assert.rifle_ammo 0 30
 wait_until 200 assert.health 1 100
@@ -45,7 +45,7 @@ wait 80
 health.kill 0
 wait 3
 assert.visuals_hidden 0 true
-snapshot combat_own_death
+snapshot rifle_own_death
 # A dead player does not shoot.
 input.key_down MouseLeft
 wait 20
@@ -54,5 +54,5 @@ assert.rifle_ammo 0 30
 wait_until 300 assert.health 0 100
 wait 10
 assert.visuals_hidden 0 false
-snapshot combat_respawned
+snapshot rifle_respawned
 quit
