@@ -1,4 +1,6 @@
 // Loading, experience, stats and saving, where the game is decided (port of systems.rs).
+#include "systems.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
@@ -21,7 +23,6 @@
 #include "retreat_module_progression/config.hpp"
 #include "retreat_module_progression/module.hpp"
 #include "retreat_module_progression/xp.hpp"
-#include "systems.hpp"
 
 namespace retreat::modules_progression {
 

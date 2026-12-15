@@ -1,0 +1,13 @@
+# modules: crawler_health,minimap
+# The map of the demo area (`demo`, 70 x 70 m, from crawler_health's preview): marks of an entrance portal, an
+# extraction portal and a party member, and the character last. The sandbox's one fixed box is the only wall.
+# Picture: cpp_minimap_marks.
+wait 5
+assert.ui_map_markers minimap 1
+preview.mark entrance_a entrance 10 -10
+preview.mark exit_a extraction -12 8
+preview.mark mate_a party 5 15
+wait 3
+assert.ui_map_markers minimap 4
+snapshot cpp_minimap_marks
+quit

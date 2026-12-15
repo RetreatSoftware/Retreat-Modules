@@ -19,7 +19,8 @@ inline constexpr float channel_notice_seconds = 3.0F;
 
 // "1 Cleave ready   2 War cry 12 s": each known ability (at most one per key of `keys`) with its key and cooldown,
 // seconds rounded up. Empty without abilities.
-[[nodiscard]] std::string ability_line(std::span<const std::string> known, const gameplay_api::AbilityCooldowns& cooldowns,
+[[nodiscard]] std::string ability_line(std::span<const std::string> known,
+                                       const gameplay_api::AbilityCooldowns& cooldowns,
                                        const gameplay_api::AbilityCatalog& catalog, float tick_seconds,
                                        std::span<const std::string> keys);
 

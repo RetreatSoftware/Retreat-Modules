@@ -1,4 +1,6 @@
 // Pools, maximums, regeneration and the readout (port of lib.rs).
+#include "systems.hpp"
+
 #include <cstdint>
 #include <format>
 #include <optional>
@@ -14,15 +16,14 @@
 #include "retreat_gameplay_api/account.hpp"
 #include "retreat_gameplay_api/combat.hpp"
 #include "retreat_gameplay_api/health.hpp"
-#include "retreat_gameplay_api/local_player.hpp"
 #include "retreat_gameplay_api/item_world.hpp"
+#include "retreat_gameplay_api/local_player.hpp"
 #include "retreat_gameplay_api/player.hpp"
 #include "retreat_gameplay_api/readouts.hpp"
 #include "retreat_gameplay_api/stats.hpp"
 #include "retreat_module_vitals/config.hpp"
 #include "retreat_module_vitals/module.hpp"
 #include "retreat_module_vitals/regen.hpp"
-#include "systems.hpp"
 
 namespace retreat::modules_vitals {
 
@@ -96,10 +97,9 @@ void show_readout(engine_api::World& world) {
     const auto body = player ? gameplay_api::playing_body(world, *player) : std::nullopt;
     const Vitals* vitals = body ? world.try_get<const Vitals>(body->entity) : nullptr;
     if (vitals != nullptr) {
-        line = combat_kit::ReadoutLine{
-            .text = std::format("Stamina {} / {}   Mana {} / {}", vitals->stamina(), vitals->stamina_max,
-                                vitals->mana(), vitals->mana_max),
-            .color = engine_api::SrgbColor(0.6F, 0.85F, 1.0F)};
+        line = combat_kit::ReadoutLine{.text = std::format("Stamina {} / {}   Mana {} / {}", vitals->stamina(),
+                                                           vitals->stamina_max, vitals->mana(), vitals->mana_max),
+                                       .color = engine_api::SrgbColor(0.6F, 0.85F, 1.0F)};
     }
     // A HUD module that draws the pools itself covers this line (contract ReadoutsCovered).
     if (gameplay_api::readout_covered(world, gameplay_api::ReadoutFact::Vitals)) {

@@ -38,12 +38,13 @@ void collect(engine_api::World& world) {
 }
 
 gameplay_api::Area area(const std::string& id, float x, bool safe, bool home) {
-    return gameplay_api::Area{.id = {.value = id},
-                              .name = id,
-                              .rules = {.safe = safe, .pvp = !safe, .tier = safe ? 0U : 1U, .max_entry_level = std::nullopt},
-                              .min = {x - 40.0F, -40.0F},
-                              .max = {x + 40.0F, 40.0F},
-                              .home = home};
+    return gameplay_api::Area{
+        .id = {.value = id},
+        .name = id,
+        .rules = {.safe = safe, .pvp = !safe, .tier = safe ? 0U : 1U, .max_entry_level = std::nullopt},
+        .min = {x - 40.0F, -40.0F},
+        .max = {x + 40.0F, 40.0F},
+        .home = home};
 }
 
 class DeathApp {
@@ -54,17 +55,18 @@ public:
         app.add_system(engine_api::Schedule::FixedUpdate,
                        engine_api::system_desc("test.collect", &collect, {}, {},
                                                {std::string(gameplay_api::gameplay_respawned_set)}));
-        app.insert_resource(gameplay_api::MapAreas{.areas = {area("city", 0.0F, true, true), area("dungeon", 500.0F, false, false)}});
-        app.insert_resource(gameplay_api::SpawnPoints{.points = {{.feet = {0.0F, 0.0F, 8.0F}, .yaw = 0.25F},
-                                                                 {.feet = {500.0F, 0.0F, 0.0F}, .yaw = 0.0F}}});
+        app.insert_resource(
+            gameplay_api::MapAreas{.areas = {area("city", 0.0F, true, true), area("dungeon", 500.0F, false, false)}});
+        app.insert_resource(gameplay_api::SpawnPoints{
+            .points = {{.feet = {0.0F, 0.0F, 8.0F}, .yaw = 0.25F}, {.feet = {500.0F, 0.0F, 0.0F}, .yaw = 0.0F}}});
         EXPECT_TRUE(app.finish().has_value());
     }
 
     void die(Entity victim, gameplay_api::CombatFaction faction) {
-        gameplay_api::write_message(app.world(), gameplay_api::CombatantDied{.victim = victim,
-                                                                             .faction = faction,
-                                                                             .killer = std::nullopt,
-                                                                             .position = {500.0F, 0.9F, 0.0F}});
+        gameplay_api::write_message(
+            app.world(),
+            gameplay_api::CombatantDied{
+                .victim = victim, .faction = faction, .killer = std::nullopt, .position = {500.0F, 0.9F, 0.0F}});
         app.run_fixed_tick();
     }
 

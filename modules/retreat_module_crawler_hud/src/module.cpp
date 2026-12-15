@@ -33,10 +33,9 @@ void install_crawler_hud(engine_api::App& app) {
         {stamina_widget, bar(config.stamina_height)},
         {health_widget, bar(config.bar_height)}};
     for (const auto& [id, kind] : stacked) {
-        engine_api::register_hud_widget(app, {.id = std::string(id),
-                                              .anchor = engine_api::HudAnchor::BottomCenter,
-                                              .kind = kind,
-                                              .visible = false});
+        engine_api::register_hud_widget(
+            app,
+            {.id = std::string(id), .anchor = engine_api::HudAnchor::BottomCenter, .kind = kind, .visible = false});
     }
     // Beside the bars, not above them: above, it took the height the item windows need.
     engine_api::register_hud_widget(app, {.id = std::string(abilities_widget),

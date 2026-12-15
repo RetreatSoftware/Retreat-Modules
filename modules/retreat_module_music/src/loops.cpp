@@ -97,24 +97,25 @@ void play_music(engine_api::World& world) {
     if (const auto* cue = config.ambience(state.mood.mood)) {
         wanted.emplace_back(loop_name("ambience", *cue), *cue);
     }
-    const float step = 1.0F / static_cast<float>(std::max(gameplay_api::ticks_from_seconds(config.fade_seconds, timestep), 1U));
+    const float step =
+        1.0F / static_cast<float>(std::max(gameplay_api::ticks_from_seconds(config.fade_seconds, timestep), 1U));
     const float volume = state.enabled ? state.volume : 0.0F;
 
     std::vector<engine_api::Entity> finished;
     std::vector<std::string> names;
-    world.for_each_named_in_name_order<Loop, engine_api::SoundPlayback>(
-        [&](engine_api::Entity entity, Loop& fading, engine_api::SoundPlayback& sound) {
-            const std::string name(world.name_of(entity).value_or(""));
-            const bool is_wanted = std::ranges::any_of(wanted, [&name](const auto& each) { return each.first == name; });
-            fading.level = fade_towards(fading.level, is_wanted ? 1.0F : 0.0F, step);
-            // Written every tick even when unchanged: the engine applies a volume to the audio sink when it changes,
-            // and the sink may appear only after a slow load.
-            sound.volume = fading.cue.volume * fading.level * volume;
-            if (fading.level <= 0.0F && !is_wanted) {
-                finished.push_back(entity);
-            }
-            names.push_back(name);
-        });
+    world.for_each_named_in_name_order<Loop, engine_api::SoundPlayback>([&](engine_api::Entity entity, Loop& fading,
+                                                                            engine_api::SoundPlayback& sound) {
+        const std::string name(world.name_of(entity).value_or(""));
+        const bool is_wanted = std::ranges::any_of(wanted, [&name](const auto& each) { return each.first == name; });
+        fading.level = fade_towards(fading.level, is_wanted ? 1.0F : 0.0F, step);
+        // Written every tick even when unchanged: the engine applies a volume to the audio sink when it changes,
+        // and the sink may appear only after a slow load.
+        sound.volume = fading.cue.volume * fading.level * volume;
+        if (fading.level <= 0.0F && !is_wanted) {
+            finished.push_back(entity);
+        }
+        names.push_back(name);
+    });
     for (const engine_api::Entity entity : finished) {
         static_cast<void>(world.despawn(entity));
     }

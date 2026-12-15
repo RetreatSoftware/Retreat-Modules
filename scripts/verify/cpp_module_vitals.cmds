@@ -1,0 +1,8 @@
+# modules: crawler_health,vitals
+# Stamina and mana of the demo character: full at the start, set and read back. Run from the repository root.
+wait 5
+assert.vitals player_0 100 50
+vitals.set player_0 40 10
+assert.vitals player_0 40 10
+snapshot cpp_vitals_readout
+quit

@@ -49,22 +49,22 @@ void install_progression(engine_api::App& app) {
                                  &assert_stats_command);
     engine_api::register_command(app, "assert.knows", "assert.knows <entity> <ability>", &assert_knows_command);
     engine_api::allow_client_command(app, "progression.choose_class");
-    engine_api::register_panel(
-        app, {.id = std::string(test_panel),
-              .title = "Progression (test)",
-              .anchor = engine_api::PanelAnchor::TopLeft,
-              .direction = engine_api::PanelDirection::Column,
-              .entries = {{.id = "xp",
-                           .label = std::format("Get {} XP (test)", config.test_xp),
-                           .command_line = std::format("progression.test_xp {}", config.test_xp)}},
-              .visible = false});
+    engine_api::register_panel(app,
+                               {.id = std::string(test_panel),
+                                .title = "Progression (test)",
+                                .anchor = engine_api::PanelAnchor::TopLeft,
+                                .direction = engine_api::PanelDirection::Column,
+                                .entries = {{.id = "xp",
+                                             .label = std::format("Get {} XP (test)", config.test_xp),
+                                             .command_line = std::format("progression.test_xp {}", config.test_xp)}},
+                                .visible = false});
     // One button per class of the data, in its order.
     std::vector<engine_api::UiButtonEntry> class_entries;
     for (const gameplay_api::ClassDef& class_def : classes.classes) {
-        class_entries.push_back(engine_api::UiButtonEntry{
-            .id = class_def.id,
-            .label = class_def.name,
-            .command_line = std::format("progression.choose_class {}", class_def.id)});
+        class_entries.push_back(
+            engine_api::UiButtonEntry{.id = class_def.id,
+                                      .label = class_def.name,
+                                      .command_line = std::format("progression.choose_class {}", class_def.id)});
     }
     engine_api::register_panel(app, {.id = std::string(class_panel),
                                      .title = "Choose your class",

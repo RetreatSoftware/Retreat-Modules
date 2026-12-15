@@ -197,9 +197,7 @@ TEST(CrawlerHealth, TheHealthLineStepsAsideForAHudThatDrawsHitPoints) {
     static_cast<void>(app.player("ada", 0.0F));
     app.tick();
     app.app.run_schedule(engine_api::Schedule::Update);
-    const auto shown = [&app] {
-        return app.app.world().resource<engine_api::UiHud>().widget(health_widget)->visible;
-    };
+    const auto shown = [&app] { return app.app.world().resource<engine_api::UiHud>().widget(health_widget)->visible; };
     EXPECT_TRUE(shown());
     app.app.world().resource<gameplay_api::ReadoutsCovered>().facts.push_back(gameplay_api::ReadoutFact::Health);
     app.app.run_schedule(engine_api::Schedule::Update);

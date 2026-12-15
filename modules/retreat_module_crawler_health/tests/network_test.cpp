@@ -6,8 +6,8 @@
 #include <string>
 
 #include "retreat_engine_api/command_registry.hpp"
-#include "retreat_engine_netcore/harness.hpp"
 #include "retreat_engine_api/transform.hpp"
+#include "retreat_engine_netcore/harness.hpp"
 #include "retreat_gameplay_api/account.hpp"
 #include "retreat_gameplay_api/combat.hpp"
 #include "retreat_gameplay_api/health.hpp"

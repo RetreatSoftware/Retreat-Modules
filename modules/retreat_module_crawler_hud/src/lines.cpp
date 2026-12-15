@@ -37,7 +37,8 @@ std::string ability_line(std::span<const std::string> known, const gameplay_api:
 }
 
 std::string protection_line(std::uint32_t ticks, float tick_seconds) {
-    return std::format("Protected {} s", static_cast<std::uint32_t>(std::ceil(static_cast<float>(ticks) * tick_seconds)));
+    return std::format("Protected {} s",
+                       static_cast<std::uint32_t>(std::ceil(static_cast<float>(ticks) * tick_seconds)));
 }
 
 std::string channel_line(const gameplay_api::Channel& channel) {

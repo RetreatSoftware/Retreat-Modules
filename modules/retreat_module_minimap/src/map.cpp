@@ -1,9 +1,9 @@
+#include "retreat_module_minimap/map.hpp"
+
 #include <algorithm>
 #include <limits>
 #include <span>
 #include <vector>
-
-#include "retreat_module_minimap/map.hpp"
 
 namespace retreat::modules_minimap {
 

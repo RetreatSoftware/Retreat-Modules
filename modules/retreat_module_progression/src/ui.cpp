@@ -58,9 +58,9 @@ void show_readouts(engine_api::World& world) {
         const std::string xp = state->progress.xp_to_next == 0
                                    ? "highest level"
                                    : std::format("XP {} / {}", state->progress.xp, state->progress.xp_to_next);
-        progress_line = combat_kit::ReadoutLine{
-            .text = std::format("Level {} {}   {}", state->progress.level, class_name, xp),
-            .color = engine_api::SrgbColor(1.0F, 0.85F, 0.4F)};
+        progress_line =
+            combat_kit::ReadoutLine{.text = std::format("Level {} {}   {}", state->progress.level, class_name, xp),
+                                    .color = engine_api::SrgbColor(1.0F, 0.85F, 0.4F)};
     }
     std::optional<combat_kit::ReadoutLine> stats_line;
     if (state && state->stats && world.resource<ProgressionConfig>().show_stats_line) {

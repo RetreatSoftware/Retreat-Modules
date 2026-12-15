@@ -89,8 +89,7 @@ struct Judged {
     }
     const auto rules = combat_kit::area_rules_at(world, transform->translation);
     // Party members never hurt each other (crawler phase 5).
-    const bool together =
-        gameplay_api::same_party(party_of(world, request.attacker), party_of(world, request.target));
+    const bool together = gameplay_api::same_party(party_of(world, request.attacker), party_of(world, request.target));
     if (!gameplay_api::can_harm(attacker_faction, *faction, rules ? &*rules : nullptr, together)) {
         return std::nullopt;
     }
@@ -166,8 +165,8 @@ void count_down_hit_stun(engine_api::World& world) {
 // Judges every hit of this tick (see the module docs).
 void apply_hits(engine_api::World& world) {
     const CrawlerHealthConfig config = world.resource<CrawlerHealthConfig>();
-    const std::uint32_t stun_ticks =
-        gameplay_api::ticks_from_seconds(config.hit_stun_seconds, world.resource<engine_api::FixedTime>().timestep_ns());
+    const std::uint32_t stun_ticks = gameplay_api::ticks_from_seconds(
+        config.hit_stun_seconds, world.resource<engine_api::FixedTime>().timestep_ns());
     for (const gameplay_api::HitRequested& request : gameplay_api::read_messages<gameplay_api::HitRequested>(world)) {
         const std::optional<Judged> judged = judge(world, request, config);
         if (!judged) {
@@ -217,8 +216,9 @@ void apply_hits(engine_api::World& world) {
             }
         }
         if (judged->killed) {
-            gameplay_api::write_message(world, gameplay_api::CombatantDied{
-                                                   .victim = target, .faction = faction, .killer = request.attacker, .position = at});
+            gameplay_api::write_message(
+                world, gameplay_api::CombatantDied{
+                           .victim = target, .faction = faction, .killer = request.attacker, .position = at});
             if (faction.kind == CombatFaction::Kind::Player) {
                 world.add<engine_api::Intangible>(target);
             }
@@ -228,7 +228,8 @@ void apply_hits(engine_api::World& world) {
 
 // Brings back to life with full health every body death return asked for (crawler phase 4).
 void revive_requested(engine_api::World& world) {
-    for (const gameplay_api::ReviveRequested& request : gameplay_api::read_messages<gameplay_api::ReviveRequested>(world)) {
+    for (const gameplay_api::ReviveRequested& request :
+         gameplay_api::read_messages<gameplay_api::ReviveRequested>(world)) {
         auto* health = world.try_get<Health>(request.target);
         if (health == nullptr || is_retired(world, request.target)) {
             continue;

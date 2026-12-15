@@ -11,13 +11,19 @@
 namespace retreat::preview {
 
 void preview_progression(engine_api::App& app) {
+    app.insert_resource(gameplay_api::AbilityCatalog{
+        .abilities = {gameplay_api::AbilityDef{.id = "cleave",
+                                               .name = "Cleave",
+                                               .mana = 0,
+                                               .stamina = 10,
+                                               .cooldown_seconds = 6.0F,
+                                               .effect = gameplay_api::AbilityEffect::heal(1)}}});
     app.insert_resource(gameplay_api::ClassCatalog{
         .choose_at_level = 10,
-        .classes = {gameplay_api::ClassDef{
-            .id = "warrior",
-            .name = "Warrior",
-            .per_level = gameplay_api::Stats(1, 0, 0, 1),
-            .abilities = {{.level = 10, .ability = "cleave", .enabled = true}}}}});
+        .classes = {gameplay_api::ClassDef{.id = "warrior",
+                                           .name = "Warrior",
+                                           .per_level = gameplay_api::Stats(1, 0, 0, 1),
+                                           .abilities = {{.level = 10, .ability = "cleave", .enabled = true}}}}});
     modules_progression::ProgressionConfig config;
     config.test_commands = true;
     app.insert_resource(config);

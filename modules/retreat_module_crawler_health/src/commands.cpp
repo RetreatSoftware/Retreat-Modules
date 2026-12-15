@@ -70,9 +70,8 @@ CommandResult hurt_command(engine_api::World& world, const CommandArgs& args) {
                                                                   .attacker = std::nullopt,
                                                                   .amount = *amount,
                                                                   .kind = gameplay_api::HitKind::Melee,
-                                                                  .from = transform != nullptr
-                                                                              ? transform->translation
-                                                                              : gameplay_api::Vec3{}});
+                                                                  .from = transform != nullptr ? transform->translation
+                                                                                               : gameplay_api::Vec3{}});
     return CommandOutcome::proceed();
 }
 
@@ -116,8 +115,8 @@ CommandResult assert_health_command(engine_api::World& world, const CommandArgs&
         return std::unexpected(health.error());
     }
     if (health->current() != *expected) {
-        return std::unexpected(args.failure(std::format("it has {} of {} hit points, expected {}", health->current(),
-                                                        health->max(), *expected)));
+        return std::unexpected(args.failure(
+            std::format("it has {} of {} hit points, expected {}", health->current(), health->max(), *expected)));
     }
     return CommandOutcome::proceed();
 }
@@ -180,8 +179,8 @@ CommandResult assert_hit_stun_command(engine_api::World& world, const CommandArg
     const auto* stun = world.try_get<const gameplay_api::HitStun>(*target);
     if (gameplay_api::is_stunned(stun) != expected) {
         const std::uint32_t left = stun != nullptr ? stun->ticks_left : 0;
-        return std::unexpected(args.failure(std::format("expected the hit stun {}, it has {} ticks left",
-                                                        expected ? "on" : "off", left)));
+        return std::unexpected(
+            args.failure(std::format("expected the hit stun {}, it has {} ticks left", expected ? "on" : "off", left)));
     }
     return CommandOutcome::proceed();
 }

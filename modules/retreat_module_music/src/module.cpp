@@ -81,8 +81,8 @@ engine_api::CommandResult volume_command(engine_api::World& world, const engine_
         return std::unexpected(volume.error());
     }
     if (!(*volume >= 0.0F && *volume <= 1.0F)) {
-        return std::unexpected(args.failure(
-            std::format("the volume must be from 0 to 1, got {}", engine_api::display_number(*volume))));
+        return std::unexpected(
+            args.failure(std::format("the volume must be from 0 to 1, got {}", engine_api::display_number(*volume))));
     }
     world.resource<MusicState>().volume = *volume;
     return engine_api::CommandOutcome::proceed();
@@ -128,8 +128,9 @@ void install_music(engine_api::App& app) {
                                  &assert_music_command);
     engine_api::register_action(
         app, {.id = "music_toggle", .command_line = "music.toggle", .default_keys = {engine_api::InputKey::M}});
-    app.add_system(engine_api::Schedule::FixedUpdate,
-                   engine_api::system_desc("music.play_music", &play_music, {std::string(gameplay_api::gameplay_respawned_set)}));
+    app.add_system(
+        engine_api::Schedule::FixedUpdate,
+        engine_api::system_desc("music.play_music", &play_music, {std::string(gameplay_api::gameplay_respawned_set)}));
 }
 
 }  // namespace retreat::modules_music

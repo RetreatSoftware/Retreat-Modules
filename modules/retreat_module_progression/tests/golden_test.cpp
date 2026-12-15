@@ -42,7 +42,8 @@ TEST(ProgressionGolden, TheCurveMatchesRust) {
     const Json reference = golden();
     ASSERT_FALSE(reference.is_discarded());
     for (const Json& row : reference.at("xp_needed")) {
-        const XpCurve curve{.first = row.at("first").get<std::uint32_t>(), .per_level = row.at("per_level").get<std::uint32_t>()};
+        const XpCurve curve{.first = row.at("first").get<std::uint32_t>(),
+                            .per_level = row.at("per_level").get<std::uint32_t>()};
         const Json& needed = row.at("needed_levels_0_to_61");
         for (std::uint32_t level = 0; level < needed.size(); ++level) {
             EXPECT_EQ(curve.needed(level), needed.at(level).get<std::uint32_t>()) << "level " << level;
@@ -113,7 +114,8 @@ TEST(ProgressionGolden, GearStatsMatchRust) {
                                         .size = coresdk_math::UVec2{item.at("size").at(0).get<std::uint32_t>(),
                                                                     item.at("size").at(1).get<std::uint32_t>()}};
             for (const Json& affix : item.at("affixes")) {
-                made.affixes.push_back({.affix = affix.at(0).get<std::string>(), .value = affix.at(1).get<std::int32_t>()});
+                made.affixes.push_back(
+                    {.affix = affix.at(0).get<std::string>(), .value = affix.at(1).get<std::int32_t>()});
             }
             items.push_back(std::move(made));
         }

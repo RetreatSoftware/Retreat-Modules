@@ -1,8 +1,9 @@
 // The health line and the test panel (port of `show_readout` and `show_test_panel` of rules.rs).
+#include "retreat_combat_kit/readout.hpp"
+
 #include <format>
 #include <optional>
 
-#include "retreat_combat_kit/readout.hpp"
 #include "retreat_engine_api/net.hpp"
 #include "retreat_engine_api/ui_hud.hpp"
 #include "retreat_engine_api/ui_panel.hpp"

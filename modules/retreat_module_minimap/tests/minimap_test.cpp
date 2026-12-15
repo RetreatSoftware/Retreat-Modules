@@ -45,13 +45,12 @@ TEST(MapPoint, TheLargerSideFillsTheMapAndTheOtherIsCentered) {
 
 TEST(Walls, AreTheTallBoxesThatTouchTheArea) {
     const gameplay_api::Area area = dungeon();
-    const std::vector<WallBox> boxes{
-        // The floor: its top is 0.
-        {.center = {500.0F, -1.0F, 0.0F}, .half = {30.0F, 1.0F, 25.0F}},
-        // A wall inside.
-        {.center = {490.5F, 2.0F, -14.5F}, .half = {0.5F, 2.0F, 10.5F}},
-        // A tall box in the city, far away.
-        {.center = {0.0F, 2.0F, 0.0F}, .half = {5.0F, 2.0F, 5.0F}}};
+    const std::vector<WallBox> boxes{// The floor: its top is 0.
+                                     {.center = {500.0F, -1.0F, 0.0F}, .half = {30.0F, 1.0F, 25.0F}},
+                                     // A wall inside.
+                                     {.center = {490.5F, 2.0F, -14.5F}, .half = {0.5F, 2.0F, 10.5F}},
+                                     // A tall box in the city, far away.
+                                     {.center = {0.0F, 2.0F, 0.0F}, .half = {5.0F, 2.0F, 5.0F}}};
     const auto walls = wall_rects(area, boxes, 0.5F, engine_api::SrgbColor::white());
     ASSERT_EQ(walls.size(), 1U);
     EXPECT_EQ(walls[0].min, map_point(area, {490.0F, 0.0F, -25.0F}));
@@ -99,9 +98,10 @@ TEST(Minimap, ShowsTheMarksOfItsAreaThenTheCharacterOnTop) {
     world.add<engine_api::Transform>(ada, engine_api::Transform{.translation = {500.0F, 0.9F, 0.0F}});
     world.add<gameplay_api::InArea>(ada, gameplay_api::InArea{.area = {.value = "dungeon"}});
     const auto wall = world.spawn_named("wall").value_or(engine_api::Entity{});
-    world.add<engine_api::PhysicsBody>(wall, engine_api::PhysicsBody{.kind = engine_api::PhysicsBodyKind::Fixed,
-                                                                      .shape = engine_api::PhysicsShape::cuboid({0.5F, 2.0F, 10.0F}),
-                                                                      .shape_offset = {}});
+    world.add<engine_api::PhysicsBody>(
+        wall, engine_api::PhysicsBody{.kind = engine_api::PhysicsBodyKind::Fixed,
+                                      .shape = engine_api::PhysicsShape::cuboid({0.5F, 2.0F, 10.0F}),
+                                      .shape_offset = {}});
     world.add<engine_api::Transform>(wall, engine_api::Transform{.translation = {490.5F, 2.0F, -15.0F}});
     game.mark("entrance_1", gameplay_api::MarkerKind::EntrancePortal, {474.0F, 0.0F, 0.0F});
     game.mark("extraction_1", gameplay_api::MarkerKind::ExtractionPortal, {526.0F, 0.0F, 18.0F});

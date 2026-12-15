@@ -24,8 +24,8 @@ Json golden() {
 
 // [stamina_milli, stamina_max, mana_milli, mana_max, stamina_rest_ticks]
 Json state_of(const Vitals& vitals) {
-    return Json::array({vitals.stamina_milli, vitals.stamina_max, vitals.mana_milli, vitals.mana_max,
-                        vitals.stamina_rest_ticks});
+    return Json::array(
+        {vitals.stamina_milli, vitals.stamina_max, vitals.mana_milli, vitals.mana_max, vitals.stamina_rest_ticks});
 }
 
 TEST(VitalsGolden, MilliPerTickMatchesRust) {
@@ -40,7 +40,8 @@ TEST(VitalsGolden, MilliPerTickMatchesRust) {
     std::size_t checked = 0;
     for (const Json& row : reference.at("milli_per_tick")) {
         const std::int64_t micros = row.at("tick_micros").get<std::int64_t>();
-        EXPECT_EQ(milli_per_tick(row.at("per_second").get<float>(), micros * 1000), row.at("milli").get<std::uint32_t>())
+        EXPECT_EQ(milli_per_tick(row.at("per_second").get<float>(), micros * 1000),
+                  row.at("milli").get<std::uint32_t>())
             << row.dump();
         ++checked;
     }

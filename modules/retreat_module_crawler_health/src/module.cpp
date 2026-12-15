@@ -59,8 +59,7 @@ void install_crawler_health(engine_api::App& app) {
     engine_api::register_command(app, "assert.crawler_health_below", "assert.crawler_health_below <entity> <points>",
                                  &assert_health_below_command);
     engine_api::register_command(app, "assert.crawler_dead", "assert.crawler_dead <entity>", &assert_dead_command);
-    engine_api::register_command(app, "assert.hit_stun", "assert.hit_stun <entity> <on|off>",
-                                 &assert_hit_stun_command);
+    engine_api::register_command(app, "assert.hit_stun", "assert.hit_stun <entity> <on|off>", &assert_hit_stun_command);
     engine_api::register_panel(
         app, {.id = std::string(test_panel),
               .title = "Health (test)",
@@ -88,9 +87,9 @@ void install_crawler_health(engine_api::App& app) {
         if (previous != nullptr) {
             afters.emplace_back(previous);
         }
-        app.add_system(engine_api::Schedule::FixedUpdate,
-                       engine_api::system_desc(id, run, std::move(afters), {},
-                                               {std::string(gameplay_api::gameplay_damage_set)}));
+        app.add_system(
+            engine_api::Schedule::FixedUpdate,
+            engine_api::system_desc(id, run, std::move(afters), {}, {std::string(gameplay_api::gameplay_damage_set)}));
         previous = id;
     }
     app.add_system(engine_api::Schedule::FixedUpdate,

@@ -6,8 +6,8 @@
 #include <string>
 
 #include "retreat_engine_api/command_registry.hpp"
-#include "retreat_engine_netcore/harness.hpp"
 #include "retreat_engine_api/transform.hpp"
+#include "retreat_engine_netcore/harness.hpp"
 #include "retreat_engine_store/record_store.hpp"
 #include "retreat_gameplay_api/account.hpp"
 #include "retreat_gameplay_api/messages.hpp"
@@ -21,7 +21,8 @@ namespace {
 void progression_game(engine_api::App& app) {
     app.insert_resource(gameplay_api::ClassCatalog{
         .choose_at_level = 10,
-        .classes = {gameplay_api::ClassDef{.id = "warrior", .name = "Warrior", .per_level = gameplay_api::Stats(1, 0, 0, 1)}}});
+        .classes = {
+            gameplay_api::ClassDef{.id = "warrior", .name = "Warrior", .per_level = gameplay_api::Stats(1, 0, 0, 1)}}});
     app.insert_resource(engine_store::RecordStore::in_memory());
     install_progression(app);
 }
@@ -48,8 +49,9 @@ TEST(ProgressionNetwork, TheClientSeesExperienceAndLevelsAwardedByTheServer) {
     ASSERT_EQ(run_line(harness.client_app(0), "assert.progress ada 1 0"), "");
 
     // 40 for level 2 and 60 for level 3, and 5 over.
-    gameplay_api::write_message(server.world(),
-                                gameplay_api::XpAwarded{.body = body, .amount = 105, .source = gameplay_api::XpSource::Monster});
+    gameplay_api::write_message(
+        server.world(),
+        gameplay_api::XpAwarded{.body = body, .amount = 105, .source = gameplay_api::XpSource::Monster});
     harness.run(40);
     ASSERT_EQ(run_line(server, "assert.progress ada 3 5"), "");
     EXPECT_EQ(run_line(harness.client_app(0), "assert.progress ada 3 5"), "");

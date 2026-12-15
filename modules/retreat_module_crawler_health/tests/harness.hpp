@@ -52,8 +52,8 @@ public:
     explicit CrawlerApp(const CrawlerHealthConfig& config = {}, std::uint32_t local_player = 0) {
         app.insert_resource(config);
         install_crawler_health(app);
-        app.insert_resource(gameplay_api::MapAreas{.areas = {area("city", 0.0F, true, true),
-                                                             area("dungeon", 500.0F, false, false)}});
+        app.insert_resource(
+            gameplay_api::MapAreas{.areas = {area("city", 0.0F, true, true), area("dungeon", 500.0F, false, false)}});
         app.insert_resource(gameplay_api::SoloPlayer{.player = gameplay_api::PlayerId{.value = local_player}});
         app.world().init_resource<Deaths>();
         app.add_system(engine_api::Schedule::FixedUpdate,
@@ -66,8 +66,8 @@ public:
         const Entity body = app.world().spawn_named(name).value_or(Entity{});
         app.world().add<gameplay_api::PlayerId>(body, gameplay_api::PlayerId{.value = id});
         app.world().add<gameplay_api::PlayingCharacter>(
-            body, gameplay_api::PlayingCharacter{
-                      .id = {.value = name + "-1"}, .name = name, .account = {.value = name}});
+            body,
+            gameplay_api::PlayingCharacter{.id = {.value = name + "-1"}, .name = name, .account = {.value = name}});
         app.world().add<engine_api::Transform>(body, engine_api::Transform{.translation = {x, 1.0F, 0.0F}});
         app.world().add<gameplay_api::LookAngles>(body);
         return body;

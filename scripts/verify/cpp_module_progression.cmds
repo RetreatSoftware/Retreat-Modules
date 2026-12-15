@@ -1,0 +1,14 @@
+# modules: crawler_health,vitals,progression
+# Experience, levels and the class choice on the demo character (the preview turns the test commands on).
+wait 5
+assert.progress player_0 1 0
+progression.test_xp 150
+wait 2
+assert.progress player_0 3 50
+progression.test_xp 100000
+wait 2
+progression.choose_class warrior
+wait 2
+assert.class player_0 warrior
+snapshot cpp_progression_readout
+quit

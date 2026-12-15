@@ -1,6 +1,7 @@
 // Vitals with only the engine and the contract. Replaces crates/retreat_module_vitals/tests/vitals/main.rs, one test
-// each: pools_start_full_from_stats_and_follow_them, stamina_rests_after_spending_then_regenerates_and_mana_always_does,
-// the_dead_do_not_regenerate, regeneration_per_tick_is_rounded_the_same_everywhere.
+// each: pools_start_full_from_stats_and_follow_them,
+// stamina_rests_after_spending_then_regenerates_and_mana_always_does, the_dead_do_not_regenerate,
+// regeneration_per_tick_is_rounded_the_same_everywhere.
 #include <gtest/gtest.h>
 
 #include <string>
@@ -31,8 +32,7 @@ public:
         body = app.world().spawn_named("ada").value_or(engine_api::Entity{});
         app.world().add<gameplay_api::PlayerId>(body, gameplay_api::PlayerId{.value = 0});
         app.world().add<gameplay_api::PlayingCharacter>(
-            body, gameplay_api::PlayingCharacter{
-                      .id = {.value = "ada-1"}, .name = "Ada", .account = {.value = "ada"}});
+            body, gameplay_api::PlayingCharacter{.id = {.value = "ada-1"}, .name = "Ada", .account = {.value = "ada"}});
     }
 
     void ticks(std::uint32_t count) {

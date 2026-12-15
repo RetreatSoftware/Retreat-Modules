@@ -1,4 +1,6 @@
 // Every frame: this machine's character's HUD (port of `show_hud`).
+#include "show.hpp"
+
 #include <algorithm>
 #include <format>
 #include <optional>
@@ -22,7 +24,6 @@
 #include "retreat_gameplay_api/progression.hpp"
 #include "retreat_module_crawler_hud/config.hpp"
 #include "retreat_module_crawler_hud/module.hpp"
-#include "show.hpp"
 
 namespace retreat::modules_crawler_hud {
 
@@ -90,7 +91,8 @@ void show_hud(engine_api::World& world) {
         return Line{.text = std::move(text), .fill = fill, .style = {.color = color, .panel = config.bar_background}};
     };
     const auto text_line = [&config](std::string text, SrgbColor color) {
-        return Line{.text = std::move(text), .fill = std::nullopt, .style = {.color = color, .panel = config.bar_background}};
+        return Line{
+            .text = std::move(text), .fill = std::nullopt, .style = {.color = color, .panel = config.bar_background}};
     };
     std::vector<std::pair<std::string_view, std::optional<Line>>> lines;
     const auto get = [&world](const std::optional<engine_api::Entity>& entity, auto tag) {
@@ -99,20 +101,22 @@ void show_hud(engine_api::World& world) {
         return found != nullptr ? std::optional<T>(*found) : std::nullopt;
     };
     const auto health = get(bottom, gameplay_api::Health{});
-    lines.emplace_back(health_widget, health ? std::optional(bar(std::format("{} / {}", health->current(), health->max()),
-                                                                   bar_fill(health->current(), health->max()),
-                                                                   config.health_color))
-                                             : std::nullopt);
-    const auto vitals = get(bottom, gameplay_api::Vitals{});
-    lines.emplace_back(stamina_widget,
-                       vitals ? std::optional(bar({}, bar_fill(vitals->stamina(), vitals->stamina_max), config.stamina_color))
+    lines.emplace_back(health_widget,
+                       health ? std::optional(bar(std::format("{} / {}", health->current(), health->max()),
+                                                  bar_fill(health->current(), health->max()), config.health_color))
                               : std::nullopt);
-    lines.emplace_back(mana_widget, vitals && vitals->mana_max > 0
-                                        ? std::optional(bar({}, bar_fill(vitals->mana(), vitals->mana_max), config.mana_color))
-                                        : std::nullopt);
+    const auto vitals = get(bottom, gameplay_api::Vitals{});
+    lines.emplace_back(stamina_widget, vitals ? std::optional(bar({}, bar_fill(vitals->stamina(), vitals->stamina_max),
+                                                                  config.stamina_color))
+                                              : std::nullopt);
+    lines.emplace_back(mana_widget,
+                       vitals && vitals->mana_max > 0
+                           ? std::optional(bar({}, bar_fill(vitals->mana(), vitals->mana_max), config.mana_color))
+                           : std::nullopt);
     const auto progress = get(bottom, gameplay_api::CharacterProgress{});
-    lines.emplace_back(xp_widget, progress ? std::optional(bar({}, bar_fill(progress->xp, progress->xp_to_next), config.xp_color))
-                                           : std::nullopt);
+    lines.emplace_back(xp_widget,
+                       progress ? std::optional(bar({}, bar_fill(progress->xp, progress->xp_to_next), config.xp_color))
+                                : std::nullopt);
     lines.emplace_back(level_widget,
                        progress ? std::optional(Line{.text = std::to_string(progress->level),
                                                      .fill = std::nullopt,
@@ -123,15 +127,16 @@ void show_hud(engine_api::World& world) {
     const std::string abilities =
         ability_line(known.abilities, cooldowns, world.resource<gameplay_api::AbilityCatalog>(), tick_seconds,
                      gameplay_api::ability_key_labels(world.try_resource<engine_api::InputActions>()));
-    lines.emplace_back(abilities_widget,
-                       !abilities.empty() && !windows_open ? std::optional(text_line(abilities, SrgbColor::white()))
-                                                           : std::nullopt);
+    lines.emplace_back(abilities_widget, !abilities.empty() && !windows_open
+                                             ? std::optional(text_line(abilities, SrgbColor::white()))
+                                             : std::nullopt);
     const auto channel = get(body, gameplay_api::Channel{});
-    lines.emplace_back(channel_widget,
-                       channel ? std::optional(Line{.text = channel_line(*channel),
-                                                    .fill = channel->fraction(),
-                                                    .style = {.color = config.channel_color, .panel = config.bar_background}})
-                               : std::nullopt);
+    lines.emplace_back(
+        channel_widget,
+        channel ? std::optional(Line{.text = channel_line(*channel),
+                                     .fill = channel->fraction(),
+                                     .style = {.color = config.channel_color, .panel = config.bar_background}})
+                : std::nullopt);
     auto notice = get(body, gameplay_api::ChannelNotice{});
     if (notice && notice->text.empty()) {
         notice.reset();
@@ -165,9 +170,10 @@ void show_hud(engine_api::World& world) {
             // arrival.
             std::optional<std::pair<std::uint32_t, std::string>> best;
             world.for_each_named_in_name_order<const gameplay_api::Announcement, const engine_api::NetPose>(
-                [&](engine_api::Entity entity, const gameplay_api::Announcement& each, const engine_api::NetPose& pose) {
-                    if (world.has<engine_api::RetiredEntity>(entity) || world.has<engine_api::RemoveNetEntity>(entity) ||
-                        !area->contains(pose.translation)) {
+                [&](engine_api::Entity entity, const gameplay_api::Announcement& each,
+                    const engine_api::NetPose& pose) {
+                    if (world.has<engine_api::RetiredEntity>(entity) ||
+                        world.has<engine_api::RemoveNetEntity>(entity) || !area->contains(pose.translation)) {
                         return;
                     }
                     std::pair<std::uint32_t, std::string> key{each.age_ticks(), each.text};
@@ -180,8 +186,9 @@ void show_hud(engine_api::World& world) {
             }
         }
     }
-    lines.emplace_back(announcement_widget, announcement ? std::optional(text_line(*announcement, SrgbColor(1.0F, 0.85F, 0.4F)))
-                                                         : std::nullopt);
+    lines.emplace_back(announcement_widget, announcement
+                                                ? std::optional(text_line(*announcement, SrgbColor(1.0F, 0.85F, 0.4F)))
+                                                : std::nullopt);
     auto& hud = world.resource<engine_api::UiHud>();
     for (const auto& [id, line] : lines) {
         show(hud, id, line);

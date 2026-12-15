@@ -6,6 +6,8 @@
 //   experience, a_class_is_chosen_at_ten_once_and_brings_its_abilities, gear_and_buffs_add_their_stats,
 //   progress_is_saved_and_comes_back, a_level_up_is_heard_once_by_its_player_only, level_ups_are_silent_by_default,
 //   a_too_loud_level_up_names_its_field.
+#include "retreat_gameplay_api/progression.hpp"
+
 #include <gtest/gtest.h>
 
 #include <memory>
@@ -24,7 +26,6 @@
 #include "retreat_gameplay_api/item_world.hpp"
 #include "retreat_gameplay_api/local_player.hpp"
 #include "retreat_gameplay_api/player.hpp"
-#include "retreat_gameplay_api/progression.hpp"
 #include "retreat_gameplay_api/stats.hpp"
 #include "retreat_module_progression/config.hpp"
 #include "retreat_module_progression/module.hpp"
@@ -42,26 +43,23 @@ gameplay_api::ClassCatalog classes() {
     };
     return gameplay_api::ClassCatalog{
         .choose_at_level = 10,
-        .classes = {gameplay_api::ClassDef{.id = "warrior",
-                                           .name = "Warrior",
-                                           .per_level = gameplay_api::Stats(1, 0, 0, 1),
-                                           .abilities = {learn(10, "cleave", true), learn(15, "rally", true),
-                                                         learn(30, "storm", false)}}}};
+        .classes = {gameplay_api::ClassDef{
+            .id = "warrior",
+            .name = "Warrior",
+            .per_level = gameplay_api::Stats(1, 0, 0, 1),
+            .abilities = {learn(10, "cleave", true), learn(15, "rally", true), learn(30, "storm", false)}}}};
 }
 
 gameplay_api::AbilityCatalog abilities() {
     const auto ability = [](const char* id) {
-        return gameplay_api::AbilityDef{.id = id,
-                                        .name = id,
-                                        .cooldown_seconds = 1.0F,
-                                        .effect = gameplay_api::AbilityEffect::heal(1)};
+        return gameplay_api::AbilityDef{
+            .id = id, .name = id, .cooldown_seconds = 1.0F, .effect = gameplay_api::AbilityEffect::heal(1)};
     };
     return gameplay_api::AbilityCatalog{.abilities = {ability("cleave"), ability("rally"), ability("storm")}};
 }
 
 gameplay_api::PlayingCharacter character() {
-    return gameplay_api::PlayingCharacter{
-        .id = {.value = "ada-1"}, .name = "Ada", .account = {.value = "ada"}};
+    return gameplay_api::PlayingCharacter{.id = {.value = "ada-1"}, .name = "Ada", .account = {.value = "ada"}};
 }
 
 class ProgressionApp {
@@ -81,8 +79,8 @@ public:
         const Entity entity = app.world().spawn_named(name).value_or(Entity{});
         app.world().add<PlayerId>(entity, PlayerId{.value = id});
         app.world().add<gameplay_api::PlayingCharacter>(
-            entity, gameplay_api::PlayingCharacter{
-                        .id = {.value = name + "-1"}, .name = name, .account = {.value = name}});
+            entity,
+            gameplay_api::PlayingCharacter{.id = {.value = name + "-1"}, .name = name, .account = {.value = name}});
         return entity;
     }
 
@@ -199,10 +197,9 @@ TEST(Progression, GearAndBuffsAddTheirStats) {
                       .rotated = false}},
         PlayerId{.value = 0});
     game.app.world().add<gameplay_api::ActiveBuffs>(
-        ada, gameplay_api::ActiveBuffs{.buffs = {{.ability = "rally",
-                                                  .stat = gameplay_api::StatKind::Strength,
-                                                  .amount = 4,
-                                                  .ticks_left = 100}}});
+        ada,
+        gameplay_api::ActiveBuffs{
+            .buffs = {{.ability = "rally", .stat = gameplay_api::StatKind::Strength, .amount = 4, .ticks_left = 100}}});
     game.tick();
     game.tick();
     game.ok("assert.stats ada 9 5 5 8");

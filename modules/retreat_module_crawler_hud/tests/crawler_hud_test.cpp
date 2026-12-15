@@ -31,10 +31,8 @@ using engine_api::Entity;
 
 gameplay_api::AbilityCatalog catalog() {
     const auto ability = [](const char* id, const char* name) {
-        return gameplay_api::AbilityDef{.id = id,
-                                        .name = name,
-                                        .cooldown_seconds = 6.0F,
-                                        .effect = gameplay_api::AbilityEffect::heal(1)};
+        return gameplay_api::AbilityDef{
+            .id = id, .name = name, .cooldown_seconds = 6.0F, .effect = gameplay_api::AbilityEffect::heal(1)};
     };
     return gameplay_api::AbilityCatalog{.abilities = {ability("cleave", "Cleave"), ability("war_cry", "War cry")}};
 }
@@ -58,13 +56,14 @@ public:
         engine_api::add_ui_grid_contract(app);
         app.insert_resource(catalog());
         install_crawler_hud(app);
-        app.insert_resource(gameplay_api::MapAreas{.areas = {gameplay_api::Area{
-                                .id = {.value = "dungeon"},
-                                .name = "Dungeon",
-                                .rules = {.safe = false, .pvp = true, .tier = 1, .max_entry_level = std::nullopt},
-                                .min = {470.0F, -25.0F},
-                                .max = {530.0F, 25.0F},
-                                .home = true}}});
+        app.insert_resource(gameplay_api::MapAreas{
+            .areas = {
+                gameplay_api::Area{.id = {.value = "dungeon"},
+                                   .name = "Dungeon",
+                                   .rules = {.safe = false, .pvp = true, .tier = 1, .max_entry_level = std::nullopt},
+                                   .min = {470.0F, -25.0F},
+                                   .max = {530.0F, 25.0F},
+                                   .home = true}}});
         app.insert_resource(gameplay_api::SoloPlayer{.player = gameplay_api::PlayerId{.value = 0}});
         EXPECT_TRUE(app.finish().has_value());
     }
@@ -74,7 +73,8 @@ public:
         const Entity entity = world.spawn_named("ada").value_or(Entity{});
         world.add<gameplay_api::PlayerId>(entity, gameplay_api::PlayerId{.value = 0});
         world.add<gameplay_api::PlayingCharacter>(
-            entity, gameplay_api::PlayingCharacter{.id = {.value = "ada-1"}, .name = "Ada", .account = {.value = "ada"}});
+            entity,
+            gameplay_api::PlayingCharacter{.id = {.value = "ada-1"}, .name = "Ada", .account = {.value = "ada"}});
         world.add<engine_api::Transform>(entity, engine_api::Transform{.translation = {500.0F, 0.9F, 0.0F}});
         world.add<gameplay_api::InArea>(entity, gameplay_api::InArea{.area = {.value = "dungeon"}});
         return entity;

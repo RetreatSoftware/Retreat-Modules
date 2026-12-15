@@ -37,12 +37,11 @@ namespace {
                 body.shape.type != engine_api::PhysicsShapeType::Cuboid) {
                 return;
             }
-            boxes.push_back(WallBox{.center = {transform.translation.x + body.shape_offset.x,
-                                               transform.translation.y + body.shape_offset.y,
-                                               transform.translation.z + body.shape_offset.z},
-                                    .half = {body.shape.half_extents.x * transform.scale.x,
-                                             body.shape.half_extents.y * transform.scale.y,
-                                             body.shape.half_extents.z * transform.scale.z}});
+            boxes.push_back(WallBox{
+                .center = {transform.translation.x + body.shape_offset.x, transform.translation.y + body.shape_offset.y,
+                           transform.translation.z + body.shape_offset.z},
+                .half = {body.shape.half_extents.x * transform.scale.x, body.shape.half_extents.y * transform.scale.y,
+                         body.shape.half_extents.z * transform.scale.z}});
         });
     // Storage order depends on history: a fixed order keeps the map equal from frame to frame.
     std::ranges::stable_sort(boxes, [](const WallBox& a, const WallBox& b) {
@@ -97,9 +96,8 @@ void draw_minimap(engine_api::World& world) {
                 !area->contains(pose.translation)) {
                 return;
             }
-            marks.push_back(Mark{.name = std::string(world.name_of(entity).value_or("")),
-                                 .kind = marker.kind,
-                                 .at = pose.translation});
+            marks.push_back(Mark{
+                .name = std::string(world.name_of(entity).value_or("")), .kind = marker.kind, .at = pose.translation});
         });
     // In the byte order of the names, as Rust sorted them.
     std::ranges::stable_sort(marks, [](const Mark& a, const Mark& b) { return a.name < b.name; });

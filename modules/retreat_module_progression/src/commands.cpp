@@ -128,7 +128,8 @@ CommandResult test_xp_command(engine_api::World& world, const CommandArgs& args)
         return gameplay_api::refused(world, args, "you are not playing a character");
     }
     gameplay_api::write_message(
-        world, gameplay_api::XpAwarded{.body = body->entity, .amount = *amount, .source = gameplay_api::XpSource::Test});
+        world,
+        gameplay_api::XpAwarded{.body = body->entity, .amount = *amount, .source = gameplay_api::XpSource::Test});
     return CommandOutcome::proceed();
 }
 
@@ -150,9 +151,9 @@ CommandResult assert_progress_command(engine_api::World& world, const CommandArg
         return std::unexpected(progress.error());
     }
     if (progress->level != *level || progress->xp != *xp) {
-        return std::unexpected(args.failure(std::format(
-            "it is level {} with {} of {} experience, expected level {} with {}", progress->level, progress->xp,
-            progress->xp_to_next, *level, *xp)));
+        return std::unexpected(
+            args.failure(std::format("it is level {} with {} of {} experience, expected level {} with {}",
+                                     progress->level, progress->xp, progress->xp_to_next, *level, *xp)));
     }
     return CommandOutcome::proceed();
 }

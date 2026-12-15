@@ -19,7 +19,8 @@ namespace {
 
 // Sends every player who died this tick home and asks for its revival.
 void return_the_dead(engine_api::World& world) {
-    const std::vector<gameplay_api::CombatantDied> died = gameplay_api::read_messages<gameplay_api::CombatantDied>(world);
+    const std::vector<gameplay_api::CombatantDied> died =
+        gameplay_api::read_messages<gameplay_api::CombatantDied>(world);
     if (!gameplay_api::is_authority(world)) {
         return;
     }

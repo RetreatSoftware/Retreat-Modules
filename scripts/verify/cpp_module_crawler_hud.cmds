@@ -1,0 +1,18 @@
+# modules: crawler_health,vitals,progression,crawler_hud
+# The bars follow the demo character: health, stamina, mana, experience and level, then protection, a channel and an
+# announcement. Pictures: cpp_crawler_hud_bars, cpp_crawler_hud_lines. Run from the repository root; repeat with
+# --window 1264x625 and 800x450 to see the layout at other sizes.
+wait 5
+assert.ui_text chud_4_health 100 / 100
+assert.ui_text chud_0_level 1
+crawler_health.hurt player_0 25
+wait 2
+snapshot cpp_crawler_hud_bars
+preview.protect 192
+preview.channel 128
+preview.announce Someone arrived
+wait 2
+assert.ui_text chud_protection Protected 3 s
+assert.ui_text chud_announcement Someone arrived
+snapshot cpp_crawler_hud_lines
+quit
