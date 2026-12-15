@@ -28,6 +28,9 @@
 #include "retreat_gameplay_api/progression.hpp"
 #include "retreat_gameplay_api/schedule.hpp"
 #include "retreat_gameplay_api/spawn.hpp"
+#include <numbers>
+
+#include "retreat_engine_api/animation_playback.hpp"
 #include "retreat_module_monsters/module.hpp"
 
 namespace retreat::modules_monsters::testing {
@@ -85,6 +88,40 @@ using gameplay_api::Vec3;
                                                                 .flight = 14.0F,
                                                                 .color = {0.65F, 0.95F, 0.25F},
                                                                 .glow = 2.5F}};
+    return kind;
+}
+
+inline MonsterClip clip(const std::string& name, float seconds) {
+    return MonsterClip{.name = name, .seconds = seconds};
+}
+
+// A rat with the giant rat's clips, size, half-second bite and notice.
+inline MonsterKind giant_rat() {
+    MonsterKind kind = rat_kind();
+    kind.return_speed = 1.5F;
+    kind.notice_seconds = 0.6F;
+    kind.death_seconds = 1.2F;
+    kind.attack.windup_seconds = 0.5F;
+    kind.attack.recover_seconds = 0.6F;
+    kind.size = gameplay_api::CharacterSize{.radius = 0.32F, .height = 0.651F, .eye_height = 0.45F};
+    MonsterModel model;
+    model.path = "models/monsters/giant_rat/giant_rat_skinned.glb";
+    model.scale = 1.0F;
+    model.yaw = std::numbers::pi_v<float>;
+    model.clips_file = "models/monsters/giant_rat/giant_rat_animations.glb";
+    model.masks = {api::BoneMask{.name = "head", .joints = {"head"}}};
+    model.clips.idle = clip("idle", 3.0F);
+    model.clips.walk = MonsterGait{.clip = clip("walk", 0.3667F), .speed = 1.5F};
+    model.clips.run = MonsterGait{.clip = clip("run", 0.3333F), .speed = 4.5F};
+    model.clips.walk_from = 0.3F;
+    model.clips.run_from = 3.0F;
+    model.clips.attack = MonsterAttackClip{.clip = clip("bite", 1.1F), .hit_seconds = 0.5F};
+    model.clips.hit = MonsterHitClip{.clip = clip("hit", 0.3333F), .moving_mask = "head"};
+    model.clips.notice = clip("notice", 0.6F);
+    model.clips.death = clip("death", 1.2F);
+    model.clips.crossfade_seconds = 0.15F;
+    model.tinted = false;
+    kind.model = model;
     return kind;
 }
 

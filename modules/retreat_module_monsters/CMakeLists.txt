@@ -5,5 +5,5 @@ retreat_add_library(retreat_module_monsters
     src/sounds.cpp src/special_rules.cpp src/special_tick.cpp src/think.cpp src/tmp_stubs.cpp)
 target_link_libraries(retreat_module_monsters PUBLIC retreat_gameplay_api retreat_combat_kit retreat_engine_nav)
 if(RETREAT_MODULES_BUILD_TESTS)
-    retreat_add_test(retreat_module_monsters tests/life_test.cpp)
+    retreat_add_test(retreat_module_monsters tests/behaviour_test.cpp tests/burst_test.cpp tests/life_test.cpp tests/sounds_test.cpp)
 endif()
