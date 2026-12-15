@@ -177,6 +177,11 @@ std::string action_clip(const std::optional<Action>& action) {
     return action ? action->clip : std::string();
 }
 
+// The action, or a blank one (which then fails the expectation on it).
+Action running(const std::optional<Action>& action) {
+    return action.value_or(Action{});
+}
+
 Names gait_clips(float speed, Vec2 relative, float* rate = nullptr) {
     const auto choice = gait_for(animations(), speed, relative);
     Names listed;
@@ -273,9 +278,9 @@ TEST(Layered, AnAttackPlaysOnTheUpperBodyAtTheWeaponsRateOverLocomotion) {
     EXPECT_EQ(only(animator, upper), "greatsword_slash");
     EXPECT_EQ(only(animator, base), "jog");
     ASSERT_TRUE(animator.upper_action.has_value());
-    EXPECT_NEAR(animator.upper_action->rate, 1.0F / 0.9F, 1e-4F);
+    EXPECT_NEAR(running(animator.upper_action).rate, 1.0F / 0.9F, 1e-4F);
     // It starts at 0 in the frame the count rose, then runs 15 frames.
-    EXPECT_NEAR(animator.upper_action->time, 15.0F * frame_seconds / 0.9F, 1e-4F);
+    EXPECT_NEAR(running(animator.upper_action).time, 15.0F * frame_seconds / 0.9F, 1e-4F);
     // It ends after its 0.9 s and fades out.
     run_frames(animator, input, 64);
     EXPECT_EQ(clips_on(animator, upper), Names{});
@@ -296,13 +301,13 @@ TEST(Layered, AComboStepPlaysItsOwnClipFastToTheHitThenSlowlyThroughTheRecovery)
     input.shown.count_combo_attack(WeaponStyle::OneHanded, 1, 0.075F, 0.7F);
     run_frames(animator, input, 1);
     EXPECT_EQ(action_clip(animator.upper_action), "sword_combo_2") << "each step has its own clip";
-    EXPECT_NEAR(animator.upper_action->rate, 0.15F / 0.075F, 1e-4F) << "to the hit";
+    EXPECT_NEAR(running(animator.upper_action).rate, 0.15F / 0.075F, 1e-4F) << "to the hit";
     // After the wind-up the clip is past its hit and runs at (0.5 - 0.15) / 0.7.
     run_frames(animator, input, 8);
     ASSERT_TRUE(animator.upper_action.has_value());
-    EXPECT_NEAR(animator.upper_action->rate, 0.35F / 0.7F, 1e-4F) << "after";
+    EXPECT_NEAR(running(animator.upper_action).rate, 0.35F / 0.7F, 1e-4F) << "after";
     // It starts at 0 in the frame the count rose, then runs 8 frames.
-    EXPECT_NEAR(animator.upper_action->time, 0.15F + (((8.0F * frame_seconds) - 0.075F) * 0.5F), 1e-4F);
+    EXPECT_NEAR(running(animator.upper_action).time, 0.15F + (((8.0F * frame_seconds) - 0.075F) * 0.5F), 1e-4F);
     // The steps wrap around past the list: step 3 is the opening clip again.
     input.shown.count_combo_attack(WeaponStyle::OneHanded, 2, 0.075F, 0.7F);
     run_frames(animator, input, 1);
@@ -312,13 +317,13 @@ TEST(Layered, AComboStepPlaysItsOwnClipFastToTheHitThenSlowlyThroughTheRecovery)
 TEST(Layered, AClipSplitMovesOnExactlyAcrossTheHit) {
     ClipInfo clip = info("swing", 0.6F);
     clip.hit_time = 0.2F;
-    auto action = combo_attack_action(clip, 0.1F, 0.8F);
-    ASSERT_TRUE(action.has_value());
-    action->advance(0.05F);
-    EXPECT_NEAR(action->time, 0.1F, 1e-6F);
-    action->advance(0.1F);
+    Action action = running(combo_attack_action(clip, 0.1F, 0.8F));
+    EXPECT_EQ(action.clip, "swing");
+    action.advance(0.05F);
+    EXPECT_NEAR(action.time, 0.1F, 1e-6F);
+    action.advance(0.1F);
     // 0.05 s to the hit at rate 2, then 0.05 s at rate 0.5.
-    EXPECT_NEAR(action->time, 0.225F, 1e-6F);
+    EXPECT_NEAR(action.time, 0.225F, 1e-6F);
     EXPECT_FALSE(combo_attack_action(info("swing", 0.6F), 0.1F, 0.8F).has_value());
 }
 

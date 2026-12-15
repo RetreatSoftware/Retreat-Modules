@@ -9,6 +9,7 @@
 #include "retreat_engine_api/command_registry.hpp"
 #include "retreat_engine_api/error.hpp"
 #include "retreat_engine_api/net_state.hpp"
+#include "retreat_engine_api/number_text.hpp"
 #include "retreat_gameplay_api/contract.hpp"
 #include "retreat_gameplay_api/messages.hpp"
 #include "retreat_gameplay_api/schedule.hpp"
@@ -49,7 +50,8 @@ void add_systems(engine_api::App& app) {
 
 [[nodiscard]] std::expected<void, gameplay_api::GameplayError> at_least_zero(std::string_view field, float seconds) {
     if (!std::isfinite(seconds) || seconds < 0.0F) {
-        return std::unexpected(gameplay_api::invalid_data(std::format("{} must be 0 or more, got {}", field, seconds)));
+        return std::unexpected(gameplay_api::invalid_data(
+            std::format("{} must be 0 or more, got {}", field, engine_api::display_number(seconds))));
     }
     return {};
 }

@@ -127,7 +127,10 @@ void move_dummies_to_spawn(engine_api::World& world) {
 
 CommandResult damage_command(engine_api::World& world, const CommandArgs& args) {
     const bool has_attacker = !args.rest(2).empty();
-    const auto target = subject(world, args, has_attacker ? 3 : 2);
+    if (const auto count = args.expect_count(has_attacker ? 3 : 2); !count) {
+        return std::unexpected(count.error());
+    }
+    const auto target = player_at(args, 0, "player");
     if (!target) {
         return std::unexpected(target.error());
     }
@@ -143,9 +146,12 @@ CommandResult damage_command(engine_api::World& world, const CommandArgs& args) 
         }
         attacker = *parsed;
     }
+    if (const auto health = health_of(world, args, *target); !health) {
+        return std::unexpected(health.error());
+    }
     gameplay_api::write_message(
         world, gameplay_api::DamageRequested{
-                   .target = target->player,
+                   .target = *target,
                    .amount = *amount,
                    .attacker = attacker,
                    .cause = attacker ? gameplay_api::DamageCause::Hitscan : gameplay_api::DamageCause::World});
@@ -162,17 +168,24 @@ CommandResult kill_command(engine_api::World& world, const CommandArgs& args) {
 }
 
 CommandResult assert_health_command(engine_api::World& world, const CommandArgs& args) {
-    const auto target = subject(world, args, 2);
-    if (!target) {
-        return std::unexpected(target.error());
+    if (const auto count = args.expect_count(2); !count) {
+        return std::unexpected(count.error());
+    }
+    const auto player = player_at(args, 0, "player");
+    if (!player) {
+        return std::unexpected(player.error());
     }
     const auto expected = args.parse<std::uint32_t>(1, "hit points");
     if (!expected) {
         return std::unexpected(expected.error());
     }
-    if (target->health.current() != *expected) {
-        return std::unexpected(args.failure(std::format("player {} has {} hit points, expected {}",
-                                                        target->player.value, target->health.current(), *expected)));
+    const auto health = health_of(world, args, *player);
+    if (!health) {
+        return std::unexpected(health.error());
+    }
+    if (health->current() != *expected) {
+        return std::unexpected(args.failure(
+            std::format("player {} has {} hit points, expected {}", player->value, health->current(), *expected)));
     }
     return CommandOutcome::proceed();
 }

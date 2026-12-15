@@ -72,7 +72,7 @@ struct CharacterVisualsConfig {
     /// Without the engine's ground readout, a vertical speed above this counts as airborne.
     float air_vertical_speed = 1.0F;
     /// How characters are drawn between ticks and corrections.
-    engine_api::RenderSmoothing smoothing{};
+    engine_api::RenderSmoothing smoothing{.half_life = 0.08F, .snap_distance = 2.0F};
     /// How worn items look on a `layered` model (empty: equipment is not drawn). Each base at most once.
     std::vector<ItemLook> item_looks{};
     /// What is not drawn on a player seen from its own eyes (the contract's `SeenFromEyes`), on that machine only.

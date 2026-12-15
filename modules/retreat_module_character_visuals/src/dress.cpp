@@ -106,18 +106,19 @@ void mark_player(World& world, Entity entity, const CharacterVisualsConfig& conf
     }
     if (has_local && !world.has<engine_api::RenderSmoothing>(entity)) {
         world.add<engine_api::RenderSmoothing>(entity, config.smoothing);
-        // The engine decides poses only for entities with a `DrawnPose`; start it where the body is.
-        const auto* transform = world.try_get<engine_api::Transform>(entity);
-        if (transform != nullptr && !world.has<engine_api::DrawnPose>(entity)) {
-            world.add<engine_api::DrawnPose>(
-                entity, engine_api::DrawnPose{.translation = transform->translation, .rotation = transform->rotation});
-        }
     }
     const bool remote = world.has<engine_api::RemoteInterpolation>(entity);
     if (other && !remote) {
         world.add<engine_api::RemoteInterpolation>(entity);
     } else if (!other && remote) {
         world.remove<engine_api::RemoteInterpolation>(entity);
+    }
+    // The engine decides poses only for entities with a `DrawnPose`; start it where the body is.
+    const bool drawn_between_ticks = world.has<engine_api::RenderSmoothing>(entity) || other;
+    const auto* transform = world.try_get<engine_api::Transform>(entity);
+    if (drawn_between_ticks && transform != nullptr && !world.has<engine_api::DrawnPose>(entity)) {
+        world.add<engine_api::DrawnPose>(
+            entity, engine_api::DrawnPose{.translation = transform->translation, .rotation = transform->rotation});
     }
 }
 
