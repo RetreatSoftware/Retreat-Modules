@@ -1,0 +1,21 @@
+# modules: health
+# Health on the preview app, with the module's default numbers (64 ticks per second: spawn protection 64 ticks,
+# respawn 192). Dummies stand in for players. No picture: this checks numbers and order. Run from the repository root:
+# retreat_modules_preview --headless --commands scripts/verify/cpp_module_health.cmds
+health.add_dummy 1
+health.add_dummy 2
+assert.health 1 100
+# Spawn protection: this hit does nothing.
+health.damage 1 50 2
+assert.health 1 100
+wait 64
+health.damage 1 50 2
+assert.health 1 50
+health.damage 1 50 2
+assert.health_dead 1
+# The dead come back at full health after the respawn delay.
+wait 192
+assert.health 1 100
+health.kill 2
+assert.health_dead 2
+quit

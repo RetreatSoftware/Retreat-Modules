@@ -1,0 +1,47 @@
+# modules: character_visuals
+# What players look like: two foxes in their own colors, facing where they move and playing the clip for what they do
+# (idle, walk, run, air). Port of Retreat-Arena `scripts/verify/visuals.cmds` without the arena, movement and camera
+# modules: `preview.player` and `preview.move` stand in for them.
+# Expected pictures: cpp_visuals_two_foxes (two foxes, different colors, standing), cpp_visuals_walk (the first one
+# walking away along -Z, facing it), cpp_visuals_run, cpp_visuals_air, cpp_visuals_turned (facing +X).
+preview.player 0 2 9
+preview.player 1 4.5 9
+wait_until 600 assert.visual_ready player_0
+wait_until 600 assert.visual_ready player_1
+wait 20
+assert.visuals_color 0 0
+assert.visuals_color 1 1
+assert.visuals_state 0 idle
+assert.animation_playing player_0/visual Survey
+camera.set_position sandbox_camera 10 3 9
+camera.look_at sandbox_camera 3 0.5 6
+snapshot cpp_visuals_two_foxes
+preview.move 0 0 0 -4
+wait 30
+assert.visuals_state 0 walk
+assert.visuals_facing 0 0 0.05
+assert.animation_playing player_0/visual Walk
+snapshot cpp_visuals_walk
+preview.move 0 0 0 -9
+wait 20
+assert.visuals_state 0 run
+assert.animation_playing player_0/visual Run
+snapshot cpp_visuals_run
+preview.move 0 0 3 -9 air
+wait 14
+assert.visuals_state 0 air
+snapshot cpp_visuals_air
+preview.move 0 0 0 0
+wait 90
+assert.visuals_state 0 idle
+# It keeps the facing it stopped with, then turns to the new direction of movement.
+assert.visuals_facing 0 0 0.05
+preview.move 0 4 0 0
+wait 25
+assert.visuals_facing 0 -1.5708 0.1
+snapshot cpp_visuals_turned
+preview.move 0 0 0 0
+wait 90
+assert.visuals_state 0 idle
+assert.visuals_facing 0 -1.5708 0.1
+quit
