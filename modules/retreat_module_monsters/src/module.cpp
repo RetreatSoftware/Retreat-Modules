@@ -11,6 +11,7 @@
 #include "retreat_engine_api/visual_effects.hpp"
 #include "retreat_gameplay_api/contract.hpp"
 #include "retreat_gameplay_api/schedule.hpp"
+#include "retreat_module_monsters/sounds.hpp"
 #include "systems.hpp"
 
 namespace retreat::modules_monsters {
@@ -119,6 +120,7 @@ void install_monsters(engine_api::App& app) {
     world.init_resource<engine_api::SoundEvents>();
     world.init_resource<SpotLives>();
     world.init_resource<AreaGrids>();
+    world.init_resource<HeardMonsters>();
     engine_api::register_net_state<Monster>(world);
     engine_api::register_net_state<MonsterMark>(world);
     add_commands(app);

@@ -7,18 +7,14 @@
 
 #include "retreat_engine_api/world.hpp"
 #include "retreat_module_monsters/config.hpp"
+#include "retreat_module_monsters/life.hpp"
 #include "retreat_module_monsters/mode.hpp"
 #include "retreat_module_monsters/state.hpp"
 
 namespace retreat::modules_monsters {
 
 // Life and death (life.cpp).
-inline constexpr const char* drop_stream = "monsters.drop";
 [[nodiscard]] std::string monster_entity_name(const std::string& spot, std::uint32_t life);
-[[nodiscard]] std::string drop_stream_key(const std::string& spot, std::uint32_t life);
-// Splits `xp` among `dealt` by damage: shares rounded down, what rounding leaves to the top dealer (ties: first name).
-[[nodiscard]] std::vector<std::pair<std::string, std::uint32_t>> split_xp(std::uint32_t xp,
-                                                                         const std::map<std::string, std::uint32_t>& dealt);
 void spawn_due(engine_api::World& world);
 void reward_deaths(engine_api::World& world);
 void remove_dead(engine_api::World& world);

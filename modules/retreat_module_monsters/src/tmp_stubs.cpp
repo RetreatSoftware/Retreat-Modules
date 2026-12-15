@@ -4,8 +4,6 @@
 #include "systems.hpp"
 
 namespace retreat::modules_monsters {
-void count_chitters(engine_api::World&) {}
-void play_monster_sounds(engine_api::World&) {}
 void install_monster_looks(engine_api::App&) {}
 #define STUB(name) \
     CommandResult name(World&, const CommandArgs& args) { return std::unexpected(args.failure("not ported yet")); }

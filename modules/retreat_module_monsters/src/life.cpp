@@ -28,6 +28,7 @@
 #include "retreat_gameplay_api/spawn.hpp"
 #include "retreat_gameplay_api/time.hpp"
 #include "retreat_module_monsters/monster.hpp"
+#include "retreat_module_monsters/life.hpp"
 #include "systems.hpp"
 
 namespace retreat::modules_monsters {
