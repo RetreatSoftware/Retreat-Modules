@@ -268,6 +268,11 @@ public:
         }
     }
 
+    // One frame of the render schedule (the looks the render-only systems dress).
+    void update() {
+        app.run_schedule(api::Schedule::Update);
+    }
+
     [[nodiscard]] api::World& world() {
         return app.world();
     }
