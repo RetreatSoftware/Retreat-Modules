@@ -1,0 +1,20 @@
+# modules: crawler_health,party,chat
+# The channels between the demo character and Bea, as Bea reads them. Picture: cpp_chat_lines (rows at the bottom left,
+# newest lowest, one color per channel: world, local, whisper, a long wrapped line and a [System] refusal; the chat
+# field below them).
+wait 5
+chat.say Hello, world
+chat.say /l Anyone near the fountain?
+chat.say /w Bea Meet me at the north gate after the next run, and bring potions
+preview.as 1
+wait 5
+assert.chat_line [World] Demo: Hello, world
+assert.chat_line [Local] Demo: Anyone near the fountain?
+assert.chat_line [From Demo] Meet me at the north gate after the next run, and bring potions
+chat.say /p anyone there?
+chat.say /w Demo On my way
+wait 5
+assert.chat_line [System] you are not in a party
+assert.chat_line [To Demo] On my way
+snapshot cpp_chat_lines
+quit
