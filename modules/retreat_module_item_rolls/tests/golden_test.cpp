@@ -211,8 +211,9 @@ TEST(EconomyGolden, SavedContainerAndBalanceFormatsMatchTheRustOnes) {
         }
         const Json& expected = records[seed];
         const engine_store::Json data = gameplay_api::container_record(placed);
-        EXPECT_TRUE(same(data, nlohmann::json::parse(expected.at("record_text").get<std::string>())))
-            << "seed " << seed << ": " << data.dump();
+        // The recorded text has sorted keys; compared as text, so 1 and 1.0 differ.
+        EXPECT_EQ(nlohmann::json::parse(data.dump()).dump(), expected.at("record_text").get<std::string>())
+            << "seed " << seed;
         const auto back = gameplay_api::items_from_record(data, bag);
         if (!back.has_value()) {
             FAIL() << back.error().message;

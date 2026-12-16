@@ -24,8 +24,8 @@ namespace retreat::modules_crawler_health {
 namespace {
 
 // The highest counts this machine has heard of each entity, as Rust's `Local` map did. Keyed by the entity's handle
-// and name together: a slot reused by another entity counts as a new one (its first sight is silent). Kept for an
-// entity that is not seen for a while, so what happens to it then is still heard.
+// and name together: a slot reused by another entity counts as a new one (its first sight is silent). Kept while the
+// entity lives, seen or not, so what happens to it after a while unseen is still heard.
 struct HeardEntry {
     std::string name;
     CombatSoundCounts counts;
@@ -69,6 +69,8 @@ void play_combat_sounds(engine_api::World& world) {
     const auto client = world.resource<engine_api::NetLocalClient>();
     const auto local = gameplay_api::local_player_id(client, world.resource<gameplay_api::SoloPlayer>());
     auto& heard = world.init_resource<HeardCounts>().by_entity;
+    // A dead entity's handle can be reused later (12 version bits), so its memory goes with it.
+    std::erase_if(heard, [&](const auto& entry) { return !world.is_alive(engine_api::Entity{.bits = entry.first}); });
     world.for_each_named_in_name_order<const CombatSoundCounts, const engine_api::Transform>(
         [&](engine_api::Entity entity, const CombatSoundCounts& counts, const engine_api::Transform& transform) {
             if (world.has<engine_api::RetiredEntity>(entity)) {

@@ -36,6 +36,9 @@ inline float number(const Json& value) {
         if (text == "NaN") {
             return std::numeric_limits<float>::quiet_NaN();
         }
+        if (text != "inf" && text != "-inf") {
+            ADD_FAILURE() << "not a golden float: " << text;
+        }
         return text == "-inf" ? -std::numeric_limits<float>::infinity() : std::numeric_limits<float>::infinity();
     }
     return value.get<float>();
@@ -50,11 +53,17 @@ inline std::int64_t ulps_apart(float left, float right) {
     return std::abs(key(left) - key(right));
 }
 
+// Both zero up to the rounding noise of a trigonometric function (sin(pi) is not exactly 0), where counting units in
+// the last place means nothing.
+inline bool both_zero(float left, float right) {
+    return std::abs(left) < 1e-6F && std::abs(right) < 1e-6F;
+}
+
 // A computed float: within 4 units in the last place (the C++ trigonometry is CoreSDK's, the Rust one was libm's), or
 // within rounding noise of zero.
 inline void expect_near(const Json& expected, float actual, const std::string& what) {
     const float want = number(expected);
-    if (std::abs(want - actual) < 1e-6F) {
+    if (both_zero(want, actual)) {
         return;
     }
     EXPECT_LE(ulps_apart(want, actual), 4) << what << ": expected " << want << ", got " << actual;

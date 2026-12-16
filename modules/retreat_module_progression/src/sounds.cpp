@@ -40,6 +40,8 @@ void play_level_sounds(engine_api::World& world) {
     const auto local = gameplay_api::local_player_id(world.resource<engine_api::NetLocalClient>(),
                                                      world.resource<gameplay_api::SoloPlayer>());
     auto& heard = world.init_resource<HeardLevels>().by_body;
+    // A dead body's handle can be reused later (12 version bits), so its memory goes with it.
+    std::erase_if(heard, [&](const auto& entry) { return !world.is_alive(engine_api::Entity{.bits = entry.first}); });
     world.for_each_named_in_name_order<const gameplay_api::PlayerId, const gameplay_api::CharacterProgress>(
         [&](engine_api::Entity entity, const gameplay_api::PlayerId& player,
             const gameplay_api::CharacterProgress& progress) {

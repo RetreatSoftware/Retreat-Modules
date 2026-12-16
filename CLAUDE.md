@@ -84,7 +84,8 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   build computed (`powi` became `powf` there; its wasm build squared in float, one unit off from tier 4), and the same
   bits on every C++ target.
 - **Kept Rust behavior** (found by MB5's review, made equal by MC): music compares the distance, not its square, with
-  `combat_radius`; the sound memory of `crawler_health` and `progression` keeps an entity that is not seen for a while.
+  `combat_radius`; the sound memory of `crawler_health` and `progression` keeps an entity that is not seen for a while
+  and forgets it only when it dies (C++ entity handles are reused, Rust's were not).
 
 ### Account, party, chat (C++; migration task MB2, 2026-12-15)
 

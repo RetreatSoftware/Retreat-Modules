@@ -5,6 +5,7 @@
 #include <fstream>
 #include <nlohmann/json.hpp>
 
+#include "retreat_gameplay_api/time.hpp"
 #include "retreat_module_melee/combo.hpp"
 
 namespace retreat::modules_melee {
@@ -41,6 +42,18 @@ TEST(MeleeGolden, EveryStepTimingMatchesTheRustBuild) {
         EXPECT_EQ(timing.ends_at, number(out, "ends_at")) << expected.dump();
         EXPECT_EQ(timing.damage_percent, number(out, "damage_percent")) << expected.dump();
     }
+}
+
+// The first recorded timelines are the default combo's.
+TEST(MeleeGolden, TheDefaultComboMatchesTheRustBuild) {
+    const Json reference = golden();
+    const Json& first = reference.at("melee_step_timing").at(0);
+    const MeleeCombo combo;
+    EXPECT_EQ(combo.chained_windup_percent, number(first, "chained_windup_percent"));
+    EXPECT_EQ(combo.final_recover_percent, number(first, "final_recover_percent"));
+    EXPECT_EQ(combo.finisher_damage_percent, number(first, "finisher_damage_percent"));
+    EXPECT_EQ(gameplay_api::ticks_from_seconds(combo.window_seconds, engine_api::DurationNs{15'625'000}),
+              number(first, "window_ticks"));
 }
 
 TEST(MeleeGolden, EveryNextStepMatchesTheRustBuild) {

@@ -2,6 +2,7 @@
 // the matches of `scoreboard` for their standings and winner, and `idempotency_key`).
 #include <gtest/gtest.h>
 
+#include <charconv>
 #include <optional>
 #include <string>
 #include <vector>
@@ -21,7 +22,10 @@ MatchRewardRecipients recipients_named(const std::string& name) {
     if (name == "everyone") {
         return MatchRewardRecipients::every_player();
     }
-    return MatchRewardRecipients::top_players(static_cast<std::uint32_t>(std::stoul(name.substr(name.find('_') + 1))));
+    std::uint32_t count = 0;
+    const char* const digits = name.data() + name.find('_') + 1;
+    EXPECT_EQ(std::from_chars(digits, name.data() + name.size(), count).ec, std::errc{}) << name;
+    return MatchRewardRecipients::top_players(count);
 }
 
 TEST(MatchRewardsGolden, TheDueRewardsAndRecipientsMatchRust) {

@@ -123,6 +123,7 @@ TEST(WeaponsGolden, TheStackInventoryMatchesRust) {
 
 TEST(WeaponsGolden, TheWeaponAimMatchesRust) {
     const Json reference = golden::load("combat.json");
+    ASSERT_EQ(reference.at("aim_angles").size(), 150U);
     for (const Json& row : reference.at("aim_angles")) {
         const auto aim = aim_angles(golden::vec3<gameplay_api::Vec3>(row.at("eye")),
                                     golden::vec3<gameplay_api::Vec3>(row.at("target")));

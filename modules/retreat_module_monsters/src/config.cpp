@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -233,7 +234,13 @@ std::uint32_t scaled(std::uint32_t amount, float strength) {
         return 0;
     }
     const float rounded = std::round(static_cast<float>(amount) * strength);
-    const auto value = rounded > 0.0F ? static_cast<std::uint32_t>(std::min(rounded, 4294967040.0F)) : 0U;
+    // Saturates as Rust's `as u32` does (4294967296 is the first float above the range).
+    std::uint32_t value = 0;
+    if (rounded >= 4294967296.0F) {
+        value = std::numeric_limits<std::uint32_t>::max();
+    } else if (rounded > 0.0F) {
+        value = static_cast<std::uint32_t>(rounded);
+    }
     return std::max<std::uint32_t>(value, 1);
 }
 

@@ -62,6 +62,12 @@ TEST(NpcVendorGolden, EveryVendorPriceOfTheRustFileIsReproduced) {
     config.buy_percent = setup.at("buy_percent").get<std::uint64_t>();
     config.sell_percent = setup.at("sell_percent").get<std::uint64_t>();
     config.gold_base = setup.at("gold_base").get<std::string>();
+    // The recorded percents and gold are the module's defaults (the values and rarities are the generator's data).
+    const NpcVendorConfig defaults;
+    EXPECT_EQ(defaults.affix_percent, config.affix_percent);
+    EXPECT_EQ(defaults.buy_percent, config.buy_percent);
+    EXPECT_EQ(defaults.sell_percent, config.sell_percent);
+    EXPECT_EQ(defaults.gold_base, config.gold_base);
     const Json& prices = reference.at("vendor_prices");
     ASSERT_EQ(prices.size(), 300U);
     for (std::size_t index = 0; index < prices.size(); ++index) {

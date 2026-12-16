@@ -47,6 +47,9 @@ void expect_replays(const std::string& test, const std::string& file, const std:
         EXPECT_NE(source.find('"' + entry + '"'), std::string::npos)
             << what << ": the test never reads \"" << entry << '"';
     }
+    const std::string library = path.parent_path().parent_path().filename().string();
+    EXPECT_NE(text_of(root / "modules" / "always_tests.json").find('"' + library + "_test\""), std::string::npos)
+        << what << ": " << library << "_test is not in modules/always_tests.json, so --fast would skip it";
     const std::string cmake = text_of(path.parent_path().parent_path() / "CMakeLists.txt");
     EXPECT_NE(cmake.find("tests/" + path.filename().string()), std::string::npos) << what << ": not compiled";
 }
@@ -68,12 +71,16 @@ TEST(ReferenceCoverage, EveryRecordedEntryIsReplayedOrListedWithAReason) {
         const Json& entries = coverage.at(file);
         // A record file is one value; every other file is checked entry by entry.
         std::set<std::string> recorded{"*"};
+        std::set<std::string> prose;
         if (!file.starts_with("records_account/")) {
             const Json reference = Json::parse(text_of(root / "migration" / "reference" / file), nullptr, false);
             ASSERT_TRUE(reference.is_object()) << file;
             recorded.clear();
             for (const auto& [key, value] : reference.items()) {
                 recorded.insert(key);
+                if (value.is_string()) {
+                    prose.insert(key);
+                }
             }
         }
         std::set<std::string> covered;
@@ -85,8 +92,10 @@ TEST(ReferenceCoverage, EveryRecordedEntryIsReplayedOrListedWithAReason) {
                     expect_replays(test.get<std::string>(), file, entry);
                 }
             } else {
-                EXPECT_FALSE(by.value("not_replayed", std::string()).empty())
+                ASSERT_TRUE(by.is_object() && !by.value("not_replayed", std::string()).empty())
                     << file << " " << entry << ": a test list, or {\"not_replayed\": \"<reason>\"}";
+                // Only the generator's prose notes may be waived: recorded data is always replayed.
+                EXPECT_TRUE(prose.contains(entry)) << file << " " << entry << " holds data, so a test replays it";
             }
         }
         EXPECT_EQ(covered, recorded) << file << ": migration/coverage.json lists exactly its entries";

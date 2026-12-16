@@ -41,8 +41,8 @@ struct Drift {
 
 void expect_float(const Json& expected, float actual, Drift& drift, const std::string& what) {
     const float want = number(expected);
-    // A value too small to matter against zero (a difference of rounding noise) passes absolutely.
-    const std::int64_t apart = std::abs(want - actual) < 1e-6F ? 0 : ulps_apart(want, actual);
+    // Trigonometric results (with bits) may be rounding noise around zero; plain values are exact.
+    const std::int64_t apart = expected.is_array() && golden::both_zero(want, actual) ? 0 : ulps_apart(want, actual);
     drift.worst = std::max(drift.worst, apart);
     ++drift.compared;
     EXPECT_LE(apart, expected.is_array() ? 4 : 0) << what << ": expected " << want << ", got " << actual;
@@ -286,7 +286,7 @@ TEST(MonstersGolden, TheTierStrengthAndScaledAmountsMatch) {
     ASSERT_EQ(reference.at("tier_strength_and_scaled").size(), 48U);
     for (const Json& entry : reference.at("tier_strength_and_scaled")) {
         const float strength = tier_strength(number(entry.at("per_tier")), entry.at("tier").get<std::uint32_t>());
-        // Plain multiplication: bit for bit.
+        // A power of the same floats: bit for bit.
         EXPECT_EQ(ulps_apart(strength, number(entry.at("strength"))), 0) << entry.dump();
         Json amounts = Json::array();
         for (const Json& amount : entry.at("amounts")) {

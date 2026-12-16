@@ -43,7 +43,8 @@ TEST(MarketGolden, EveryListingRecordOfTheRustFileIsReadAndWrittenTheSame) {
         const auto text = row.at("record_text").get<std::string>();
         const auto listing = listing_from_record(engine_store::Json::parse(text));
         ASSERT_TRUE(listing.has_value()) << listing.error() << ": " << text;
-        EXPECT_EQ(Json::parse(listing_record(*listing).dump()), Json::parse(text));
+        // The recorded text has sorted keys; compared as text, so 1 and 1.0 differ.
+        EXPECT_EQ(Json::parse(listing_record(*listing).dump()).dump(), text);
         const auto uid = gameplay_api::ItemUid{.value = row.at("part_uid").get<std::uint64_t>()};
         EXPECT_EQ(listing->item.uid, uid);
         EXPECT_EQ(listing_part(uid), row.at("part").get<std::string>());
