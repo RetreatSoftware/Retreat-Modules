@@ -69,6 +69,16 @@ TEST(Mood, LeavingTheDangerEndsTheFightMusicAtOnce) {
     EXPECT_EQ(after({boss, Situation::no_character()}), MusicMood::Menu);
 }
 
+// The Rust build compared the distance. Here it rounds down onto the radius while its square rounds above the radius
+// squared: inside.
+TEST(Radius, AFightExactlyOnTheBoundaryCounts) {
+    const coresdk_math::Vec3 here{0.0F, 0.0F, 0.0F};
+    const coresdk_math::Vec3 there{13.699997901916504F, 0.0F, 0.0078125F};
+    EXPECT_GT(coresdk_math::length_squared(there), 13.7F * 13.7F) << "the squares alone would say outside";
+    EXPECT_TRUE(within_radius(here, there, 13.7F));
+    EXPECT_FALSE(within_radius(here, coresdk_math::Vec3{13.8F, 0.0F, 0.0F}, 13.7F));
+}
+
 TEST(Fade, StopsAtItsTarget) {
     EXPECT_EQ(fade_towards(0.0F, 1.0F, 0.4F), 0.4F);
     EXPECT_EQ(fade_towards(0.8F, 1.0F, 0.4F), 1.0F);

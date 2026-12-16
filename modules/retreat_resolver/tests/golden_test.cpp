@@ -75,6 +75,9 @@ Json as_json(const Manifest& module) {
 TEST(Golden, EveryModuleJsonMatchesTheRustManifest) {
     const Json reference = golden();
     ASSERT_FALSE(reference.is_discarded());
+    // The Rust checker found no problem in the workspace; neither does the C++ one.
+    EXPECT_EQ(reference.at("workspace_problems").size(), 0U);
+    EXPECT_TRUE(modules_manifest::validate_workspace(RETREAT_MODULES_ROOT).problems.empty());
     const std::vector<Manifest> manifests = captured_manifests(reference);
     ASSERT_EQ(manifests.size(), reference.at("manifests").size());
     for (std::size_t i = 0; i < manifests.size(); ++i) {

@@ -1,18 +1,18 @@
 // The C++ progression against the Rust build: `migration/reference/progression.json` holds what the frozen Rust
 // module and contract computed (experience curve, levels, derived stats, gear stats, unlocked abilities, ability
-// cooldowns). `split_xp` and `tier_strength_and_scaled` belong to the monsters module and are not read here. Native
-// only.
+// cooldowns). `split_xp` and `tier_strength_and_scaled` belong to the monsters module (its golden_test.cpp).
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <fstream>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
+#include "reference_golden.hpp"
 #include "retreat_gameplay_api/grid_item.hpp"
 #include "retreat_gameplay_api/progression.hpp"
 #include "retreat_gameplay_api/stats.hpp"
+#include "retreat_module_progression/config.hpp"
 #include "retreat_module_progression/xp.hpp"
 
 namespace retreat::modules_progression {
@@ -22,8 +22,7 @@ using Json = nlohmann::ordered_json;
 using gameplay_api::Stats;
 
 Json golden() {
-    std::ifstream stream(RETREAT_MODULES_ROOT "/migration/reference/progression.json", std::ios::binary);
-    return Json::parse(stream, nullptr, false);
+    return golden::load("progression.json");
 }
 
 // [strength, agility, intelligence, vitality]
@@ -79,6 +78,15 @@ gameplay_api::StatRules rules_of(const Json& row) {
                                    .base_mana = row.at("base_mana").get<std::uint32_t>(),
                                    .mana_per_intelligence = row.at("mana_per_intelligence").get<std::uint32_t>(),
                                    .power_percent_per_point = row.at("power_percent_per_point").get<std::uint32_t>()};
+}
+
+// The first recorded curve and rules are the module's defaults.
+TEST(ProgressionGolden, TheDefaultCurveAndStatRulesMatchRust) {
+    const Json reference = golden();
+    const ProgressionConfig config;
+    EXPECT_EQ(config.curve.first, reference.at("xp_needed").at(0).at("first").get<std::uint32_t>());
+    EXPECT_EQ(config.curve.per_level, reference.at("xp_needed").at(0).at("per_level").get<std::uint32_t>());
+    EXPECT_EQ(config.stat_rules, rules_of(reference.at("stat_rules").at(0)));
 }
 
 TEST(ProgressionGolden, DerivedStatsMatchRust) {

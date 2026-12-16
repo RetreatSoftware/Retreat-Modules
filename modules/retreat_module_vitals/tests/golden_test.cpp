@@ -1,14 +1,15 @@
 // The C++ vitals against the Rust build: `migration/reference/vitals.json` holds the thousandths per tick for many
 // rates and tick lengths and 80 sequences of spending, new maximums and regeneration, as the frozen Rust module
-// produced them. Native only.
+// produced them.
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <fstream>
 #include <nlohmann/json.hpp>
 #include <string>
 
+#include "reference_golden.hpp"
 #include "retreat_gameplay_api/combat.hpp"
+#include "retreat_module_vitals/module.hpp"
 #include "retreat_module_vitals/regen.hpp"
 
 namespace retreat::modules_vitals {
@@ -18,14 +19,24 @@ using Json = nlohmann::ordered_json;
 using gameplay_api::Vitals;
 
 Json golden() {
-    std::ifstream stream(RETREAT_MODULES_ROOT "/migration/reference/vitals.json", std::ios::binary);
-    return Json::parse(stream, nullptr, false);
+    return golden::load("vitals.json");
 }
 
 // [stamina_milli, stamina_max, mana_milli, mana_max, stamina_rest_ticks]
 Json state_of(const Vitals& vitals) {
     return Json::array(
         {vitals.stamina_milli, vitals.stamina_max, vitals.mana_milli, vitals.mana_max, vitals.stamina_rest_ticks});
+}
+
+// The recorded configuration is the module's default.
+TEST(VitalsGolden, TheDefaultConfigMatchesRust) {
+    const Json reference = golden();
+    const Json& config = reference.at("config");
+    const VitalsConfig defaults;
+    EXPECT_EQ(defaults.base_stamina, config.at("base_stamina").get<std::uint32_t>());
+    EXPECT_EQ(defaults.base_mana, config.at("base_mana").get<std::uint32_t>());
+    EXPECT_EQ(defaults.stamina_per_second, config.at("stamina_per_second").get<float>());
+    EXPECT_EQ(defaults.mana_per_second, config.at("mana_per_second").get<float>());
 }
 
 TEST(VitalsGolden, MilliPerTickMatchesRust) {

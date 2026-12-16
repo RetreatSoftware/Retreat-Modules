@@ -41,6 +41,10 @@ MoodState next_mood(MoodState before, Situation situation, std::uint32_t hold_ti
     return MoodState{.mood = before.mood, .calm_ticks = before.calm_ticks + 1};
 }
 
+bool within_radius(coresdk_math::Vec3 here, coresdk_math::Vec3 there, float radius) {
+    return coresdk_math::length(there - here) <= radius;
+}
+
 float fade_towards(float level, float target, float step) {
     if (level < target) {
         return std::min(level + step, target);

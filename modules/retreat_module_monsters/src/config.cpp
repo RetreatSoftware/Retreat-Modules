@@ -28,20 +28,20 @@ std::optional<std::string> cue_problem(const std::optional<SoundCue>& cue) {
     return valid.error().message;
 }
 
-// Powers of a float by repeated squaring, as the compiler's `powi` does (Rust's `f32::powi`).
+// `base` to a whole power, rounded to float once, at the end. This reproduces Rust's `f32::powi` as the recorded native
+// build computed it (there LLVM turns it into `powf`; migration/reference/progression.json): squaring in float instead
+// is one unit in the last place off from the fourth tier on. Double arithmetic is the same bits native and in wasm.
 float float_power(float base, std::uint32_t exponent) {
-    float result = 1.0F;
-    while (true) {
+    double result = 1.0;
+    auto square = static_cast<double>(base);
+    while (exponent != 0) {
         if ((exponent & 1U) != 0U) {
-            result *= base;
+            result *= square;
         }
+        square *= square;
         exponent /= 2;
-        if (exponent == 0) {
-            break;
-        }
-        base *= base;
     }
-    return result;
+    return static_cast<float>(result);
 }
 
 void append(std::vector<std::string>& into, const std::vector<std::string>& more) {

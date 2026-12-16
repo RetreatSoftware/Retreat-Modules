@@ -7,6 +7,7 @@
 
 #include "harness.hpp"
 #include "retreat_engine_api/error.hpp"
+#include "retreat_engine_api/retired.hpp"
 
 namespace retreat::modules_crawler_health::testing {
 namespace {
@@ -78,6 +79,21 @@ TEST(CrawlerHealthSounds, HitsBlocksAndDeathsAreHeardOnceEach) {
     EXPECT_TRUE(heard(app).empty()) << "nothing repeats";
     const auto& counts = app.app.world().get<CombatSoundCounts>(ada);
     EXPECT_EQ(std::tie(counts.hits, counts.blocks, counts.deaths, counts.kills), std::tuple(1U, 1U, 1U, 1U));
+}
+
+// An entity that was not seen for some ticks keeps what was heard of it: what happens to it next is heard.
+TEST(CrawlerHealthSounds, AHitAfterTheEntityWasNotSeenIsHeard) {
+    CrawlerApp app(cues());
+    const Entity ada = app.player("ada", 500.0F);
+    const Entity rat = app.monster("rat", 502.0F);
+    app.tick();
+    app.tick();
+    app.app.world().add<engine_api::RetiredEntity>(ada);
+    app.tick();
+    app.app.world().remove<engine_api::RetiredEntity>(ada);
+    app.hit(ada, rat, 10, Vec3{500.0F, 1.0F, 2.0F});
+    const std::optional<Vec3> ada_at = Vec3{500.0F, 1.0F, 0.0F};
+    EXPECT_EQ(heard(app), (std::vector<Heard>{{"hit/ada/1", "sounds/hit.wav", ada_at}}));
 }
 
 TEST(CrawlerHealthSounds, AnotherPlayersDeathIsHeardWhereItHappened) {

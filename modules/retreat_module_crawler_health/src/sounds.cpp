@@ -24,7 +24,8 @@ namespace retreat::modules_crawler_health {
 namespace {
 
 // The highest counts this machine has heard of each entity, as Rust's `Local` map did. Keyed by the entity's handle
-// and name together: a slot reused by another entity counts as a new one (its first sight is silent).
+// and name together: a slot reused by another entity counts as a new one (its first sight is silent). Kept for an
+// entity that is not seen for a while, so what happens to it then is still heard.
 struct HeardEntry {
     std::string name;
     CombatSoundCounts counts;
@@ -68,7 +69,6 @@ void play_combat_sounds(engine_api::World& world) {
     const auto client = world.resource<engine_api::NetLocalClient>();
     const auto local = gameplay_api::local_player_id(client, world.resource<gameplay_api::SoloPlayer>());
     auto& heard = world.init_resource<HeardCounts>().by_entity;
-    std::map<std::uint32_t, HeardEntry> seen;
     world.for_each_named_in_name_order<const CombatSoundCounts, const engine_api::Transform>(
         [&](engine_api::Entity entity, const CombatSoundCounts& counts, const engine_api::Transform& transform) {
             if (world.has<engine_api::RetiredEntity>(entity)) {
@@ -77,7 +77,7 @@ void play_combat_sounds(engine_api::World& world) {
             const std::string name(world.name_of(entity).value_or(""));
             const auto found = heard.find(entity.bits);
             if (found == heard.end() || found->second.name != name) {
-                seen[entity.bits] = HeardEntry{.name = name, .counts = counts};
+                heard[entity.bits] = HeardEntry{.name = name, .counts = counts};
                 return;
             }
             const CombatSoundCounts before = found->second.counts;
@@ -114,9 +114,8 @@ void play_combat_sounds(engine_api::World& world) {
             next.blocks = std::max(counts.blocks, before.blocks);
             next.deaths = std::max(counts.deaths, before.deaths);
             next.kills = std::max(counts.kills, before.kills);
-            seen[entity.bits] = HeardEntry{.name = name, .counts = next};
+            found->second.counts = next;
         });
-    heard = std::move(seen);
 }
 
 }  // namespace retreat::modules_crawler_health

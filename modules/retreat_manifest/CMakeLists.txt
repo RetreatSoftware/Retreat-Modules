@@ -9,7 +9,7 @@ if(RETREAT_MODULES_BUILD_TESTS)
     retreat_add_test(retreat_manifest tests/schema_test.cpp tests/source_test.cpp)
     # The manifest check of this repository reads its files, which a wasm test cannot.
     if(NOT EMSCRIPTEN)
-        target_sources(retreat_manifest_test PRIVATE tests/workspace_test.cpp)
+        target_sources(retreat_manifest_test PRIVATE tests/workspace_test.cpp tests/reference_coverage_test.cpp)
         get_filename_component(modules_root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
         target_compile_definitions(retreat_manifest_test PRIVATE RETREAT_MODULES_ROOT="${modules_root}")
     endif()

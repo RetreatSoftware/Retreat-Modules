@@ -66,10 +66,7 @@ struct Loop {
             if (world.has<engine_api::RetiredEntity>(entity)) {
                 return;
             }
-            const float dx = there.translation.x - here.x;
-            const float dy = there.translation.y - here.y;
-            const float dz = there.translation.z - here.z;
-            if (dx * dx + dy * dy + dz * dz <= combat_radius * combat_radius) {
+            if (within_radius(here, there.translation, combat_radius)) {
                 fight = fight.value_or(false) || fighting.boss_music;
             }
         });

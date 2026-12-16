@@ -20,7 +20,8 @@ namespace retreat::modules_progression {
 
 namespace {
 
-// The highest level this machine saw a body at, by the body's handle and name (a reused slot is a new body).
+// The highest level this machine saw a body at, by the body's handle and name (a reused slot is a new body). Kept for
+// a body that is not seen for a while, as Rust's `Local` map did: forgetting it would make its next level up silent.
 struct SeenLevel {
     std::string name;
     std::uint32_t level = 0;
@@ -39,7 +40,6 @@ void play_level_sounds(engine_api::World& world) {
     const auto local = gameplay_api::local_player_id(world.resource<engine_api::NetLocalClient>(),
                                                      world.resource<gameplay_api::SoloPlayer>());
     auto& heard = world.init_resource<HeardLevels>().by_body;
-    std::map<std::uint32_t, SeenLevel> seen;
     world.for_each_named_in_name_order<const gameplay_api::PlayerId, const gameplay_api::CharacterProgress>(
         [&](engine_api::Entity entity, const gameplay_api::PlayerId& player,
             const gameplay_api::CharacterProgress& progress) {
@@ -49,7 +49,7 @@ void play_level_sounds(engine_api::World& world) {
             const std::string name(world.name_of(entity).value_or(""));
             const auto found = heard.find(entity.bits);
             if (found == heard.end() || found->second.name != name) {
-                seen[entity.bits] = SeenLevel{.name = name, .level = progress.level};
+                heard[entity.bits] = SeenLevel{.name = name, .level = progress.level};
                 return;
             }
             std::uint32_t highest = found->second.level;
@@ -61,9 +61,8 @@ void play_level_sounds(engine_api::World& world) {
                                                      engine_api::EffectTime::Present));
                 }
             }
-            seen[entity.bits] = SeenLevel{.name = name, .level = highest};
+            found->second.level = highest;
         });
-    heard = std::move(seen);
 }
 
 }  // namespace retreat::modules_progression

@@ -12,5 +12,6 @@ if(RETREAT_MODULES_BUILD_TESTS)
         tests/economy_test.cpp tests/expedition_test.cpp tests/gate_test.cpp tests/grid_item_test.cpp
         tests/interaction_test.cpp tests/item_roll_test.cpp tests/item_world_test.cpp tests/loot_test.cpp
         tests/progression_test.cpp tests/rules_test.cpp tests/shown_actions_test.cpp
-        tests/shown_equipment_test.cpp tests/stats_test.cpp tests/time_test.cpp)
+        tests/shown_equipment_test.cpp tests/stats_test.cpp tests/time_test.cpp tests/golden_test.cpp)
+    retreat_golden_test(retreat_gameplay_api_test combat.json timing.json)
 endif()

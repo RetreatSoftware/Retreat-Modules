@@ -6,6 +6,8 @@
 #include <optional>
 #include <string_view>
 
+#include "retreat_coresdk_math/vec3.hpp"
+
 namespace retreat::modules_music {
 
 // What the music is for. Ordered by urgency inside a dungeon: Dungeon < Combat < Boss.
@@ -58,6 +60,10 @@ struct MoodState {
 // without the urgent one, so a monster that drops its target for a moment does not restart the music. Leaving the
 // dungeon changes it at once.
 [[nodiscard]] MoodState next_mood(MoodState before, Situation situation, std::uint32_t hold_ticks);
+
+// Whether a fight at `there` counts as near `here`: the distance, not its square, is compared (as the Rust build did;
+// the two differ exactly at the boundary).
+[[nodiscard]] bool within_radius(coresdk_math::Vec3 here, coresdk_math::Vec3 there, float radius);
 
 // One tick of a fade: `level` (0 silent to 1 full) moves towards `target` by `step`.
 [[nodiscard]] float fade_towards(float level, float target, float step);

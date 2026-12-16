@@ -254,6 +254,21 @@ TEST(Sounds, ALevelUpIsHeardOnceByItsPlayerOnly) {
     EXPECT_EQ(game.heard(), (std::vector<std::pair<std::string, bool>>{{"level/ada/4", false}}));
 }
 
+// A level up right after ticks in which the body was not this machine's is heard: what was heard is not forgotten.
+TEST(Sounds, ALevelUpAfterTheBodyWasNotSeenIsHeard) {
+    ProgressionApp game(engine_store::RecordStore::in_memory(), with_sound(0.5F));
+    game.body();
+    game.tick();
+    game.tick();
+    auto& solo = game.app.world().resource<gameplay_api::SoloPlayer>();
+    const gameplay_api::SoloPlayer own = solo;
+    solo = gameplay_api::SoloPlayer{PlayerId{.value = 7}};
+    game.tick();
+    solo = own;
+    game.ok("progression.test_xp 100");
+    EXPECT_EQ(game.heard(), (std::vector<std::pair<std::string, bool>>{{"level/ada/3", false}}));
+}
+
 TEST(Sounds, LevelUpsAreSilentByDefault) {
     ProgressionApp game;
     game.body();

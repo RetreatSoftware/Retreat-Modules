@@ -70,6 +70,22 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   `find_by_name`, which fails on a retired and a live entity of one name); `add`/`remove` happen at once (Rust queued
   them), so do not keep a component reference across them.
 
+### Rust golden coverage (decided 2026-12-16, migration task MC)
+
+- **The list:** `migration/coverage.json` names, for every top-level entry of every `migration/reference/` file, the C++
+  tests that replay it, or `{"not_replayed": "<reason>"}` (only the generator's prose notes today).
+  `retreat_manifest_test` (`ReferenceCoverage`) fails on an unlisted, stale or unread entry. It checks entries, not each
+  field inside them: a new golden test compares every output field, and is shown to fail once.
+- **A golden test** is `tests/golden_test.cpp` of the library that owns the rule, calls that library's code, reads files
+  with `golden/reference_golden.hpp`, and is declared with `retreat_golden_test(<test> <files>)`, which also embeds the
+  files into web tests. The older goldens of the economy, grid, item roll, melee, gate, extraction and resolver tests
+  read `RETREAT_MODULES_ROOT` and run natively only (integer rules). The test is listed in `modules/always_tests.json`.
+- **`monsters` tier strength** is `per_tier^(tier-1)` accumulated in double and rounded to float once: what Rust's native
+  build computed (`powi` became `powf` there; its wasm build squared in float, one unit off from tier 4), and the same
+  bits on every C++ target.
+- **Kept Rust behavior** (found by MB5's review, made equal by MC): music compares the distance, not its square, with
+  `combat_radius`; the sound memory of `crawler_health` and `progression` keeps an entity that is not seen for a while.
+
 ### Account, party, chat (C++; migration task MB2, 2026-12-15)
 
 - **Ported:** `account`, `party`, `chat`: same ids, commands, records, limits and refusals as the Rust crates. Record

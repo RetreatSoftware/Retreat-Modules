@@ -1,0 +1,128 @@
+{
+  "arena_rules.json": {
+    "weapon_state": {"not_replayed": "note on the layout of the weapon rows"},
+    "weapons": ["modules/retreat_weapon_kit/tests/golden_test.cpp"],
+    "stack_inventory": ["modules/retreat_weapon_kit/tests/golden_test.cpp"],
+    "points_per_kill": ["modules/retreat_module_match/tests/golden_test.cpp"],
+    "points_per_self_kill": ["modules/retreat_module_match/tests/golden_test.cpp"],
+    "scoreboard": ["modules/retreat_module_match_rewards/tests/golden_test.cpp", "modules/retreat_module_match/tests/golden_test.cpp"],
+    "match_rewards": ["modules/retreat_module_match_rewards/tests/golden_test.cpp"],
+    "idempotency_key": ["modules/retreat_module_match_rewards/tests/golden_test.cpp"]
+  },
+  "combat.json": {
+    "float_note": {"not_replayed": "note on how floats are written"},
+    "can_harm": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "guard_blocks": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "health": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "scaled_damage_inputs": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "scaled_damage": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "view_directions": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "aim_angles": ["modules/retreat_combat_kit/tests/golden_test.cpp"],
+    "choose_spawn_point": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "channel_interruption": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "launcher": ["modules/retreat_module_projectile_launcher/tests/golden_test.cpp"],
+    "blast_damage": ["modules/retreat_module_projectile_launcher/tests/golden_test.cpp"],
+    "blast_body_distance": ["modules/retreat_module_projectile_launcher/tests/golden_test.cpp"]
+  },
+  "economy.json": {
+    "listing_fee": ["modules/retreat_module_market/tests/golden_test.cpp"],
+    "split_payment": ["modules/retreat_module_npc_vendor/tests/golden_test.cpp"],
+    "take_gold": ["modules/retreat_module_npc_vendor/tests/golden_test.cpp"],
+    "vendor_config": ["modules/retreat_module_npc_vendor/tests/golden_test.cpp"],
+    "vendor_prices": ["modules/retreat_module_npc_vendor/tests/golden_test.cpp"],
+    "offer_signature": ["modules/retreat_module_direct_trade/tests/golden_test.cpp"],
+    "trade_book": ["modules/retreat_module_direct_trade/tests/golden_test.cpp"],
+    "container_records": ["modules/retreat_module_item_rolls/tests/golden_test.cpp"],
+    "listing_records": ["modules/retreat_module_market/tests/golden_test.cpp"],
+    "record_keys": ["modules/retreat_module_item_rolls/tests/golden_test.cpp"]
+  },
+  "grid_inventory.json": {
+    "item_order": {"not_replayed": "note on the layout of an item row"},
+    "catalog": ["modules/retreat_module_grid_inventory/tests/golden_test.cpp"],
+    "containers": {"not_replayed": "note on the generator's containers"},
+    "first_free_spot": ["modules/retreat_module_grid_inventory/tests/golden_test.cpp"],
+    "fits_in_grid": ["modules/retreat_module_grid_inventory/tests/golden_test.cpp"],
+    "plan_stack_add": ["modules/retreat_module_grid_inventory/tests/golden_test.cpp"],
+    "arrange_items": ["modules/retreat_module_grid_inventory/tests/golden_test.cpp"],
+    "plan_move": ["modules/retreat_module_grid_inventory/tests/golden_test.cpp"]
+  },
+  "item_rolls.json": {
+    "dice": {"not_replayed": "note on how the recorded dice draw"},
+    "catalog": ["modules/retreat_module_item_rolls/tests/golden_test.cpp"],
+    "pick_rarity": ["modules/retreat_module_item_rolls/tests/golden_test.cpp"],
+    "between": ["modules/retreat_module_item_rolls/tests/golden_test.cpp"],
+    "roll_item": ["modules/retreat_module_item_rolls/tests/golden_test.cpp"],
+    "roll_random": ["modules/retreat_module_item_rolls/tests/golden_test.cpp"],
+    "grant_test": ["modules/retreat_module_item_rolls/tests/golden_test.cpp"]
+  },
+  "loot.json": {
+    "catalog": ["modules/retreat_module_dungeon_chests/tests/golden_test.cpp"],
+    "gold_base": ["modules/retreat_module_dungeon_chests/tests/golden_test.cpp"],
+    "tables": ["modules/retreat_module_dungeon_chests/tests/golden_test.cpp"],
+    "roll_loot": ["modules/retreat_module_dungeon_chests/tests/golden_test.cpp"],
+    "shared_rng": ["modules/retreat_module_dungeon_chests/tests/golden_test.cpp"],
+    "monster_drops": ["modules/retreat_module_dungeon_chests/tests/golden_test.cpp", "modules/retreat_module_monsters/tests/golden_test.cpp"]
+  },
+  "modules.json": {
+    "workspace_problems": ["modules/retreat_resolver/tests/golden_test.cpp"],
+    "manifests": ["modules/retreat_resolver/tests/golden_test.cpp"],
+    "plans": ["modules/retreat_resolver/tests/golden_test.cpp"]
+  },
+  "monsters.json": {
+    "decide_note": {"not_replayed": "note on the decision rule"},
+    "decide": ["modules/retreat_module_monsters/tests/golden_test.cpp"],
+    "pick_special_bands": ["modules/retreat_module_monsters/tests/golden_test.cpp"],
+    "pick_special": ["modules/retreat_module_monsters/tests/golden_test.cpp"],
+    "special_cooldown_seconds": ["modules/retreat_module_monsters/tests/golden_test.cpp"],
+    "special_spots": ["modules/retreat_module_monsters/tests/golden_test.cpp"],
+    "hit_shapes": ["modules/retreat_module_monsters/tests/golden_test.cpp"],
+    "shockwave": ["modules/retreat_module_monsters/tests/golden_test.cpp"],
+    "shockwave_reaches": ["modules/retreat_module_monsters/tests/golden_test.cpp"]
+  },
+  "progression.json": {
+    "xp_needed": ["modules/retreat_module_progression/tests/golden_test.cpp"],
+    "gain_xp": ["modules/retreat_module_progression/tests/golden_test.cpp"],
+    "stat_rules": ["modules/retreat_module_progression/tests/golden_test.cpp"],
+    "derive_stats_order": {"not_replayed": "note on the order of a stats array"},
+    "derive_stats": ["modules/retreat_module_progression/tests/golden_test.cpp"],
+    "gear_stats": ["modules/retreat_module_progression/tests/golden_test.cpp"],
+    "class_abilities": ["modules/retreat_module_progression/tests/golden_test.cpp"],
+    "unlocked_abilities": ["modules/retreat_module_progression/tests/golden_test.cpp"],
+    "ability_cooldowns": ["modules/retreat_module_progression/tests/golden_test.cpp"],
+    "split_xp": ["modules/retreat_module_monsters/tests/golden_test.cpp"],
+    "tier_strength_and_scaled": ["modules/retreat_module_monsters/tests/golden_test.cpp"]
+  },
+  "selection.json": {
+    "gate_rules": {"not_replayed": "note on how the gate cases were built"},
+    "gate_ranks": ["modules/retreat_module_gates/tests/golden_test.cpp"],
+    "closed_slots": ["modules/retreat_module_gates/tests/golden_test.cpp"],
+    "gate_spawns": ["modules/retreat_module_gates/tests/golden_test.cpp"],
+    "extraction_rules": {"not_replayed": "note on how the extraction cases were built"},
+    "extraction_openings": ["modules/retreat_module_extraction_portals/tests/golden_test.cpp"]
+  },
+  "timing.json": {
+    "tick_micros": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "ticks_from_seconds": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "attack_timing": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "weapon_delay_ticks": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "ability_delay_ticks": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "pending_hit": ["modules/retreat_gameplay_api/tests/golden_test.cpp"],
+    "melee_step_timing": ["modules/retreat_module_melee/tests/golden_test.cpp"],
+    "melee_next_step": ["modules/retreat_module_melee/tests/golden_test.cpp"]
+  },
+  "vitals.json": {
+    "state_order": {"not_replayed": "note on the order of a vitals state array"},
+    "config": ["modules/retreat_module_vitals/tests/golden_test.cpp"],
+    "milli_per_tick": ["modules/retreat_module_vitals/tests/golden_test.cpp"],
+    "sequences": ["modules/retreat_module_vitals/tests/golden_test.cpp"]
+  },
+  "records_account/account_alice.json": {
+    "*": ["modules/retreat_module_account/tests/rust_records_test.cpp"]
+  },
+  "records_account/character_alice-1.json": {
+    "*": ["modules/retreat_module_account/tests/rust_records_test.cpp"]
+  },
+  "records_account/world_dev.json": {
+    "*": ["modules/retreat_module_account/tests/rust_records_test.cpp"]
+  }
+}

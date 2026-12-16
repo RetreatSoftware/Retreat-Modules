@@ -2,46 +2,35 @@
 // 400 special picks, 450 cooldown draws, 150 spot layouts, 250 hit shapes and 200 shockwave questions as the frozen
 // Rust build produced them (generator: migration/reference/dump_source/select.rs.txt, function `monsters`). Floats that
 // are computed carry their IEEE bits; those are compared within a few units in the last place (the C++ trig is
-// CoreSDK's, the Rust one libm's), everything else exactly. Native only: a wasm test cannot read the file.
-// Replaces the Rust unit tests that only pinned numbers; the rules' own tests are in the other files of this folder.
+// CoreSDK's, the Rust one libm's), everything else exactly. `split_xp`, `tier_strength_and_scaled` (progression.json)
+// and the drop stream names (loot.json) are this module's too. Replaces the Rust unit tests that only pinned numbers;
+// the rules' own tests are in the other files of this folder.
 #include <gtest/gtest.h>
 
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <fstream>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
+#include "reference_golden.hpp"
 #include "retreat_module_monsters/burst.hpp"
+#include "retreat_module_monsters/config.hpp"
 #include "retreat_module_monsters/decide.hpp"
+#include "retreat_module_monsters/life.hpp"
 #include "retreat_module_monsters/special_rules.hpp"
 
 namespace retreat::modules_monsters {
 namespace {
 
+using golden::number;
+using golden::ulps_apart;
 using Json = nlohmann::ordered_json;
 
 Json golden() {
-    std::ifstream stream(RETREAT_MODULES_ROOT "/migration/reference/monsters.json", std::ios::binary);
-    return Json::parse(stream, nullptr, false);
-}
-
-// A float of the golden: plain `value` or `[value, "0xbits"]`.
-float number(const Json& value) {
-    return value.is_array() ? number(value[0]) : value.get<float>();
-}
-
-// The distance in representable floats between two numbers (a huge number when the signs differ across zero by more
-// than a rounding step).
-std::int64_t ulps_apart(float left, float right) {
-    const auto key = [](float value) {
-        const auto bits = static_cast<std::int32_t>(std::bit_cast<std::uint32_t>(value));
-        return bits < 0 ? static_cast<std::int64_t>(INT32_MIN) - bits : static_cast<std::int64_t>(bits);
-    };
-    const std::int64_t gap = key(left) - key(right);
-    return gap < 0 ? -gap : gap;
+    return golden::load("monsters.json");
 }
 
 // Counts how far the computed numbers drifted: every comparison goes through here.
@@ -274,6 +263,48 @@ TEST(MonstersGolden, TheHitShapesMatch) {
             << entry.dump();
     }
     EXPECT_LE(drift.worst, 4) << drift.compared << " numbers compared";
+}
+
+TEST(MonstersGolden, TheExperienceSplitMatches) {
+    const Json reference = golden::load("progression.json");
+    ASSERT_EQ(reference.at("split_xp").size(), 250U);
+    for (const Json& entry : reference.at("split_xp")) {
+        std::map<std::string, std::uint32_t> dealt;
+        for (const auto& [who, damage] : entry.at("dealt").items()) {
+            dealt.emplace(who, damage.get<std::uint32_t>());
+        }
+        Json shares = Json::array();
+        for (const auto& [who, share] : split_xp(entry.at("xp").get<std::uint32_t>(), dealt)) {
+            shares.push_back(Json::array({who, share}));
+        }
+        EXPECT_EQ(shares, entry.at("shares")) << entry.dump();
+    }
+}
+
+TEST(MonstersGolden, TheTierStrengthAndScaledAmountsMatch) {
+    const Json reference = golden::load("progression.json");
+    ASSERT_EQ(reference.at("tier_strength_and_scaled").size(), 48U);
+    for (const Json& entry : reference.at("tier_strength_and_scaled")) {
+        const float strength = tier_strength(number(entry.at("per_tier")), entry.at("tier").get<std::uint32_t>());
+        // Plain multiplication: bit for bit.
+        EXPECT_EQ(ulps_apart(strength, number(entry.at("strength"))), 0) << entry.dump();
+        Json amounts = Json::array();
+        for (const Json& amount : entry.at("amounts")) {
+            amounts.push_back(scaled(amount.get<std::uint32_t>(), strength));
+        }
+        EXPECT_EQ(amounts, entry.at("scaled")) << entry.dump();
+    }
+}
+
+// The drop of a kill rolls from a stream named by these (the rolls themselves: dungeon_chests' golden test).
+TEST(MonstersGolden, TheDropStreamNamesMatch) {
+    const Json reference = golden::load("loot.json");
+    ASSERT_EQ(reference.at("monster_drops").size(), 128U);
+    for (const Json& entry : reference.at("monster_drops")) {
+        EXPECT_EQ(entry.at("stream").get<std::string>(), drop_stream);
+        EXPECT_EQ(drop_stream_key(entry.at("spot").get<std::string>(), entry.at("life").get<std::uint32_t>()),
+                  entry.at("key").get<std::string>());
+    }
 }
 
 }  // namespace
