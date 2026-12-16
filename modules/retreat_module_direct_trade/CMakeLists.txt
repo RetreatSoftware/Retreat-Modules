@@ -1,0 +1,15 @@
+# Direct trade: two players hand each other items (port of crates/retreat_module_direct_trade).
+retreat_add_library(retreat_module_direct_trade src/module.cpp src/book.cpp src/session.cpp src/sounds.cpp)
+target_link_libraries(retreat_module_direct_trade PUBLIC retreat_gameplay_api)
+if(RETREAT_MODULES_BUILD_TESTS)
+    retreat_add_test(retreat_module_direct_trade tests/direct_trade_test.cpp tests/network_test.cpp)
+    target_link_libraries(retreat_module_direct_trade_test PRIVATE retreat_engine_netcore)
+    # The comparison with the Rust values reads the repository's golden file, which a wasm test cannot.
+    if(NOT EMSCRIPTEN)
+        find_package(nlohmann_json CONFIG REQUIRED)
+        target_sources(retreat_module_direct_trade_test PRIVATE tests/golden_test.cpp)
+        target_link_libraries(retreat_module_direct_trade_test PRIVATE nlohmann_json::nlohmann_json)
+        get_filename_component(modules_root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+        target_compile_definitions(retreat_module_direct_trade_test PRIVATE RETREAT_MODULES_ROOT="${modules_root}")
+    endif()
+endif()

@@ -1,0 +1,31 @@
+# modules: item_rolls,grid_inventory,direct_trade,container_ui
+# Direct trade: Ada asks Bob, offers a great sword; Bob offers 80 gold and confirms; Ada confirms and everything changes
+# hands. `preview.partner` does Bob's part. Expected pictures: cpp_trade_offers (her offer, Bob's copy with 80 gold and
+# "Bob confirmed", the Trade panel) and cpp_trade_done (80 gold in her bag, no sword, the trade over). Item uid 1 is
+# the granted sword.
+items_demo.play
+preview.partner join
+wait 5
+items.grant great_sword common 1
+wait 5
+trade.request Bob
+wait 5
+preview.partner accept
+wait 10
+assert.trade_partner Bob
+trade.put 1 0 0 0
+preview.partner offer_gold
+wait 20
+preview.partner confirm
+wait 40
+assert.trade_offered 1
+container_ui.open
+wait 40
+snapshot cpp_trade_offers
+trade.confirm
+wait 40
+assert.trade_partner nobody
+assert.bag_quantity gold 80
+assert.bag_items 1
+snapshot cpp_trade_done
+quit
