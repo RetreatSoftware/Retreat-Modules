@@ -16,7 +16,7 @@ namespace {
 
 using Json = nlohmann::ordered_json;
 
-const std::filesystem::path root{RETREAT_MODULES_ROOT};
+constexpr const char* modules_root = RETREAT_MODULES_ROOT;
 
 std::string text_of(const std::filesystem::path& path) {
     std::ifstream stream(path, std::ios::binary);
@@ -25,7 +25,7 @@ std::string text_of(const std::filesystem::path& path) {
 
 // Every reference file, as the name the coverage list uses ("combat.json", "records_account/world_dev.json").
 std::set<std::string> reference_files() {
-    const std::filesystem::path folder = root / "migration" / "reference";
+    const std::filesystem::path folder = std::filesystem::path{modules_root} / "migration" / "reference";
     std::set<std::string> files;
     for (const auto& entry : std::filesystem::recursive_directory_iterator(folder)) {
         if (entry.path().extension() == ".json") {
@@ -37,7 +37,7 @@ std::set<std::string> reference_files() {
 
 // The test file exists, reads `file` and `entry`, and its library's CMakeLists compiles it.
 void expect_replays(const std::string& test, const std::string& file, const std::string& entry) {
-    const std::filesystem::path path = root / test;
+    const std::filesystem::path path = std::filesystem::path{modules_root} / test;
     const std::string source = text_of(path);
     const std::string what = file + " " + entry + " -> " + test;
     ASSERT_FALSE(source.empty()) << what << ": no such test file";
@@ -48,14 +48,17 @@ void expect_replays(const std::string& test, const std::string& file, const std:
             << what << ": the test never reads \"" << entry << '"';
     }
     const std::string library = path.parent_path().parent_path().filename().string();
-    EXPECT_NE(text_of(root / "modules" / "always_tests.json").find('"' + library + "_test\""), std::string::npos)
+    EXPECT_NE(
+        text_of(std::filesystem::path{modules_root} / "modules" / "always_tests.json").find('"' + library + "_test\""),
+        std::string::npos)
         << what << ": " << library << "_test is not in modules/always_tests.json, so --fast would skip it";
     const std::string cmake = text_of(path.parent_path().parent_path() / "CMakeLists.txt");
     EXPECT_NE(cmake.find("tests/" + path.filename().string()), std::string::npos) << what << ": not compiled";
 }
 
 TEST(ReferenceCoverage, EveryRecordedEntryIsReplayedOrListedWithAReason) {
-    const Json coverage = Json::parse(text_of(root / "migration" / "coverage.json"), nullptr, false);
+    const Json coverage =
+        Json::parse(text_of(std::filesystem::path{modules_root} / "migration" / "coverage.json"), nullptr, false);
     ASSERT_FALSE(coverage.is_discarded()) << "migration/coverage.json is missing or not JSON";
 
     std::set<std::string> listed;
@@ -73,7 +76,8 @@ TEST(ReferenceCoverage, EveryRecordedEntryIsReplayedOrListedWithAReason) {
         std::set<std::string> recorded{"*"};
         std::set<std::string> prose;
         if (!file.starts_with("records_account/")) {
-            const Json reference = Json::parse(text_of(root / "migration" / "reference" / file), nullptr, false);
+            const Json reference = Json::parse(
+                text_of(std::filesystem::path{modules_root} / "migration" / "reference" / file), nullptr, false);
             ASSERT_TRUE(reference.is_object()) << file;
             recorded.clear();
             for (const auto& [key, value] : reference.items()) {
@@ -93,7 +97,7 @@ TEST(ReferenceCoverage, EveryRecordedEntryIsReplayedOrListedWithAReason) {
                 }
             } else {
                 ASSERT_TRUE(by.is_object() && !by.value("not_replayed", std::string()).empty())
-                    << file << " " << entry << ": a test list, or {\"not_replayed\": \"<reason>\"}";
+                    << file << " " << entry << R"(: a test list, or {"not_replayed": "<reason>"})";
                 // Only the generator's prose notes may be waived: recorded data is always replayed.
                 EXPECT_TRUE(prose.contains(entry)) << file << " " << entry << " holds data, so a test replays it";
             }
