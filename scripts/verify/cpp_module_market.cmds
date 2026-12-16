@@ -1,0 +1,27 @@
+# modules: item_rolls,grid_inventory,market,container_ui
+# The market: Bob's listed sword shows with its price and seller; Ada buys it, then lists it again for 90 (fee 5).
+# Expected pictures: cpp_market_window (one listing beside the bag with 150 gold), cpp_market_bought (the sword in the
+# bag, 30 gold left) and cpp_market_listed (her own listing, the sword gone from the bag).
+# 4611686018427387904 is the first display copy.
+items_demo.play
+wait 5
+items.grant_gold 150
+wait 5
+preview.other_listing 120
+market.open
+wait 90
+assert.market_listings 1
+assert.market_listed short_sword 120
+snapshot cpp_market_window
+bag.put 4611686018427387904 4 0 0
+wait 90
+assert.bag_quantity gold 30
+assert.bag_quantity short_sword 1
+snapshot cpp_market_bought
+market.list 500000 90
+wait 90
+assert.bag_quantity short_sword 0
+assert.bag_quantity gold 25
+assert.market_listed short_sword 90
+snapshot cpp_market_listed
+quit

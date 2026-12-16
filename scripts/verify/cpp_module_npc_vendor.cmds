@@ -1,0 +1,17 @@
+# modules: item_rolls,grid_inventory,npc_vendor,container_ui
+# The city vendor: its window opens with the stock, and a shop copy dragged into the bag is bought with carried gold.
+# Expected pictures: cpp_vendor_shop (the vendor window beside the bag with 150 gold) and cpp_vendor_bought (a short
+# sword in the bag, 40 gold less). 4611686018427387904 is the first display copy (the short sword).
+items_demo.play
+wait 5
+items.grant_gold 150
+wait 5
+vendor.open
+wait 40
+snapshot cpp_vendor_shop
+bag.put 4611686018427387904 4 0 0
+wait 40
+assert.bag_quantity gold 110
+assert.bag_quantity short_sword 1
+snapshot cpp_vendor_bought
+quit
