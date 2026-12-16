@@ -1,0 +1,20 @@
+# modules: crawler_health,party
+# An invitation and the party it makes, between the demo character and Bea. Pictures: cpp_party_invited (Bea's "Party"
+# panel with Accept and Decline and who invites) and cpp_party_joined (the party line and the panel with Leave).
+wait 5
+party.invite Bea
+wait 5
+preview.as 1
+wait 5
+assert.party_invited Demo
+snapshot cpp_party_invited
+party.accept
+wait 5
+assert.party_members Demo Bea
+party.toggle
+wait 5
+snapshot cpp_party_joined
+party.leave
+wait 5
+assert.party_members nobody
+quit

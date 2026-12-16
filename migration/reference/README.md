@@ -46,6 +46,7 @@ Two runs gave byte-identical files.
 | `selection.json` | seeded gate spawns (slot, spot, misjudged rank) and extraction portal openings | MB5 |
 | `monsters.json` | the `decide` brain rule, special choice, cooldown hash, marked spots, hit and shockwave shapes | MB4 |
 | `modules.json` | every module manifest and resolver plan (Arena, Dungeon-Crawler, each module alone, error texts) | M2 |
+| `records_account/` | account, character and world records written by the Rust build (copied from Dungeon-Crawler `migration/reference/records/expedition/`): the C++ account module reads them | MB2 |
 
 The MB task numbers follow the module order in the task table (about four per task); the orchestrator's
 split decides the exact task.

@@ -1,0 +1,30 @@
+# modules: account
+# The login screen, the character list and the pause menu of a playing character, with no network. Pictures:
+# cpp_account_login (the "Log in" panel with the name field), cpp_account_characters (two characters, the second picked,
+# with Previous, Next, Play, Delete, Sign out and Create character) and cpp_account_paused (Resume and Log out). The
+# sandbox's own toolbar is hidden, because the screen titles sit where it does.
+wait 5
+ui.hide_panel toolbar
+assert.account_screen login
+snapshot cpp_account_login
+account.login tester
+wait 5
+assert.account_screen characters
+account.create Aria
+account.create Borin
+wait 5
+assert.account_characters me Aria Borin
+account.pick_next
+wait 2
+snapshot cpp_account_characters
+account.play_picked
+wait 5
+assert.account_screen playing
+assert.account_playing me Borin
+account.toggle_pause_menu
+wait 2
+snapshot cpp_account_paused
+account.logout
+wait 5
+assert.account_screen characters
+quit
