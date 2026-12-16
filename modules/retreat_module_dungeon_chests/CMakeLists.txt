@@ -1,0 +1,16 @@
+# Dungeon chests: a chest at every chest spot, experience once per fill, refills (port of crates/retreat_module_dungeon_chests).
+retreat_add_library(retreat_module_dungeon_chests src/module.cpp)
+target_link_libraries(retreat_module_dungeon_chests PUBLIC retreat_gameplay_api)
+if(RETREAT_MODULES_BUILD_TESTS)
+    retreat_add_test(retreat_module_dungeon_chests tests/dungeon_chests_test.cpp tests/golden_test.cpp)
+    find_package(nlohmann_json CONFIG REQUIRED)
+    target_link_libraries(retreat_module_dungeon_chests_test PRIVATE nlohmann_json::nlohmann_json)
+    get_filename_component(loot_golden "${CMAKE_CURRENT_SOURCE_DIR}/../../migration/reference/loot.json" ABSOLUTE)
+    # A wasm test cannot read the repository, so the golden file is embedded in it.
+    if(EMSCRIPTEN)
+        target_link_options(retreat_module_dungeon_chests_test PRIVATE "SHELL:--embed-file ${loot_golden}@/loot.json")
+        target_compile_definitions(retreat_module_dungeon_chests_test PRIVATE RETREAT_LOOT_GOLDEN="/loot.json")
+    else()
+        target_compile_definitions(retreat_module_dungeon_chests_test PRIVATE RETREAT_LOOT_GOLDEN="${loot_golden}")
+    endif()
+endif()

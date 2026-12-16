@@ -1,0 +1,27 @@
+# modules: item_rolls,grid_inventory,equipment,world_loot,container_ui
+# World loot: a chest lies at the character's feet; opening it channels, then its window shows the items next to the
+# bag; one is put in the bag; closing leaves the other in the chest.
+# Pictures: cpp_world_loot_chest, cpp_world_loot_window.
+items_demo.play
+wait 5
+loot_demo.pile chest
+wait 5
+assert.loot_piles 1
+assert.loot_items chest 2
+snapshot cpp_world_loot_chest
+loot.open
+wait 30
+assert.loot_closed
+wait 200
+assert.loot_open
+wait 10
+snapshot cpp_world_loot_window
+bag.put 1 0 0 0
+wait 10
+assert.bag_items 1
+assert.loot_items chest 1
+loot.close
+wait 10
+assert.loot_closed
+assert.loot_items chest 1
+quit

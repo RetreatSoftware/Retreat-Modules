@@ -1,0 +1,19 @@
+# modules: item_rolls,grid_inventory,equipment,dungeon_chests,world_loot,container_ui
+# Dungeon chests: the spot has its chest with rolled loot; opening it starts the refill timer; `chests.refill_now` fills
+# it again once it is closed.
+# Picture: cpp_dungeon_chests_open.
+items_demo.play
+wait 10
+assert.loot_piles 1
+assert.chest_refills plaza 1
+loot.open
+wait 220
+assert.loot_open
+wait 10
+snapshot cpp_dungeon_chests_open
+loot.close
+wait 5
+chests.refill_now
+wait 10
+assert.chest_refills plaza 2
+quit

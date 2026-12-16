@@ -1,0 +1,19 @@
+# modules: player_spawn,character_movement,third_person_camera,areas,entry_portals,gates
+# A rank C gate stands in the city: near it the rank text shows; closed, it is gone; opened again shown as rank B.
+# Pictures: cpp_gates_open, cpp_gates_closed.
+spawn.solo 1
+shoulder.follow sandbox_camera
+wait 40
+assert.gates 1
+assert.gate dungeon open
+assert.gate_rank_text Rank C gate
+snapshot cpp_gates_open
+gates.close dungeon
+wait 10
+assert.gates 0
+assert.gate_rank_text none
+snapshot cpp_gates_closed
+gates.open dungeon plaza B
+wait 10
+assert.gate_rank_text Rank B gate
+quit

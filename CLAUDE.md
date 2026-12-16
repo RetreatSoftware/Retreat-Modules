@@ -70,6 +70,14 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   `find_by_name`, which fails on a retired and a live entity of one name); `add`/`remove` happen at once (Rust queued
   them), so do not keep a component reference across them.
 
+### Gates, hidden doors, dungeon chests, world loot (C++; migration task MB8, 2026-12-15)
+
+- **Ported:** `gates`, `hidden_doors`, `dungeon_chests`, `world_loot`: same ids, commands, record formats and numbers
+  as the Rust crates. Goldens: `retreat_module_gates/tests/golden_test.cpp` (`selection.json` gate entries); the
+  `loot.json` rolls are the contract's. Each test file lists the Rust tests it replaced.
+- **Order:** `world_loot` writes `LootPileOpened` in `gameplay.rewards` (or at the press), so `dungeon_chests` reads it
+  in `gameplay.pickup`: a reader in the same set as the writer could run first and lose the message.
+
 ### Crawler vitals, health, progression, HUD, minimap, music (C++; migration task MB5, 2026-12-15)
 
 - **Ported:** `crawler_health`, `vitals`, `progression`, `death_return`, `crawler_hud`, `minimap`, `music`: same ids, commands, record

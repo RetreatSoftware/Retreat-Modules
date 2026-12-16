@@ -19,7 +19,10 @@ export const CPP_SIMULATION_FOLDERS = [
   "modules/retreat_module_arena",
   "modules/retreat_module_areas",
   "modules/retreat_module_entry_portals",
+  "modules/retreat_module_dungeon_chests",
   "modules/retreat_module_extraction_portals",
+  "modules/retreat_module_gates",
+  "modules/retreat_module_hidden_doors",
   "modules/retreat_module_character_movement",
   "modules/retreat_module_crawler_health",
   "modules/retreat_module_death_return",
@@ -39,6 +42,7 @@ export const CPP_SIMULATION_FOLDERS = [
   "modules/retreat_module_ranged",
   "modules/retreat_module_spawner",
   "modules/retreat_module_vitals",
+  "modules/retreat_module_world_loot",
   "modules/retreat_weapon_kit",
 ];
 

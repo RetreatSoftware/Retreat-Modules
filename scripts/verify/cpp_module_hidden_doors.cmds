@@ -1,0 +1,20 @@
+# modules: player_spawn,character_movement,third_person_camera,hidden_doors
+# A wall in front of the character: `door.use` (F) channels, the wall rolls aside; closed again it stands as before.
+# Pictures: cpp_hidden_doors_closed, cpp_hidden_doors_open.
+spawn.solo 1
+shoulder.follow sandbox_camera
+wait 40
+assert.door secret_wall closed
+snapshot cpp_hidden_doors_closed
+door.use
+wait 30
+assert.door secret_wall closed
+wait 120
+assert.door secret_wall open
+assert.door_rolled secret_wall 1
+wait 5
+snapshot cpp_hidden_doors_open
+door.close_now secret_wall
+wait 10
+assert.door secret_wall closed
+quit
