@@ -88,9 +88,14 @@ TEST(NpcVendor, BuyingWithCarriedGoldPaysAndPlacesInOneSavedWrite) {
     EXPECT_LT(sword->item.uid.value, gameplay_api::display_uid_base) << "a real uid";
     const auto saved = game.app.world().resource<engine_store::RecordStore>().read(
         RecordKey{.owner = "character/ada-1", .part = "bag"});
-    ASSERT_TRUE(saved.has_value());
-    ASSERT_TRUE(saved->has_value());
-    EXPECT_EQ((*saved)->data["items"].size(), 2U) << "both saved";
+    if (!saved) {
+        FAIL();
+    }
+    const auto& bag = *saved;
+    if (!bag) {
+        FAIL() << "the bag was not saved";
+    }
+    EXPECT_EQ(bag->data["items"].size(), 2U) << "both saved";
     EXPECT_EQ(game.first_copy(), copy) << "the copy is still offered (unlimited stock)";
 }
 
@@ -125,7 +130,8 @@ TEST(NpcVendor, TooLittleGoldOrRoomRefusesAndChangesNothing) {
     EXPECT_EQ(game.bag_items(), (Items{{"gold", 30}}));
     // A drop on anything but the bag (here: a container that is not even open) buys nothing.
     const auto equipment = gameplay_api::container_id(ContainerKind::Equipment, ada().id);
-    static_cast<void>(gameplay_api::move_item(game.app.world(), PlayerId{.value = 0}, copy, equipment, 0, 0, false));
+    [[maybe_unused]] const auto moved =
+        (gameplay_api::move_item(game.app.world(), PlayerId{.value = 0}, copy, equipment, 0, 0, false));
     game.tick();
     EXPECT_EQ(game.bag_items(), (Items{{"gold", 30}}));
 }
@@ -204,7 +210,7 @@ TEST(NpcVendor, ATooLoudPurchaseNamesItsField) {
     NpcVendorConfig vendor = config();
     vendor.purchase_sound = gameplay_api::SoundCue{.path = "sounds/purchase.wav", .volume = 99.0F};
     try {
-        Game game(vendor);
+        const Game game(vendor);
         FAIL() << "the install should have failed";
     } catch (const engine_api::FatalError& error) {
         EXPECT_NE(std::string(error.what()).find("invalid NpcVendorConfig: purchase_sound"), std::string::npos)

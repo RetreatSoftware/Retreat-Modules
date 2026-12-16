@@ -264,6 +264,7 @@ public:
     std::vector<std::string> heard() {
         std::vector<std::string> ids;
         auto& events = app.world().resource<engine_api::SoundEvents>();
+        ids.reserve(events.requests.size());
         for (const auto& event : events.requests) {
             ids.push_back(event.id);
         }
@@ -314,9 +315,17 @@ TEST(DirectTrade, BothConfirmAndEverythingChangesHandsInOneSavedWrite) {
     EXPECT_TRUE(game.bases(offer_of("Ada")).empty());
     EXPECT_TRUE(game.bases(view_of("Bob")).empty());
     // The same items (uids), now private to their new owners, and saved so.
-    EXPECT_EQ(gameplay_api::placed_item(game.app.world(), trading.sword)->place.container, bag_of("Bob"));
+    const auto moved_sword = gameplay_api::placed_item(game.app.world(), trading.sword);
+    if (!moved_sword) {
+        FAIL();
+    }
+    EXPECT_EQ(moved_sword->place.container, bag_of("Bob"));
     EXPECT_EQ(game.private_to(trading.sword), 1U);
-    EXPECT_EQ(gameplay_api::placed_item(game.app.world(), trading.gold)->place.container, bag_of("Ada"));
+    const auto moved_gold = gameplay_api::placed_item(game.app.world(), trading.gold);
+    if (!moved_gold) {
+        FAIL();
+    }
+    EXPECT_EQ(moved_gold->place.container, bag_of("Ada"));
     const auto saved = [&](const char* owner, std::string_view part) {
         const auto data = game.record({.owner = owner, .part = std::string(part)});
         return data ? data->at("items").size() : std::size_t{999};
@@ -444,10 +453,14 @@ TEST(DirectTrade, AnOfferThatDoesNotFitBackIntoTheBagGoesToTheTownChest) {
     EXPECT_TRUE(game.bases(offer_of("Ada")).empty());
     EXPECT_FALSE(gameplay_api::placed_item(game.app.world(), trading.sword).has_value()) << "it left the world here";
     const auto chest = game.record(gameplay_api::town_chest_key(character("Ada").account));
-    ASSERT_TRUE(chest.has_value()) << "the account's chest record";
+    if (!chest) {
+        FAIL() << "the account's chest record";
+    }
     EXPECT_EQ(chest->at("items")[0].at("uid").get<std::uint64_t>(), trading.sword.value);
     const auto offer = game.record({.owner = "character/ada-1", .part = std::string(trade_record_part)});
-    ASSERT_TRUE(offer.has_value());
+    if (!offer) {
+        FAIL();
+    }
     EXPECT_TRUE(offer->at("items").empty()) << "the offer was saved empty in the same write";
 }
 

@@ -221,7 +221,7 @@ struct Session {
 };
 
 // Where the sword is and how much gold there is, read from the saved records (the truth after a restart).
-struct Census {
+struct Census {                         // NOLINT(bugprone-exception-escape): MSVC's std::map allocates when moved
     std::map<std::string, int> swords;  // place -> count
     std::uint64_t carried = 0;
     std::uint64_t balances = 0;

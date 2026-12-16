@@ -89,7 +89,7 @@ std::expected<CharacterId, std::string> TradeBook::cancel(const CharacterId& cha
     if (found == nullptr) {
         return std::unexpected("you are not trading");
     }
-    const CharacterId partner = found->a == character ? found->b : found->a;
+    CharacterId partner = found->a == character ? found->b : found->a;
     trades.erase(trades.begin() + (found - trades.data()));
     return partner;
 }

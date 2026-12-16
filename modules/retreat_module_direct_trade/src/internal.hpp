@@ -30,11 +30,11 @@ void show_trade(engine_api::World& world);
 void play_trade_sounds(engine_api::World& world);
 
 // The last refusal or problem of each character (by id) and its serial (server only).
-struct TradeNotices {
+struct TradeNotices {  // NOLINT(bugprone-exception-escape): MSVC's std::map allocates when moved
     std::map<std::string, std::pair<std::string, std::uint32_t>> by_character;
 };
 // How many trades each playing character finished (server only; written into its TradeState::trades_done).
-struct TradeSwaps {
+struct TradeSwaps {  // NOLINT(bugprone-exception-escape): MSVC's std::map allocates when moved
     std::map<std::string, std::uint32_t> by_character;
 };
 // Whether this machine's player asked for the "Trade" panel (UI state of this machine).

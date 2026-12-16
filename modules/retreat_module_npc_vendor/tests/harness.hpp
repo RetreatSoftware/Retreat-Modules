@@ -198,6 +198,7 @@ public:
     [[nodiscard]] std::vector<std::string> heard() {
         std::vector<std::string> ids;
         auto& events = app.world().resource<engine_api::SoundEvents>();
+        ids.reserve(events.requests.size());
         for (const auto& event : events.requests) {
             ids.push_back(event.id);
         }

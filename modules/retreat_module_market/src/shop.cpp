@@ -92,11 +92,15 @@ std::expected<std::vector<StoredListing>, std::string> read_listings(World& worl
     if (!parts) {
         return std::unexpected(parts.error().message);
     }
+    std::vector<std::pair<std::uint64_t, std::string>> by_uid;
     for (const std::string& part : *parts) {
-        const std::optional<ItemUid> uid = listing_uid(part);
-        if (!uid) {
-            continue;
+        if (const std::optional<ItemUid> uid = listing_uid(part)) {
+            by_uid.emplace_back(uid->value, part);
         }
+    }
+    std::ranges::stable_sort(by_uid);
+    found.reserve(by_uid.size());
+    for (const auto& [uid, part] : by_uid) {
         const engine_store::RecordKey key = market_key(world, part);
         auto record = store->read(key);
         if (!record) {
@@ -111,13 +115,12 @@ std::expected<std::vector<StoredListing>, std::string> read_listings(World& worl
         auto listing = listing_from_record((*record)->data);
         if (!listing) {
             std::cerr << "error: market listing " << part << " cannot be read: " << listing.error() << "; left out\n";
-        } else if (listing->item.uid != *uid) {
+        } else if (listing->item.uid.value != uid) {
             std::cerr << "error: market listing " << part << ": its item has another uid; left out\n";
         } else {
             found.push_back(StoredListing{.listing = std::move(*listing), .record = std::move(**record)});
         }
     }
-    std::ranges::stable_sort(found, {}, [](const StoredListing& stored) { return stored.listing.item.uid.value; });
     return found;
 }
 
@@ -303,7 +306,8 @@ std::expected<void, std::string> list(World& world, const CommandArgs& args, Ite
     }
     gameplay_api::ItemTransaction transaction;
     transaction.records.put = {{.key = key, .version = listing_record_version, .data = listing_record(listing)}};
-    transaction.records.expect_unchanged = {{.key = key, .seen = std::nullopt}};
+    transaction.records.expect_unchanged.push_back(
+        gameplay_api::ExtraRecordExpectation{.key = key, .seen = std::nullopt});
     gameplay_api::merge_records(transaction.records, std::move(payment->records));
     transaction.remove = {uid};
     transaction.remove.insert(transaction.remove.end(), payment->taken.removed.begin(), payment->taken.removed.end());
@@ -350,7 +354,8 @@ std::expected<void, std::string> buy(World& world, PlayerId player, Entity body,
     const Listing listing = (*stored)->listing;
     const engine_store::RecordKey key = listing_key(world, uid);
     gameplay_api::ExtraRecords also;
-    also.expect_unchanged = {{.key = key, .seen = std::move((*stored)->record)}};
+    also.expect_unchanged.push_back(
+        gameplay_api::ExtraRecordExpectation{.key = key, .seen = std::move((*stored)->record)});
     also.remove = {key};
     const gameplay_api::DropCell at{.x = take.x, .y = take.y, .rotated = take.rotated};
     const std::string gold_base = world.resource<MarketConfig>().gold_base;
@@ -430,7 +435,8 @@ void return_ended_listings(World& world) {
         }
         const engine_store::RecordKey key = listing_key(world, stored.listing.item.uid);
         gameplay_api::ExtraRecords also;
-        also.expect_unchanged = {{.key = key, .seen = std::move(stored.record)}};
+        also.expect_unchanged.push_back(
+            gameplay_api::ExtraRecordExpectation{.key = key, .seen = std::move(stored.record)});
         also.remove = {key};
         const auto delivered = gameplay_api::deliver_to_town_chest(
             world, PlayerId{.value = 0}, stored.listing.seller_account, stored.listing.item, std::move(also));
@@ -720,7 +726,7 @@ CommandResult assert_listings_command(World& world, const CommandArgs& args) {
     if (const auto count = args.expect_count(1); !count) {
         return std::unexpected(count.error());
     }
-    const auto expected = args.parse<std::size_t>(0, "count");
+    const auto expected = args.parse<std::uint32_t>(0, "count");
     if (!expected) {
         return std::unexpected(expected.error());
     }

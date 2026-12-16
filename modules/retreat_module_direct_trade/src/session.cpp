@@ -149,8 +149,8 @@ std::optional<PlacedItem> place_in(const gameplay_api::ContainerLayout& layout, 
 }
 
 // Moves every item of `a`'s offer into `b`'s bag and back, in one transaction.
-std::expected<void, std::string> swap(World& world, const std::vector<PlayerCharacter>& playing, const CharacterId& a,
-                                      const CharacterId& b) {
+std::expected<void, std::string> swap_offers(World& world, const std::vector<PlayerCharacter>& playing,
+                                             const CharacterId& a, const CharacterId& b) {
     gameplay_api::ItemTransaction transaction;
     for (const auto& [from, to] : {std::pair{&a, &b}, std::pair{&b, &a}}) {
         const ContainerId bag_name = bag_id(*to);
@@ -690,7 +690,7 @@ void run_trades(World& world) {
         const auto a = gameplay_api::body_of_character(world, trade.a);
         const auto b = gameplay_api::body_of_character(world, trade.b);
         if (a && b && !near_each_other(world, a->entity, b->entity)) {
-            (void)world.resource<TradeBook>().cancel(trade.a);
+            [[maybe_unused]] const auto ended = world.resource<TradeBook>().cancel(trade.a);
             notify(world, trade.a, "the trade ended: too far apart");
             notify(world, trade.b, "the trade ended: too far apart");
         }
@@ -704,8 +704,8 @@ void run_trades(World& world) {
         if (now == nullptr || !now->both_confirmed()) {
             continue;
         }
-        if (const auto swapped = swap(world, playing, trade.a, trade.b)) {
-            (void)world.resource<TradeBook>().cancel(trade.a);
+        if (const auto swapped = swap_offers(world, playing, trade.a, trade.b)) {
+            [[maybe_unused]] const auto ended = world.resource<TradeBook>().cancel(trade.a);
             for (const CharacterId* character : {&trade.a, &trade.b}) {
                 ++world.resource<TradeSwaps>().by_character[character->value];
                 notify(world, *character, {});
@@ -803,7 +803,7 @@ CommandResult assert_offered_command(World& world, const CommandArgs& args) {
     if (const auto count = args.expect_count(1); !count) {
         return std::unexpected(count.error());
     }
-    const auto expected = args.parse<std::size_t>(0, "count");
+    const auto expected = args.parse<std::uint32_t>(0, "count");
     if (!expected) {
         return std::unexpected(expected.error());
     }

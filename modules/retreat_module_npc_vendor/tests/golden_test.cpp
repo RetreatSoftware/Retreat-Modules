@@ -83,7 +83,9 @@ TEST(NpcVendorGolden, EveryPaymentSplitOfTheRustFileIsReproduced) {
         if (row[3].is_null()) {
             EXPECT_FALSE(split.has_value()) << row.dump();
         } else {
-            ASSERT_TRUE(split.has_value()) << row.dump();
+            if (!split) {
+                FAIL() << row.dump();
+            }
             EXPECT_EQ(split->from_carried, row[3][0].get<std::uint64_t>()) << row.dump();
             EXPECT_EQ(split->from_balance, row[3][1].get<std::uint64_t>()) << row.dump();
         }
@@ -120,7 +122,9 @@ TEST(NpcVendorGolden, EveryGoldTakingOfTheRustFileIsReproduced) {
             EXPECT_FALSE(taken.has_value()) << row.dump();
             continue;
         }
-        ASSERT_TRUE(taken.has_value()) << row.dump();
+        if (!taken) {
+            FAIL() << row.dump();
+        }
         Json removed = Json::array();
         for (const gameplay_api::ItemUid uid : taken->removed) {
             removed.push_back(uid.value);

@@ -18,13 +18,18 @@
 //   taking_an_own_listing_back_is_no_purchase
 //   a_market_purchase_is_silent_by_default
 //   a_too_loud_purchase_names_its_field
+// Beyond the Rust tests: a purchase that loses the race between its read and its write changes nothing.
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -253,6 +258,7 @@ public:
     std::vector<std::string> heard() {
         std::vector<std::string> ids;
         auto& events = app.world().resource<engine_api::SoundEvents>();
+        ids.reserve(events.requests.size());
         for (const auto& event : events.requests) {
             ids.push_back(event.id);
         }
@@ -307,9 +313,14 @@ TEST(Market, AnOfflineSellersListingIsBoughtAndTheWholePriceWaitsInTheBalance) {
     EXPECT_EQ(server.notice(ada), "");
     EXPECT_EQ(server.bag("Ada"), (Stacks{{"gold", 8}})) << "the sword left and the 10% fee (12) was paid";
     EXPECT_EQ(server.window("Ada").size(), 1U) << "her own listing shows";
-    ASSERT_TRUE(server.listing(sword).has_value());
-    EXPECT_EQ(server.listing(sword)->at("price").get<std::uint64_t>(), 120U);
-    EXPECT_EQ(server.record("character/ada-1", "bag")->at("items")[0].at("quantity").get<std::uint32_t>(), 8U);
+    const auto listed = server.listing(sword);
+    if (!listed) {
+        FAIL();
+    }
+    EXPECT_EQ(listed->at("price").get<std::uint64_t>(), 120U);
+    EXPECT_EQ(
+        server.record("character/ada-1", "bag").value_or(Json{}).at("items")[0].at("quantity").get<std::uint32_t>(),
+        8U);
     // Ada logs out; Bob buys with carried gold.
     server.stop(ada, "Ada");
     const auto bob = server.start(1, "Bob", 200);
@@ -322,7 +333,9 @@ TEST(Market, AnOfflineSellersListingIsBoughtAndTheWholePriceWaitsInTheBalance) {
     EXPECT_EQ(server.notice(bob), "");
     EXPECT_EQ(server.bag("Bob"), (Stacks{{"gold", 80}, {"short_sword", 1}}));
     const auto placed = gameplay_api::placed_item(server.app.world(), sword);
-    ASSERT_TRUE(placed.has_value()) << "the same item";
+    if (!placed) {
+        FAIL() << "the same item";
+    }
     EXPECT_EQ(placed->place.container, bag_of("Bob"));
     EXPECT_EQ(server.balance("Ada"), 120U) << "the whole price";
     EXPECT_FALSE(server.listing(sword).has_value());
@@ -460,7 +473,9 @@ TEST(Market, AnEndedListingJoinsAnOpenTownChestBelowItsItems) {
         gameplay_api::move_item(server.app.world(), PlayerId{.value = 0}, kept, chest, 0, 0, false).has_value());
     server.tick(150);
     const auto back = gameplay_api::placed_item(server.app.world(), sword);
-    ASSERT_TRUE(back.has_value()) << "the sword is in the world again";
+    if (!back) {
+        FAIL() << "the sword is in the world again";
+    }
     EXPECT_EQ(back->place.container, chest);
     EXPECT_EQ(back->place.x, 0U);
     EXPECT_EQ(back->place.y, 3U) << "below the kept sword (3 tall)";
@@ -489,6 +504,68 @@ TEST(Market, TwoBuyersOnTwoServersOneGetsIt) {
     EXPECT_EQ(first.balance("Ada"), 30U);
 }
 
+// A handle on shared records that runs `before_listing_delete` once, just before it commits a batch that removes a
+// listing: what another server does between this server's reads and its write.
+class RacingBackend final : public engine_store::RecordBackend {
+public:
+    RacingBackend(std::unique_ptr<engine_store::RecordBackend> records, std::function<void()>* before_listing_delete)
+        : records_(std::move(records)), before_listing_delete_(before_listing_delete) {}
+
+    [[nodiscard]] std::expected<std::optional<std::string>, std::string> read(const RecordKey& key) const override {
+        return records_->read(key);
+    }
+    [[nodiscard]] std::expected<std::vector<std::string>, std::string> parts(std::string_view owner) const override {
+        return records_->parts(owner);
+    }
+    [[nodiscard]] std::expected<void, engine_store::RecordCommitError> commit(
+        std::span<const engine_store::RecordExpectation> expected,
+        std::span<const engine_store::RecordChange> changes) override {
+        const bool deletes_a_listing = std::ranges::any_of(changes, [](const engine_store::RecordChange& change) {
+            return change.kind == engine_store::RecordChange::Kind::Delete && change.key.owner == "market/dev";
+        });
+        if (deletes_a_listing && *before_listing_delete_) {
+            std::exchange(*before_listing_delete_, {})();
+        }
+        return records_->commit(expected, changes);
+    }
+    [[nodiscard]] std::string location() const override {
+        return records_->location();
+    }
+
+private:
+    std::unique_ptr<engine_store::RecordBackend> records_;
+    std::function<void()>* before_listing_delete_;  // owned by the test
+};
+
+TEST(Market, ABuyerWhoseListingWasBoughtBetweenItsReadAndItsWritePaysNothing) {
+    const engine_store::SharedMemoryRecordBackend shared;
+    std::function<void()> race;
+    Server first(RecordStore(std::make_unique<RacingBackend>(shared.share(), &race)));
+    Server second(RecordStore(shared.share()));
+    first.start(0, "Ada", 3);
+    const ItemUid sword = first.give_sword(0, "Ada");
+    first.send(0, "market.open");
+    first.send(0, "market.list " + std::to_string(sword.value) + " 30");
+    const auto bob = first.start(1, "Bob", 100);
+    const auto cid = second.start(1, "Cid", 100);
+    first.send(1, "market.open");
+    second.send(1, "market.open");
+    const ItemUid bob_copy = first.window("Bob").at(0).uid;
+    const ItemUid cid_copy = second.window("Cid").at(0).uid;
+    bool raced = false;
+    race = [&] {
+        raced = true;
+        second.drag_into_bag(1, "Cid", cid_copy);
+    };
+    first.drag_into_bag(1, "Bob", bob_copy);
+    ASSERT_TRUE(raced) << "Cid bought while Bob's write was pending";
+    EXPECT_EQ(second.notice(cid), "");
+    EXPECT_EQ(second.bag("Cid"), (Stacks{{"gold", 70}, {"short_sword", 1}}));
+    EXPECT_NE(first.notice(bob), "") << "Bob's write was refused";
+    EXPECT_EQ(first.bag("Bob"), (Stacks{{"gold", 100}}));
+    EXPECT_EQ(first.balance("Ada"), 30U) << "the seller was paid once";
+}
+
 TEST(Market, ListingsAndTheMarketClockSurviveARestart) {
     const engine_store::SharedMemoryRecordBackend shared;
     {
@@ -499,7 +576,9 @@ TEST(Market, ListingsAndTheMarketClockSurviveARestart) {
         before.send(0, "market.list " + std::to_string(sword.value) + " 30");
         before.tick(64);
         const auto saved = before.record("market/dev", std::string(clock_part));
-        ASSERT_TRUE(saved.has_value());
+        if (!saved) {
+            FAIL();
+        }
         EXPECT_GE(saved->at("seconds").get<std::uint64_t>(), 1U);
     }
     Server after(RecordStore(shared.share()));

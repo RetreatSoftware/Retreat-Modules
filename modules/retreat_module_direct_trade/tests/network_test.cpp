@@ -96,7 +96,7 @@ engine_netcore::HarnessConfig harness_config(float loss, std::uint64_t seed) {
 }
 
 // Where every unique item is and how much gold there is, read from the saved records (the truth after a restart).
-struct Census {
+struct Census {  // NOLINT(bugprone-exception-escape): MSVC's std::map allocates when moved
     std::map<std::uint64_t, std::vector<std::string>> items;  // uid -> places
     std::map<std::string, std::uint64_t> gold;                // place -> quantity
 };
