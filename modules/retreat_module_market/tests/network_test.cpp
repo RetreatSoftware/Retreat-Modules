@@ -107,6 +107,10 @@ engine_netcore::HarnessConfig harness_config(float loss, std::uint64_t seed) {
     return made;
 }
 
+struct Session;
+// Runs the session on until nothing about the sword, the gold and the windows changes any more (see below).
+void settle(Session& session, std::uint64_t at_least = 90);
+
 // Ada, Bob and Cid at the market, Ada with a sword and 20 gold, Bob and Cid with 200 gold each.
 struct Session {
     static constexpr std::uint64_t start_gold = 420;
@@ -162,7 +166,25 @@ struct Session {
                 sword = made ? made->front().value : 0;
             }
         }
-        harness.run(120);
+        // Until every client sees its bag as the server has it (not a fixed 120 ticks; at least 20 so the clients' own
+        // state is in), at most 400 ticks.
+        harness.run(20);
+        for (int waited = 0; waited < 400 && !bags_agree(); waited += 10) {
+            harness.run(10);
+        }
+    }
+
+    [[nodiscard]] bool bags_agree() {
+        for (std::size_t who = 0; who < names.size(); ++who) {
+            const auto seen =
+                gameplay_api::container_record(gameplay_api::container_items(client(who).world(), bag_id(who)));
+            const auto held =
+                gameplay_api::container_record(gameplay_api::container_items(server().world(), bag_id(who)));
+            if (seen.dump() != held.dump() || gameplay_api::container_items(server().world(), bag_id(who)).empty()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     engine_api::App& server() {
@@ -199,7 +221,7 @@ struct Session {
         open_window(0, false);
         harness.run(30);
         queue(0, "market.list " + std::to_string(sword) + " " + std::to_string(price));
-        harness.run(200);
+        settle(*this, 60);
     }
     // Drops the listing `who` sees into its bag.
     void take(std::size_t who, std::uint32_t x = 3) {
@@ -279,6 +301,36 @@ void expect_clients_agree(Session& session, std::initializer_list<std::size_t> c
     }
 }
 
+// What an outcome is made of, as one text: where the sword is, the gold, and which listing each client sees.
+std::string outcome_fingerprint(Session& session) {
+    const Census now = census(session);
+    std::string text;
+    for (const auto& [place, count] : now.swords) {
+        text += place + ":" + std::to_string(count) + ";";
+    }
+    text += std::to_string(now.carried) + "/" + std::to_string(now.balances);
+    for (std::size_t who = 0; who < names.size(); ++who) {
+        text += "/" + std::to_string(session.copy_seen(who));
+    }
+    return text;
+}
+
+// Instead of a fixed wait: at least `at_least` ticks, then on in steps of 30 until the outcome stayed the same for two
+// steps in a row (a line that is late by the link's latency, jitter and resends is in well before that), at most 600
+// ticks. The checks after it are the same; only the ticks nobody needed are gone (N7: the file took 63 s in
+// native-debug, and a busy PC under ASan came near ctest's 1500 s).
+void settle(Session& session, std::uint64_t at_least) {
+    session.harness.run(at_least);
+    std::string last = outcome_fingerprint(session);
+    int steady = 0;
+    for (int steps = 0; steps < 20 && steady < 2; ++steps) {
+        session.harness.run(30);
+        std::string now = outcome_fingerprint(session);
+        steady = now == last ? steady + 1 : 0;
+        last = std::move(now);
+    }
+}
+
 class MarketNetwork : public testing::TestWithParam<float> {};
 
 TEST_P(MarketNetwork, AListingSentTwiceListsOnceAndCostsOneFee) {
@@ -288,7 +340,7 @@ TEST_P(MarketNetwork, AListingSentTwiceListsOnceAndCostsOneFee) {
     const std::string line = "market.list " + std::to_string(session.sword) + " 120";
     session.queue(0, line);
     session.queue(0, line);
-    session.harness.run(300);
+    settle(session);
     const Census now = census(session);
     EXPECT_EQ(now.swords, (std::map<std::string, int>{{"market", 1}}));
     EXPECT_EQ(now.carried, 408U) << "one fee of 12";
@@ -303,7 +355,7 @@ TEST_P(MarketNetwork, TwoBuyersInTheSameTickOneGetsItAndTheSellerIsPaidOnce) {
     session.open_window(2, true);
     session.take(1);
     session.take(2);
-    session.harness.run(300);
+    settle(session);
     const Census now = census(session);
     EXPECT_EQ(now.sword_count(), 1);
     EXPECT_EQ(now.swords.count("bob") + now.swords.count("cid"), 1U) << "exactly one buyer has it";
@@ -325,7 +377,7 @@ TEST_P(MarketNetwork, TheSellerTakesBackWhileABuyerBuys) {
         session.take(first, 3);
         session.harness.run(static_cast<std::uint64_t>(lead < 0 ? -lead : lead));
         session.take(1 - first, 3);
-        session.harness.run(300);
+        settle(session);
         const Census now = census(session);
         const bool came_back = now.swords.count("ada") == 1;
         const bool bought = now.swords.count("bob") == 1;
@@ -367,7 +419,7 @@ TEST_P(MarketNetwork, AListingThatEndsUnderABuyerIsBoughtOrReturnedNeverBoth) {
             session.harness.run(1);
         }
         session.queue(1, "bag.put " + std::to_string(copy) + " 3 0 0");
-        session.harness.run(300);
+        settle(session);
         const Census now = census(session);
         const bool sold = now.swords.count("bob") == 1;
         const bool went_home = now.swords.count("ada chest") == 1;
@@ -391,7 +443,7 @@ TEST_P(MarketNetwork, ABuyerDisconnectingRightAfterBuyingLeavesOnePurchaseOrNone
         session.take(1);
         session.harness.run(static_cast<std::uint64_t>(delay));
         session.disconnect(1);
-        session.harness.run(300);
+        settle(session);
         const Census now = census(session);
         const bool sold = now.swords.count("bob") == 1;
         EXPECT_EQ(now.swords.count(sold ? "bob" : "market"), 1U) << "delay " << delay;
@@ -413,7 +465,7 @@ TEST_P(MarketNetwork, ASellerDisconnectingRightAfterListingLeavesOneListingOrNon
         session.queue(0, "market.list " + std::to_string(session.sword) + " 120");
         session.harness.run(static_cast<std::uint64_t>(delay));
         session.disconnect(0);
-        session.harness.run(300);
+        settle(session);
         const bool on_market = census(session).swords.count("market") == 1;
         expect_conserved(session, on_market ? 12 : 0);
         (on_market ? listed : not_listed) += 1;
@@ -430,11 +482,11 @@ TEST_P(MarketNetwork, AListingTakenBackAtOnceAndListedAgainShowsRightOnTheClient
     session.take(0, 3);
     session.harness.run(100);
     session.queue(0, "market.list " + std::to_string(session.sword) + " 70");
-    session.harness.run(200);
+    settle(session);
     const auto seen = gameplay_api::container_items(session.client(1).world(), window_id(1));
     ASSERT_EQ(seen.size(), 1U) << "one copy, not the old and the new";
     session.take(1);
-    session.harness.run(300);
+    settle(session);
     EXPECT_EQ(census(session).swords, (std::map<std::string, int>{{"bob", 1}}));
     EXPECT_EQ(session.balance(0), 70U);
     expect_conserved(session, 12 + 7);
