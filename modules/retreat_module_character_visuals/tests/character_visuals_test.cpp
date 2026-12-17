@@ -165,6 +165,16 @@ TEST(CharacterVisuals, FlatColorsReplaceTheTextureWhenTheGameAsks) {
     EXPECT_TRUE(game.has<engine_api::EntityColorFlat>(entity));
 }
 
+TEST(CharacterVisuals, AGameThatDoesNotTintPlayersKeepsTheModelsOwnColors) {
+    CharacterVisualsConfig config = with_fox();
+    config.tint_players = false;
+    VisualsApp game(config);
+    const auto entity = game.player(0);
+    game.app.world().add<engine_api::EntityColor>(entity, engine_api::EntityColor{.color = {0.9F, 0.35F, 0.25F}});
+    game.frame();
+    EXPECT_FALSE(game.has<engine_api::EntityColor>(entity));
+}
+
 TEST(CharacterVisuals, TheDefaultSmoothingIsTheEngines) {
     EXPECT_EQ(CharacterVisualsConfig{}.smoothing.half_life, 0.08F);
 }
