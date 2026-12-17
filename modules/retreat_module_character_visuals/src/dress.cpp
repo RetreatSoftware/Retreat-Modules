@@ -159,6 +159,10 @@ void dress_player(World& world, Entity entity, std::optional<PlayerId> local) {
         if (old == nullptr || old->color.x != tint.x || old->color.y != tint.y || old->color.z != tint.z) {
             world.add<engine_api::EntityColor>(entity, engine_api::EntityColor{.color = tint});
         }
+    } else if (world.has<engine_api::EntityColor>(entity)) {
+        // The spawn gives a body the placeholder capsule's color; a game that keeps the model's own colors must not
+        // see it tint the model (the Rust spawn put that color on the capsule mesh, which a model replaces).
+        world.remove<engine_api::EntityColor>(entity);
     }
     if (config.flat_colors && !world.has<engine_api::EntityColorFlat>(entity)) {
         world.add<engine_api::EntityColorFlat>(entity);
