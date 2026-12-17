@@ -104,6 +104,29 @@ TEST(Linger, LoggingOutInADungeonLingersToo) {
     EXPECT_TRUE(f.world().has<gameplay_api::Lingering>(f.bob_body)) << "no escape by logging out";
 }
 
+// DC4: the gate's `close_gate` finds everyone in a dungeon with `for_each_named_in_name_order<PlayerId, InArea>` (Rust:
+// every `PlayerId` body). That is the same set only while every body that carries a `PlayerId` is a named entity: a
+// played body, a lingering one, and one taken over by a new connection. An unnamed body would stay behind in a closed
+// dungeon.
+TEST(Linger, EveryBodyWithAPlayerIdIsNamedSoAClosingGateFindsIt) {
+    Dungeon f;
+    const auto named_player_bodies = [&f]() {
+        std::size_t named = 0;
+        f.world().for_each_named_in_name_order<const PlayerId, const gameplay_api::InArea>(
+            [&named](api::Entity, const PlayerId&, const gameplay_api::InArea&) { ++named; });
+        return named;
+    };
+    EXPECT_EQ(f.world().count<PlayerId>(), 1U);
+    EXPECT_EQ(named_player_bodies(), 1U) << "a played body in the dungeon";
+    f.leave();
+    ASSERT_TRUE(f.world().has<gameplay_api::Lingering>(f.bob_body));
+    EXPECT_EQ(f.world().count<PlayerId>(), 1U);
+    EXPECT_EQ(named_player_bodies(), 1U) << "a lingering body in the dungeon";
+    f.enter(7);
+    EXPECT_EQ(f.world().count<PlayerId>(), 1U);
+    EXPECT_EQ(named_player_bodies(), 1U) << "the same body after a new connection took it back";
+}
+
 TEST(Linger, WithoutLingerTimeABodyLeavesAtOnceEverywhere) {
     Dungeon f;
     f.world().resource<PlayerSpawnConfig>().linger_seconds = 0.0F;
