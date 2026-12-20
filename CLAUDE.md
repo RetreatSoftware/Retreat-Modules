@@ -140,7 +140,7 @@ Early stage. Modules: `crates/retreat_module_spawner` (`spawner.rain <count>`, a
   no `retreat_engine_api` version yet: the caller of `resolve` names it (Forge, task F1, must add the one source).
 - **Libraries:** `retreat_manifest` (`parse_manifest`, `validate_workspace`) and `retreat_resolver` (`resolve`, a
   `Plan` in selection order or every problem). Both need only `nlohmann_json`, so Forge can use them without the engine.
-- **The manifest check** is the unit test `RealModules.EveryModuleInThisRepositoryIsValid` of `retreat_manifest_test`
+- **The manifest check** is the unit tests `RealModuleFolder.*`, `RealSharedLibrary.*` and `RealModules.NoIdCommandOrActionIsUsedTwiceAndNoModuleIsMissing` of `retreat_manifest_test` (one case per module folder since Q4b)
   (native presets). A folder with only `module.json` is a module not ported yet (`LoadedModule::has_library` false).
   Once it has a `CMakeLists.txt` its source is checked: ids registered with `register_command(app, "area.verb", ...)`
   and `register_action(app, {.id = "name", ...})` as **string literals at the call**, `void install_<id>(...)` defined,
@@ -380,6 +380,7 @@ What no longer has a test:
   over a lossy link (`TradeNetwork`, `MarketNetwork`, `VendorNetwork`, parameterized loss 0 / 0.08).
 - **Long links and long waits** (6 to 8 ticks of latency, seconds-long channels and cooldowns): shortened, not removed.
   The rules are the same at any length; a bug that shows only with an 8 tick link is not covered.
+- **A bystander client** in the market network tests: only `TwoBuyersInTheSameTick` has a third client; the other tests and races check agreement on the two involved clients.
 - `MonstersTickCost` measures 4 ticks per case, not 100 (a quadratic walk over 400 monsters still shows).
 
 Golden tests that read a big `migration/reference/` file read only their part (`golden::load_keys`, `load_slice`).

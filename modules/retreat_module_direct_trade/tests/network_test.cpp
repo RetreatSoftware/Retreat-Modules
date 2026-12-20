@@ -312,8 +312,8 @@ struct Session {
 
 // ---- The races ----
 //
-// Every case is its own test: one link loss (none, 8 %) and one lead, the number of ticks between two lines that two
-// players send. A link of 2 +- 1 ticks lets the lines arrive in every order within a few ticks, so the leads cover
+// Every case is its own test: one lead (the link is clean: loss 0), the number of ticks between two lines that two
+// players send. A link of 1 +- 1 ticks lets the lines arrive in every order within a few ticks, so the leads cover
 // both machines winning, and a case takes about 100 ticks. The seeds are fixed, so each case has one outcome: the
 // table of a race pins it, so a change that lets a case swap (or not swap) when it did not shows up, and the table
 // holds both outcomes (a sweep that never reached one side proves nothing).

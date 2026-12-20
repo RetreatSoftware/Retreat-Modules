@@ -137,7 +137,10 @@ TEST(LauncherNet, APredictedRocketBecomesTheServersAndEveryoneAgreesOnTheBlast) 
         harness->step();
         most = std::max(most, rockets(harness->client_app(0)));
     }
-    harness->run(8);  // the blast's last news reaches everyone
+    for (int tick = 0; tick < 8; ++tick) {  // the blast's last news reaches everyone
+        harness->step();
+        most = std::max(most, rockets(harness->client_app(0)));
+    }
     EXPECT_EQ(most, 1U);
     const std::uint32_t health = health_of(harness->server_app(), target);
     EXPECT_LT(health, 100U);

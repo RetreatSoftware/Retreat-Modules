@@ -140,7 +140,13 @@ inline Json load_keys(const std::string& name, std::initializer_list<const char*
 inline Json load_slice(const std::string& name, const char* key, std::size_t first, std::size_t count,
                        std::size_t& total) {
     const std::string text = read_text(name);
-    const Children top = children_of(text, text.find('{'));
+    const std::size_t open = text.find('{');
+    EXPECT_NE(open, std::string::npos) << "cannot read migration/reference/" << name << " from " RETREAT_REFERENCE_DIR;
+    if (open == std::string::npos) {
+        total = 0;
+        return Json::array();
+    }
+    const Children top = children_of(text, open);
     const auto found = std::ranges::find(top.keys, std::string(key));
     EXPECT_NE(found, top.keys.end()) << name << " has no entry " << key;
     Json result = Json::array();
