@@ -46,7 +46,7 @@ void abilities_game(api::App& app) {
                                                .name = "nova",
                                                .mana = 10,
                                                .stamina = 0,
-                                               .cooldown_seconds = 2.0F,
+                                               .cooldown_seconds = 0.3F,  // short: a test takes 0.1 s
                                                .effect = gameplay_api::AbilityEffect::burst(3.0F, 10)},
                       gameplay_api::AbilityDef{
                           .id = "rally",
@@ -72,15 +72,16 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
-        made.margin_ticks = 4;
+        // A short link (2 ticks, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate seconds.
+        made.margin_ticks = 2;
         made.seed = 3;
-        made.up = {.latency_ticks = 4, .jitter_ticks = 2, .loss = loss};
+        made.up = {.latency_ticks = 2, .jitter_ticks = 1, .loss = loss};
         made.down = made.up;
         made.allowed_commands = {"abilities.cast"};
         return made;
     }
     explicit Session(float loss) : harness(config(loss), 1, &abilities_game) {
-        EXPECT_TRUE(harness.run_until_joined(600));
+        EXPECT_TRUE(harness.run_until_joined(300));
         const PlayerId player{.value = harness.client(0).id()};
         name = gameplay_api::player_entity_name(player);
         api::World& world = harness.server_app().world();
@@ -99,7 +100,9 @@ struct Session {
         world.add<gameplay_api::Health>(monster, gameplay_api::Health::full(1000));
         world.add<gameplay_api::CombatFaction>(
             monster, gameplay_api::CombatFaction{.kind = gameplay_api::CombatFaction::Kind::Monster});
-        harness.run(120);
+        for (int waited = 0; waited < 120 && !harness.client_app(0).world().find_by_name(name); ++waited) {
+            harness.step();
+        }
     }
     void cast(const std::string& ability) {
         gameplay_api::issue(harness.client_app(0).world(), "abilities.cast " + ability + " 0 0 0");
@@ -120,12 +123,15 @@ void expect_server_judges_and_both_agree(float loss) {
     session.harness.run(1);
     EXPECT_EQ(session.casts(client), 1U) << "the cast is predicted";
     EXPECT_EQ(session.casts(server), 0U) << "the server has not heard of it yet";
-    session.harness.run(60);
+    session.harness.run(8);
     session.cast("rally");
-    session.harness.run(150);
-    // Two seconds of cooldown are over: a second nova.
+    session.harness.run(22);
+    // The 0.3 s of cooldown are over: a second nova.
     session.cast("nova");
-    session.harness.run(150);
+    for (int waited = 0; waited < 120 && (session.casts(server) < 3U || session.casts(client) < 3U); ++waited) {
+        session.harness.step();
+    }
+    session.harness.run(6);  // nothing more happens
     EXPECT_EQ(session.casts(server), 3U);
     EXPECT_EQ(session.casts(client), 3U);
     const auto& server_hits = server.world().resource<HitCount>();

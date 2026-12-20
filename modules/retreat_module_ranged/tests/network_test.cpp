@@ -91,15 +91,16 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
-        made.margin_ticks = 4;
+        // A short link (2 ticks, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate seconds.
+        made.margin_ticks = 2;
         made.seed = 5;
-        made.up = {.latency_ticks = 4, .jitter_ticks = 2, .loss = loss};
+        made.up = {.latency_ticks = 2, .jitter_ticks = 1, .loss = loss};
         made.down = made.up;
         made.allowed_commands = {"ranged.shoot"};
         return made;
     }
     explicit Session(float loss) : harness(config(loss), 1, &ranged_game) {
-        EXPECT_TRUE(harness.run_until_joined(600));
+        EXPECT_TRUE(harness.run_until_joined(300));
         const PlayerId player{.value = harness.client(0).id()};
         name = gameplay_api::player_entity_name(player);
         api::World& world = harness.server_app().world();
@@ -122,7 +123,9 @@ struct Session {
         world.add<gameplay_api::Health>(dummy, gameplay_api::Health::full(1000));
         world.add<gameplay_api::CombatFaction>(
             dummy, gameplay_api::CombatFaction{.kind = gameplay_api::CombatFaction::Kind::Monster});
-        harness.run(120);
+        for (int waited = 0; waited < 120 && !harness.client_app(0).world().find_by_name(name); ++waited) {
+            harness.step();
+        }
     }
 };
 
@@ -134,7 +137,13 @@ void expect_one_arrow_one_hit(float loss) {
     session.harness.run(1);
     EXPECT_EQ(arrows_flying(client), 1U) << "the shooter sees its arrow at once, before the server heard of it";
     EXPECT_EQ(arrows_flying(server), 0U);
-    session.harness.run(200);
+    // Until the arrow has flown and hit, on the server and on the shooter's machine (at most 120 ticks).
+    for (int waited = 0; waited < 120 && (waited < 6 || server.world().resource<HitCount>().requested == 0U ||
+                                          arrows_flying(client) != 0U || arrows_flying(server) != 0U);
+         ++waited) {
+        session.harness.step();
+    }
+    session.harness.run(8);  // a second hit would have come by now
     EXPECT_EQ(arrows_flying(client), 0U);
     EXPECT_EQ(arrows_flying(server), 0U);
     const auto& server_hits = server.world().resource<HitCount>();

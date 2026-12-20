@@ -75,17 +75,21 @@ void spawn_player(api::World& world, std::uint32_t id, float z) {
 // Client 0 is player 0, facing player 1 eight metres away down -Z.
 std::unique_ptr<engine_netcore::NetHarness> range() {
     engine_netcore::HarnessConfig config;
-    config.margin_ticks = 4;
-    config.up = {.latency_ticks = 8, .jitter_ticks = 1, .loss = 0.0F};
+    // A short link (4 ticks, one of jitter): a test takes 0.1 s, so it cannot simulate seconds.
+    config.margin_ticks = 2;
+    config.up = {.latency_ticks = 4, .jitter_ticks = 1, .loss = 0.0F};
     config.down = config.up;
     config.seed = 17;
     config.allowed_commands = {"launcher.fire", "launcher.reload"};
     auto harness = std::make_unique<engine_netcore::NetHarness>(config, 2, &add_range_game);
-    EXPECT_TRUE(harness->run_until_joined(600));
+    EXPECT_TRUE(harness->run_until_joined(300));
     for (std::uint32_t index = 0; index < 2; ++index) {
         spawn_player(harness->server_app().world(), harness->client(index).id(), index == 0 ? 8.0F : 0.0F);
     }
-    harness->run(120);
+    for (int waited = 0; waited < 120 && !gameplay_api::character_of(harness->client_app(0).world(),
+                                                                       PlayerId{.value = harness->client(1).id()}); ++waited) {
+        harness->step();
+    }
     return harness;
 }
 
@@ -123,10 +127,16 @@ TEST(LauncherNet, APredictedRocketBecomesTheServersAndEveryoneAgreesOnTheBlast) 
     EXPECT_EQ(ammo_of(harness->client_app(0), shooter), magazine - 1);
     // The server's copy is the same entity: never a second one on the shooter's machine.
     std::size_t most = 0;
-    for (int tick = 0; tick < 200; ++tick) {
+    // Until the rocket has flown, blown up and is gone on every machine (at most 150 ticks).
+    const auto gone = [&] {
+        return rockets(harness->server_app()) == 0U && rockets(harness->client_app(0)) == 0U &&
+               rockets(harness->client_app(1)) == 0U;
+    };
+    for (int tick = 0; tick < 150 && (tick < 10 || !gone()); ++tick) {
         harness->step();
         most = std::max(most, rockets(harness->client_app(0)));
     }
+    harness->run(8);  // the blast's last news reaches everyone
     EXPECT_EQ(most, 1U);
     const std::uint32_t health = health_of(harness->server_app(), target);
     EXPECT_LT(health, 100U);
