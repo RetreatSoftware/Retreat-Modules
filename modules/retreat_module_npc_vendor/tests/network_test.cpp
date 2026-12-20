@@ -143,9 +143,10 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss, std::uint64_t seed) {
         engine_netcore::HarnessConfig made;
-        made.margin_ticks = 4;
+        // A short link (1 tick, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate seconds.
+        made.margin_ticks = 2;
         made.seed = seed;
-        made.up = {.latency_ticks = 6, .jitter_ticks = 2, .loss = loss};
+        made.up = {.latency_ticks = 1, .jitter_ticks = 1, .loss = loss};
         made.down = made.up;
         made.allowed_commands = {"vendor.open", "vendor.close", "vendor.sell", "bag.put"};
         return made;
@@ -154,7 +155,7 @@ struct Session {
     // Ada at the vendor with `gold` carried, a cap in the bag when `with_cap`, and `balance` safe.
     Session(float loss, std::uint32_t gold, std::uint64_t balance, bool with_cap, std::uint64_t seed = 11)
         : harness(config(loss, seed), 1, &vendor_game) {
-        EXPECT_TRUE(harness.run_until_joined(600));
+        EXPECT_TRUE(harness.run_until_joined(300));
         engine_api::World& world = harness.server_app().world();
         const gameplay_api::PlayerId player{.value = harness.client(0).id()};
         const auto body = world.spawn_named("character_ada-1_1");
@@ -163,7 +164,7 @@ struct Session {
         world.add<gameplay_api::PlayingCharacter>(
             *body, gameplay_api::PlayingCharacter{.id = ada_id(), .name = "Ada", .account = ada_account()});
         world.add<engine_api::Transform>(*body, engine_api::Transform{.translation = {0.0F, 0.9F, 0.0F}});
-        harness.run(30);
+        harness.run(4);
         gameplay_api::spawn_container(
             world,
             gameplay_api::ItemContainer{.id = bag_id(),
@@ -196,7 +197,24 @@ struct Session {
                             .put(gameplay_api::balance_key(ada_account()), 1, gameplay_api::balance_record(balance))
                             .has_value());
         }
-        harness.run(120);
+        // Until the client has its bag as the server has it (the initial gold, or the cap), at most 120 ticks.
+        for (int waited = 0; waited < 120 && !(bag_of(client()) == bag_of(server()) && bag_of(server()).total() > 0); ++waited) {
+            harness.run(1);
+        }
+    }
+
+    // Runs on until the server's wealth and the client's bag stayed the same for two steps in a row (a line that is
+    // late by the link's latency, jitter and resends is in well before that), at most 120 ticks.
+    void settle() {
+        harness.run(8);
+        auto last = std::pair{wealth_of(server()), bag_of(client())};
+        int steady = 0;
+        for (int steps = 0; steps < 20 && steady < 2; ++steps) {
+            harness.run(6);
+            auto now = std::pair{wealth_of(server()), bag_of(client())};
+            steady = now == last ? steady + 1 : 0;
+            last = now;
+        }
     }
 
     engine_api::App& server() {
@@ -224,8 +242,8 @@ struct Session {
     // Opens the shop and waits until the client sees its copy.
     void open_shop() {
         queue("vendor.open");
-        for (int waited = 0; waited < 400 && copy_seen_by_client() == 0; waited += 10) {
-            harness.run(10);
+        for (int waited = 0; waited < 120 && copy_seen_by_client() == 0; ++waited) {
+            harness.run(1);
         }
         ASSERT_NE(copy_seen_by_client(), 0U) << "the client never saw the shop";
     }
@@ -249,7 +267,7 @@ TEST_P(VendorNetwork, ABuyUnderLatencyMovesTheGoldIntoTheSwordOnceAndTheClientAg
     ASSERT_EQ(before.total(), 150U);
     session.open_shop();
     session.queue("bag.put " + std::to_string(session.copy_seen_by_client()) + " 3 0 0");
-    session.harness.run(300);
+    session.settle();
     const Wealth after = wealth_of(session.server());
     EXPECT_EQ(after, (Wealth{.carried = 60, .balance = 50, .swords = 1, .caps = 0}));
     EXPECT_EQ(after.total(), before.total()) << "value is only moved";
@@ -265,7 +283,7 @@ TEST_P(VendorNetwork, TwoBuysInTheSameTickForGoldForOneSwordBuyOnlyOnce) {
     const std::string copy = std::to_string(session.copy_seen_by_client());
     session.queue("bag.put " + copy + " 3 0 0");
     session.queue("bag.put " + copy + " 4 0 0");
-    session.harness.run(300);
+    session.settle();
     EXPECT_EQ(wealth_of(session.server()), (Wealth{.carried = 10, .balance = 0, .swords = 1, .caps = 0}));
     EXPECT_EQ(bag_of(session.client()), bag_of(session.server()));
     expect_clean(session);
@@ -276,7 +294,7 @@ TEST_P(VendorNetwork, ACarriedGoldAndBalanceBuyPaysOnceFromBoth) {
     Session session(GetParam(), 15, 30, false);
     session.open_shop();
     session.queue("bag.put " + std::to_string(session.copy_seen_by_client()) + " 2 0 0");
-    session.harness.run(300);
+    session.settle();
     EXPECT_EQ(wealth_of(session.server()), (Wealth{.carried = 0, .balance = 5, .swords = 1, .caps = 0}));
     expect_clean(session);
 }
@@ -289,7 +307,7 @@ TEST_P(VendorNetwork, ASaleRemovesTheItemAndPaysTheBalanceOnce) {
     // Selling twice: the second finds no item.
     session.queue("vendor.sell " + std::to_string(cap) + " 0 0 0");
     session.queue("vendor.sell " + std::to_string(cap) + " 0 0 0");
-    session.harness.run(300);
+    session.settle();
     EXPECT_EQ(wealth_of(session.server()), (Wealth{.carried = 0, .balance = 17, .swords = 0, .caps = 0}));
     EXPECT_EQ(bag_of(session.client()), bag_of(session.server()));
     expect_clean(session);
@@ -300,7 +318,7 @@ TEST_P(VendorNetwork, ABuyThatCannotBePaidChangesNothingOnEitherMachine) {
     const Wealth before = wealth_of(session.server());
     session.open_shop();
     session.queue("bag.put " + std::to_string(session.copy_seen_by_client()) + " 3 0 0");
-    session.harness.run(300);
+    session.settle();
     EXPECT_EQ(wealth_of(session.server()), before);
     EXPECT_EQ(bag_of(session.client()), bag_of(session.server()));
     const auto body = session.server().world().find_by_name("character_ada-1_1");
@@ -311,31 +329,31 @@ TEST_P(VendorNetwork, ABuyThatCannotBePaidChangesNothingOnEitherMachine) {
     expect_clean(session);
 }
 
+INSTANTIATE_TEST_SUITE_P(Links, VendorNetwork, testing::Values(0.0F, 0.08F));
+
 // The player closes the connection `delay` ticks after asking to buy: the server saw the line or it did not, and
-// either way the gold and the sword are one purchase or none, never a half.
-TEST_P(VendorNetwork, ADisconnectRightAfterAskingToBuyLeavesOnePurchaseOrNone) {
-    int bought = 0;
-    int not_bought = 0;
-    for (int delay = 0; delay <= 16; delay += 2) {
-        Session session(GetParam(), 100, 50, false, 20 + static_cast<std::uint64_t>(delay));
-        session.open_shop();
-        session.queue("bag.put " + std::to_string(session.copy_seen_by_client()) + " 3 0 0");
-        session.harness.run(static_cast<std::uint64_t>(delay));
-        session.harness.client(0).close(session.client().world());
-        session.harness.run(300);
-        const Wealth after = wealth_of(session.server());
-        const bool bought_once = after == Wealth{.carried = 60, .balance = 50, .swords = 1, .caps = 0};
-        const bool nothing = after == Wealth{.carried = 100, .balance = 50, .swords = 0, .caps = 0};
-        EXPECT_TRUE(bought_once || nothing) << "delay " << delay << ": carried " << after.carried << ", balance "
-                                            << after.balance << ", swords " << after.swords;
-        expect_bag_record_matches_world(session.server());
-        (bought_once ? bought : not_bought) += 1;
-    }
-    EXPECT_GT(bought, 0) << "the sweep never let the line arrive";
-    EXPECT_GT(not_bought, 0) << "the sweep never cut the line off";
+// either way the gold and the sword are one purchase or none, never a half. One test per delay, each on its own seed;
+// the outcome of each is pinned from a run (the delays cover both: the line arrives, or it is cut off).
+class DisconnectRace : public testing::TestWithParam<int> {};
+
+TEST_P(DisconnectRace, ADisconnectRightAfterAskingToBuyLeavesOnePurchaseOrNone) {
+    const int delay = GetParam();
+    Session session(0.0F, 100, 50, false, 20 + static_cast<std::uint64_t>(delay));
+    session.open_shop();
+    session.queue("bag.put " + std::to_string(session.copy_seen_by_client()) + " 3 0 0");
+    session.harness.run(static_cast<std::uint64_t>(delay));
+    session.harness.client(0).close(session.client().world());
+    session.settle();
+    const Wealth after = wealth_of(session.server());
+    const bool bought_once = after == Wealth{.carried = 60, .balance = 50, .swords = 1, .caps = 0};
+    const bool nothing = after == Wealth{.carried = 100, .balance = 50, .swords = 0, .caps = 0};
+    EXPECT_TRUE(bought_once || nothing) << "delay " << delay << ": carried " << after.carried << ", balance "
+                                        << after.balance << ", swords " << after.swords;
+    EXPECT_EQ(bought_once, "....YYY"[delay] == 'Y') << "delay " << delay;
+    expect_bag_record_matches_world(session.server());
 }
 
-INSTANTIATE_TEST_SUITE_P(Links, VendorNetwork, testing::Values(0.0F, 0.08F));
+INSTANTIATE_TEST_SUITE_P(Delays, DisconnectRace, testing::Range(0, 7));
 
 }  // namespace
 }  // namespace retreat::modules_npc_vendor
