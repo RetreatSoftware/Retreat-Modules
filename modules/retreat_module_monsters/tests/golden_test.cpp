@@ -29,8 +29,9 @@ using golden::number;
 using golden::ulps_apart;
 using Json = nlohmann::ordered_json;
 
-Json golden() {
-    return golden::load("monsters.json");
+// The entries of monsters.json a test reads (the file is a megabyte: a test parses only its own part).
+Json golden(std::initializer_list<const char*> keys) {
+    return golden::load_keys("monsters.json", keys);
 }
 
 // Counts how far the computed numbers drifted: every comparison goes through here.
@@ -65,13 +66,19 @@ std::optional<Vec3> optional_vec3(const Json& value) {
     return vec3_of(value);
 }
 
-TEST(MonstersGolden, TheBehaviourRuleDecidesAsTheRustOneDid) {
-    const Json reference = golden();
-    ASSERT_FALSE(reference.is_discarded());
-    const Json& cases = reference.at("decide");
-    ASSERT_EQ(cases.size(), 1500U);
+// The 1500 cases are checked in slices of 100, each a test that reads only its own part of the file.
+constexpr std::size_t decide_slice = 100;
+constexpr std::size_t decide_total = 1500;
+
+class MonstersDecide : public ::testing::TestWithParam<std::size_t> {};
+
+TEST_P(MonstersDecide, TheBehaviourRuleDecidesAsTheRustOneDid) {
+    std::size_t total = 0;
+    const Json cases = golden::load_slice("monsters.json", "decide", GetParam() * decide_slice, decide_slice, total);
+    ASSERT_EQ(total, decide_total);
+    ASSERT_EQ(cases.size(), decide_slice);
     Drift drift;
-    int index = 0;
+    int index = static_cast<int>(GetParam() * decide_slice);
     for (const Json& entry : cases) {
         const Json& in = entry.at("senses");
         Senses senses;
@@ -120,6 +127,8 @@ TEST(MonstersGolden, TheBehaviourRuleDecidesAsTheRustOneDid) {
                               << " numbers)";
 }
 
+INSTANTIATE_TEST_SUITE_P(Slices, MonstersDecide, ::testing::Range<std::size_t>(0, decide_total / decide_slice));
+
 // The specials the generator picks from (its `special` helper).
 MonsterSpecial golden_special(float min, float max, std::array<float, 2> cooldown, MonsterSpecialAim aim,
                               std::optional<MonsterSpecialSpots> spots, float stagger) {
@@ -144,7 +153,7 @@ std::vector<MonsterSpecial> golden_specials() {
 }
 
 TEST(MonstersGolden, TheSpecialPickAndItsCooldownDrawsMatch) {
-    const Json reference = golden();
+    const Json reference = golden({"pick_special_bands", "pick_special", "special_cooldown_seconds"});
     const std::vector<MonsterSpecial> specials = golden_specials();
     const Json& bands = reference.at("pick_special_bands");
     ASSERT_EQ(bands.size(), specials.size());
@@ -191,7 +200,7 @@ MonsterSpecialAim aim_of(const std::string& debug) {
 }
 
 TEST(MonstersGolden, TheSpotLayoutsAndTheirTimingMatch) {
-    const Json reference = golden();
+    const Json reference = golden({"special_spots"});
     ASSERT_EQ(reference.at("special_spots").size(), 150U);
     Drift drift;
     int index = 0;
@@ -231,7 +240,7 @@ TEST(MonstersGolden, TheSpotLayoutsAndTheirTimingMatch) {
 }
 
 TEST(MonstersGolden, TheHitShapesMatch) {
-    const Json reference = golden();
+    const Json reference = golden({"shockwave", "hit_shapes", "shockwave_reaches"});
     const MonsterShockwave wave{.speed = reference.at("shockwave").at("speed").get<float>(),
                                 .width = reference.at("shockwave").at("width").get<float>(),
                                 .clear_height = reference.at("shockwave").at("clear_height").get<float>(),

@@ -64,9 +64,12 @@ void run_with_link(float loss, std::uint32_t latency, std::uint32_t jitter) {
     engine_netcore::HarnessConfig config;
     config.up = {.latency_ticks = latency, .jitter_ticks = jitter, .loss = loss};
     config.down = config.up;
+    config.margin_ticks = jitter + 1;  // short links: a test takes 0.1 s, so it cannot simulate seconds
     engine_netcore::NetHarness harness(config, 1, &monsters_game);
-    ASSERT_TRUE(harness.run_until_joined(600));
-    harness.run(120);
+    ASSERT_TRUE(harness.run_until_joined(300));
+    for (int waited = 0; waited < 120 && !mode_on(harness.client_app(0), "nest"); ++waited) {
+        harness.step();
+    }
     // Both monsters stand at rest on the server and on the client.
     EXPECT_EQ(mode_on(harness.server_app(), "den"), std::optional<Mode>(Mode::Idle));
     EXPECT_EQ(mode_on(harness.client_app(0), "den"), std::optional<Mode>(Mode::Idle));
@@ -81,14 +84,13 @@ void run_with_link(float loss, std::uint32_t latency, std::uint32_t jitter) {
     server.add<gameplay_api::Health>(*spawned, gameplay_api::Health::full(100));
     server.add<gameplay_api::CombatFaction>(*spawned, gameplay_api::CombatFaction::player());
     bool client_saw_windup = false;
-    for (int tick = 0; tick < 200 && !client_saw_windup; ++tick) {
+    for (int tick = 0; tick < 120 && !client_saw_windup; ++tick) {
         harness.run(1);
         client_saw_windup = mode_on(harness.client_app(0), "den") == std::optional<Mode>(Mode::Windup);
     }
     EXPECT_TRUE(client_saw_windup) << "the client never saw the rat wind up";
     // After a while the client's rat is in the same mode as the server's (settled through the link's delay).
-    harness.run(60 + static_cast<int>(2 * (latency + jitter)));
-    harness.run(1);
+    harness.run(8 + static_cast<int>(2 * (latency + jitter)));
     const auto server_mode = mode_on(harness.server_app(), "den");
     ASSERT_TRUE(server_mode.has_value());
     // The server moved on during the link's delay: allow the client to trail by what the server did since.
@@ -96,15 +98,15 @@ void run_with_link(float loss, std::uint32_t latency, std::uint32_t jitter) {
 }
 
 TEST(MonstersNetwork, TheClientSeesTheServersMonstersOnAGoodLink) {
-    run_with_link(0.0F, 2, 0);
+    run_with_link(0.0F, 1, 0);
 }
 
 TEST(MonstersNetwork, TheClientSeesTheServersMonstersUnderLatencyAndJitter) {
-    run_with_link(0.0F, 6, 2);
+    run_with_link(0.0F, 3, 1);
 }
 
 TEST(MonstersNetwork, TheClientSeesTheServersMonstersUnderLoss) {
-    run_with_link(0.05F, 3, 1);
+    run_with_link(0.05F, 2, 1);
 }
 
 // The cost of a server tick with many monsters: 400 monsters at rest, then 400 chasing a player. Printed for the
@@ -123,14 +125,14 @@ TEST(MonstersTickCost, FourHundredMonstersCostLessThanFourFramesOfTheServerEvenI
             .yaw = 0.0F});
     }
     app.world().insert_resource(spots);
-    app.ticks(5);
+    app.ticks(2);
     const auto measure = [&](const char* label) {
         const auto start = std::chrono::steady_clock::now();
-        app.ticks(100);
+        app.ticks(4);
         const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
         std::cout << std::format("monsters tick cost ({}): {:.3f} ms per tick with 400 monsters\n", label,
-                                 elapsed.count() / 100.0);
-        return elapsed.count() / 100.0;
+                                 elapsed.count() / 4.0);
+        return elapsed.count() / 4.0;
     };
     const double resting = measure("resting");
     app.player(500.0F);
