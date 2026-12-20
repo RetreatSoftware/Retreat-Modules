@@ -15,23 +15,71 @@
 namespace retreat::modules_manifest {
 namespace {
 
-WorkspaceReport real_report() {
-    return validate_workspace(RETREAT_MODULES_ROOT);
+namespace fs = std::filesystem;
+
+std::string text_of(const std::vector<Problem>& problems) {
+    std::string text;
+    for (const Problem& problem : problems) {
+        text += to_text(problem) + "\n";
+    }
+    return text;
 }
 
-TEST(RealModules, EveryModuleInThisRepositoryIsValid) {
-    const WorkspaceReport report = real_report();
-    std::string problems;
-    for (const Problem& problem : report.problems) {
-        problems += to_text(problem) + "\n";
+// The folders the cases below run on, listed when the test program starts (a directory listing, no source read).
+std::vector<std::string> real_module_names() {
+    std::vector<Problem> problems;
+    std::vector<std::string> names;
+    for (const fs::path& folder : module_folders(RETREAT_MODULES_ROOT, problems)) {
+        names.push_back(folder.filename().string());
     }
-    EXPECT_TRUE(report.problems.empty()) << problems;
+    return names;
+}
+
+std::vector<std::string> shared_library_names() {
+    std::vector<std::string> names;
+    for (const std::string_view name : contract_crates()) {
+        names.emplace_back(name);
+    }
+    for (const std::string_view name : library_crates()) {
+        names.emplace_back(name);
+    }
+    return names;
+}
+
+// Every module folder of this repository on its own: its manifest, and its source when it has a library. (A whole
+// workspace check reads every source file, seconds in a debug build; one module takes a few milliseconds.)
+class RealModuleFolder : public testing::TestWithParam<std::string> {};
+
+TEST_P(RealModuleFolder, IsValidAndAgreesWithItsSource) {
+    WorkspaceReport report;
+    validate_module_folder(fs::path(RETREAT_MODULES_ROOT) / "modules" / GetParam(), report);
+    EXPECT_TRUE(report.problems.empty()) << text_of(report.problems);
+    EXPECT_EQ(report.modules.size(), 1U) << GetParam() << " has no readable module.json";
+}
+
+INSTANTIATE_TEST_SUITE_P(Modules, RealModuleFolder, testing::ValuesIn(real_module_names()));
+
+// The contract and library folders stay below the modules.
+class RealSharedLibrary : public testing::TestWithParam<std::string> {};
+
+TEST_P(RealSharedLibrary, KeepsToItsDependencies) {
+    std::vector<Problem> problems;
+    validate_shared_library(RETREAT_MODULES_ROOT, GetParam(), problems);
+    EXPECT_TRUE(problems.empty()) << text_of(problems);
+}
+
+INSTANTIATE_TEST_SUITE_P(Libraries, RealSharedLibrary, testing::ValuesIn(shared_library_names()));
+
+// Ids, commands and actions are unique across the repository's modules, and there are as many as expected.
+TEST(RealModules, NoIdCommandOrActionIsUsedTwiceAndNoModuleIsMissing) {
+    const WorkspaceReport report = load_manifests(RETREAT_MODULES_ROOT);
+    EXPECT_TRUE(report.problems.empty()) << text_of(report.problems);
     EXPECT_GE(report.modules.size(), 55U);
 }
 
 // Modules known to do the same job must declare it, so the resolver refuses selecting both.
 TEST(RealModules, ModulesThatDoTheSameJobDeclareAConflict) {
-    const WorkspaceReport report = real_report();
+    const WorkspaceReport report = load_manifests(RETREAT_MODULES_ROOT);
     const auto conflicts = [&report](const std::string& one, const std::string& other) {
         const auto found = std::ranges::find_if(
             report.modules, [&one](const LoadedModule& module) { return module.manifest.id == one; });
@@ -47,7 +95,6 @@ TEST(RealModules, ModulesThatDoTheSameJobDeclareAConflict) {
 
 // No module of this repository has a library yet, so the whole source check runs on a made-up checkout.
 TEST(Workspace, APortedModuleHasItsSourceAndDependenciesChecked) {
-    namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "retreat_manifest_workspace_test";
     fs::remove_all(root);
     const fs::path module = root / "modules" / "retreat_module_demo";

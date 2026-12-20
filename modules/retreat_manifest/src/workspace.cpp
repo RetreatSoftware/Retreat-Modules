@@ -105,7 +105,7 @@ void check_shared_library(const fs::path& directory, const std::string& who, std
     static_cast<void>(check_library(directory, who, allowed, problems));
 }
 
-void load_module(const fs::path& directory, WorkspaceReport& report) {
+void load_module(const fs::path& directory, WorkspaceReport& report, bool check_source) {
     const std::string name = utf8(directory.filename());
     const std::optional<std::string> text = read_file(directory / "module.json");
     if (!text) {
@@ -122,7 +122,9 @@ void load_module(const fs::path& directory, WorkspaceReport& report) {
     }
     std::error_code error;
     const bool has_library = fs::exists(directory / "CMakeLists.txt", error);
-    if (has_library) {
+    if (!check_source) {
+        // Only the manifest was asked for.
+    } else if (has_library) {
         const std::string source = check_library(directory, name, module_dependencies(), report.problems);
         std::ranges::move(check_against_source(*manifest, source), std::back_inserter(report.problems));
     } else if (fs::exists(directory / "src", error) || fs::exists(directory / "include", error)) {
@@ -135,8 +137,7 @@ void load_module(const fs::path& directory, WorkspaceReport& report) {
 
 }  // namespace
 
-WorkspaceReport validate_workspace(const fs::path& root) {
-    WorkspaceReport report;
+std::vector<fs::path> module_folders(const fs::path& root, std::vector<Problem>& problems) {
     const fs::path modules = root / "modules";
     std::vector<fs::path> directories;
     std::error_code error;
@@ -146,29 +147,64 @@ WorkspaceReport validate_workspace(const fs::path& root) {
         }
     }
     if (error) {
-        report.problems.push_back(
-            Problem{.module = "<workspace>",
-                    .message = std::format("cannot read {}: {}; pass the Retreat-Modules checkout root", utf8(modules),
-                                           error.message())});
-        return report;
+        problems.push_back(Problem{.module = "<workspace>",
+                                   .message = std::format("cannot read {}: {}; pass the Retreat-Modules checkout root",
+                                                          utf8(modules), error.message())});
+        return {};
     }
     std::ranges::sort(directories);
-    for (const fs::path& directory : directories) {
-        load_module(directory, report);
-    }
+    return directories;
+}
+
+void validate_module_folder(const fs::path& directory, WorkspaceReport& report) {
+    load_module(directory, report, true);
+}
+
+void validate_shared_library(const fs::path& root, std::string_view name, std::vector<Problem>& problems) {
+    const bool is_contract = std::ranges::find(contract_crates(), name) != contract_crates().end();
+    check_shared_library(root / "modules" / name, std::string(name),
+                         is_contract ? contract_dependencies() : library_dependencies(), problems);
+}
+
+void validate_shared_libraries(const fs::path& root, std::vector<Problem>& problems) {
     // A shared library may be absent (a test checkout, or not ported yet), but when present it stays below modules.
     for (const std::string_view name : contract_crates()) {
-        check_shared_library(modules / name, std::string(name), contract_dependencies(), report.problems);
+        validate_shared_library(root, name, problems);
     }
     for (const std::string_view name : library_crates()) {
-        check_shared_library(modules / name, std::string(name), library_dependencies(), report.problems);
+        validate_shared_library(root, name, problems);
     }
+}
+
+void check_uniqueness(WorkspaceReport& report) {
     std::vector<const Manifest*> manifests;
     manifests.reserve(report.modules.size());
     for (const LoadedModule& module : report.modules) {
         manifests.push_back(&module.manifest);
     }
     std::ranges::move(find_duplicates(manifests), std::back_inserter(report.problems));
+}
+
+WorkspaceReport load_manifests(const fs::path& root) {
+    WorkspaceReport report;
+    for (const fs::path& directory : module_folders(root, report.problems)) {
+        load_module(directory, report, false);
+    }
+    check_uniqueness(report);
+    return report;
+}
+
+WorkspaceReport validate_workspace(const fs::path& root) {
+    WorkspaceReport report;
+    const std::vector<fs::path> directories = module_folders(root, report.problems);
+    if (!report.problems.empty()) {
+        return report;
+    }
+    for (const fs::path& directory : directories) {
+        validate_module_folder(directory, report);
+    }
+    validate_shared_libraries(root, report.problems);
+    check_uniqueness(report);
     return report;
 }
 

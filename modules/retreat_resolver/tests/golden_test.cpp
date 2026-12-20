@@ -34,7 +34,8 @@ std::string cpp_plugin(const std::string& rust) {
 
 // The manifests of this repository that the golden knows, in the golden's order (sorted by folder).
 std::vector<Manifest> captured_manifests(const Json& reference) {
-    const modules_manifest::WorkspaceReport report = modules_manifest::validate_workspace(RETREAT_MODULES_ROOT);
+    // Only the manifests: reading every module's source takes seconds in debug and is the manifest tests' job.
+    const modules_manifest::WorkspaceReport report = modules_manifest::load_manifests(RETREAT_MODULES_ROOT);
     std::vector<Manifest> manifests;
     for (const Json& expected : reference.at("manifests")) {
         const auto found =
@@ -75,9 +76,10 @@ Json as_json(const Manifest& module) {
 TEST(Golden, EveryModuleJsonMatchesTheRustManifest) {
     const Json reference = golden();
     ASSERT_FALSE(reference.is_discarded());
-    // The Rust checker found no problem in the workspace; neither does the C++ one.
+    // The Rust checker found no problem in the workspace; neither does the C++ one (its per-module checks are the
+    // manifest library's RealModuleFolder tests, one case per module).
     EXPECT_EQ(reference.at("workspace_problems").size(), 0U);
-    EXPECT_TRUE(modules_manifest::validate_workspace(RETREAT_MODULES_ROOT).problems.empty());
+    EXPECT_TRUE(modules_manifest::load_manifests(RETREAT_MODULES_ROOT).problems.empty());
     const std::vector<Manifest> manifests = captured_manifests(reference);
     ASSERT_EQ(manifests.size(), reference.at("manifests").size());
     for (std::size_t i = 0; i < manifests.size(); ++i) {

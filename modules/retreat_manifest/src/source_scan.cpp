@@ -15,6 +15,11 @@ namespace {
 // no literal starts there. An unterminated literal ends at the end of the text.
 [[nodiscard]] std::optional<std::size_t> literal_end(std::string_view code, std::size_t start) {
     const char first = code[start];
+    // Almost every character starts nothing: say so before any work (this runs for every character of every module
+    // source, and a debug build of it was a third of a second for the biggest module).
+    if (first != '"' && first != '\'' && first != 'R') {
+        return std::nullopt;
+    }
     if (first == 'R' && start + 1 < code.size() && code[start + 1] == '"') {
         const std::size_t open = code.find('(', start + 2);
         if (open == std::string_view::npos) {
@@ -110,7 +115,7 @@ struct Call {
             i = *end;
             continue;
         }
-        if (code.substr(i).starts_with(name) && (i == 0 || !is_word(code[i - 1]))) {
+        if (code[i] == name.front() && code.substr(i).starts_with(name) && (i == 0 || !is_word(code[i - 1]))) {
             const std::size_t open = skip_space(code, i + name.size());
             if (open < code.size() && code[open] == '(') {
                 calls.push_back(Call{.name_at = i, .body_start = open + 1, .body_end = matching_paren(code, open + 1)});
@@ -194,9 +199,9 @@ std::string strip_comments(std::string_view source) {
         if (const std::optional<std::size_t> end = literal_end(source, i)) {
             out += source.substr(i, *end - i);
             i = *end;
-        } else if (source.substr(i).starts_with("//")) {
+        } else if (source[i] == '/' && source.substr(i).starts_with("//")) {
             i = std::min(source.find('\n', i), source.size());
-        } else if (source.substr(i).starts_with("/*")) {
+        } else if (source[i] == '/' && source.substr(i).starts_with("/*")) {
             const std::size_t close = source.find("*/", i + 2);
             i = close == std::string_view::npos ? source.size() : close + 2;
             out += ' ';
