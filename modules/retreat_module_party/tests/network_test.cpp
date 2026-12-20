@@ -50,11 +50,13 @@ engine_api::Entity add_body(engine_api::App& server, std::uint32_t player, const
 
 TEST(PartyNetwork, InviteAcceptLeaveAndDisconnectReachExactlyTheirPlayers) {
     engine_netcore::HarnessConfig config;
-    config.up = {.latency_ticks = 4, .jitter_ticks = 2, .loss = 0.05F};
+    // A short lossy link (1 tick, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate
+    // seconds.
+    config.up = {.latency_ticks = 1, .jitter_ticks = 1, .loss = 0.05F};
     config.down = config.up;
-    config.margin_ticks = 4;
+    config.margin_ticks = 2;
     engine_netcore::NetHarness harness(config, 3, &party_game);
-    ASSERT_TRUE(harness.run_until_joined(900));
+    ASSERT_TRUE(harness.run_until_joined(300));
     engine_api::App& server = harness.server_app();
     engine_api::App& ada = harness.client_app(0);
     engine_api::App& bob = harness.client_app(1);
@@ -81,7 +83,7 @@ TEST(PartyNetwork, InviteAcceptLeaveAndDisconnectReachExactlyTheirPlayers) {
     ASSERT_EQ(run_line(bob, "party.accept"), "");
     ASSERT_TRUE(until(harness, ada, "assert.party_members Ada Bob"));
     harness.client(1).close(bob.world());
-    harness.run(60);
+    harness.run(6);  // the close reaches the server
     server.world().despawn(bob_body);
     EXPECT_TRUE(until(harness, ada, "assert.party_members nobody"));
 }

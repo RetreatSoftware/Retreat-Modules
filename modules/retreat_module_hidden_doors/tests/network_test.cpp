@@ -18,7 +18,10 @@ namespace {
 namespace api = engine_api;
 
 void door_game(api::App& app) {
-    app.insert_resource(testing::config());
+    // A short channel: a test takes 0.1 s, so it cannot run the 1 s channel of the test door (same rule at any length).
+    auto config = testing::config();
+    config.doors.front().channel_seconds = 0.3F;
+    app.insert_resource(std::move(config));
     app.insert_resource(api::SimulationRng::from_seed(5));
     install_hidden_doors(app);
     api::World& world = app.world();
@@ -33,9 +36,10 @@ void door_game(api::App& app) {
 
 engine_netcore::HarnessConfig link(float loss) {
     engine_netcore::HarnessConfig made;
-    made.margin_ticks = 4;
+    // A short link (1 tick, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate seconds.
+    made.margin_ticks = 2;
     made.seed = 11;
-    made.up = {.latency_ticks = 4, .jitter_ticks = 1, .loss = loss};
+    made.up = {.latency_ticks = 1, .jitter_ticks = 1, .loss = loss};
     made.down = made.up;
     made.allowed_commands = {"door.use"};
     return made;
@@ -58,7 +62,7 @@ protected:
     api::Entity body{};
 
     void SetUp() override {
-        ASSERT_TRUE(harness.run_until_joined(600));
+        ASSERT_TRUE(harness.run_until_joined(300));
         api::World& world = server();
         const std::uint32_t id = harness.client(0).id();
         body = world.spawn_named(gameplay_api::player_entity_name({.value = id})).value();
@@ -67,7 +71,15 @@ protected:
         const auto center = world.resource<gameplay_api::CharacterSize>().center(testing::near_wall);
         world.add<api::Transform>(body, api::Transform{.translation = center});
         world.add<api::NetPose>(body, api::NetPose{.translation = center});
-        harness.run(200);
+        ASSERT_TRUE(until([&] { return harness.client_app(0).world().find_by_name(gameplay_api::player_entity_name({.value = id})).has_value(); }));
+    }
+    // Runs on until `done`, at most 120 ticks (a wait that ends by the state, not by a guess of how long it takes).
+    template <class Done>
+    [[nodiscard]] bool until(const Done& done) {
+        for (int i = 0; i < 120 && !done(); ++i) {
+            harness.step();
+        }
+        return done();
     }
     api::World& server() {
         return harness.server_app().world();
@@ -85,24 +97,23 @@ protected:
 TEST_P(DoorNetwork, ADoorOpensAndClosesForEveryoneAlike) {
     expect_everywhere(false);
     harness.client(0).queue_input("door.use");
-    harness.run(40);
-    EXPECT_TRUE(server().has<gameplay_api::Channel>(body));
+    ASSERT_TRUE(until([&] { return server().has<gameplay_api::Channel>(body); }));
     expect_everywhere(false);
-    harness.run(150);
+    ASSERT_TRUE(until([&] { return open_on(harness.client_app(0)) && open_on(harness.client_app(1)); }));
+    ASSERT_TRUE(until([&] { return passable_on(harness.client_app(0)) && passable_on(harness.client_app(1)); }));
     expect_everywhere(true);
     gameplay_api::write_message(server(), gameplay_api::DungeonReset{.area = {"dungeon"}});
-    harness.run(60);
+    ASSERT_TRUE(until([&] { return !open_on(harness.client_app(0)) && !open_on(harness.client_app(1)); }));
     expect_everywhere(false);
 }
 
 TEST_P(DoorNetwork, ADisconnectInTheMiddleOfTheChannelLeavesOneDoorForEveryone) {
     harness.client(0).queue_input("door.use");
-    harness.run(40);
-    ASSERT_TRUE(server().has<gameplay_api::Channel>(body));
+    ASSERT_TRUE(until([&] { return server().has<gameplay_api::Channel>(body); }));
     harness.client(0).close(harness.client_app(0).world());
     // What `player_spawn` does when a player leaves a safe area: the body goes at once.
     server().add<api::RemoveNetEntity>(body);
-    harness.run(200);
+    harness.run(40);  // longer than the channel
     EXPECT_FALSE(open_on(harness.server_app()));
     EXPECT_FALSE(open_on(harness.client_app(1)));
     EXPECT_FALSE(passable_on(harness.client_app(1)));

@@ -63,15 +63,16 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
-        made.margin_ticks = 4;
+        // A short link (1 tick, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate seconds.
+        made.margin_ticks = 2;
         made.seed = 5;
-        made.up = {.latency_ticks = 4, .jitter_ticks = 1, .loss = loss};
+        made.up = {.latency_ticks = 1, .jitter_ticks = 1, .loss = loss};
         made.down = made.up;
         return made;
     }
 
     explicit Session(float loss) : harness(config(loss), 2, &areas_game) {
-        EXPECT_TRUE(harness.run_until_joined(600));
+        EXPECT_TRUE(harness.run_until_joined(300));
         a = harness.client(0).id();
         b = harness.client(1).id();
         api::World& world = harness.server_app().world();
@@ -79,7 +80,18 @@ struct Session {
         place_character(world, b, {100.0F, 0.0F, 3.0F});
         place_thing(world, "city_loot", {1.0F, 0.0F, 1.0F});
         place_thing(world, "cave_loot", {101.0F, 0.0F, 1.0F});
-        harness.run(120);
+        EXPECT_TRUE(until([&] {
+            return sees(harness.client_app(0), "city_loot") && sees(harness.client_app(1), "cave_loot");
+        })) << "the clients never saw their areas";
+    }
+
+    // Runs on until `done`, at most 120 ticks (a wait that ends by the state, not by a guess of how long it takes).
+    template <class Done>
+    [[nodiscard]] bool until(const Done& done) {
+        for (int i = 0; i < 120 && !done(); ++i) {
+            harness.step();
+        }
+        return done();
     }
 
     // Runs a line on the server and then does what the physics step does with a teleport (this game has no physics).
@@ -116,9 +128,13 @@ TEST_P(AreasNetwork, EachClientSeesOnlyTheCharactersAndThingsOfItsOwnArea) {
 TEST_P(AreasNetwork, ACharacterThatChangesAreaSeesTheNewAreaAndNoLongerTheOld) {
     Session session(GetParam());
     ASSERT_EQ(session.run_on_server("areas.move " + std::to_string(session.a) + " cave"), "");
-    session.harness.run(160);
     auto& moved = session.harness.client_app(0);
     auto& stayed = session.harness.client_app(1);
+    const std::string player_a = gameplay_api::player_entity_name({.value = session.a});
+    const std::string player_b = gameplay_api::player_entity_name({.value = session.b});
+    // The move is over when the mover sees the new area and the other client sees the mover (the last to arrive).
+    EXPECT_TRUE(session.until([&] { return sees(moved, "cave_loot") && sees(stayed, player_a) && sees(moved, player_b); }));
+    EXPECT_TRUE(session.until([&] { return !sees(moved, "city_loot") && !sees(stayed, "city_loot"); }));
     EXPECT_EQ(area_on_client(moved, session.a), "cave");
     EXPECT_TRUE(sees(moved, "cave_loot"));
     EXPECT_FALSE(sees(moved, "city_loot")) << "the old area is no longer sent";
@@ -127,7 +143,8 @@ TEST_P(AreasNetwork, ACharacterThatChangesAreaSeesTheNewAreaAndNoLongerTheOld) {
     EXPECT_FALSE(sees(stayed, "city_loot"));
     // And back again.
     ASSERT_EQ(session.run_on_server("areas.move " + std::to_string(session.a) + " city"), "");
-    session.harness.run(160);
+    EXPECT_TRUE(session.until([&] { return sees(moved, "city_loot") && !sees(stayed, player_a); }));
+    EXPECT_TRUE(session.until([&] { return !sees(moved, "cave_loot"); }));
     EXPECT_EQ(area_on_client(moved, session.a), "city");
     EXPECT_TRUE(sees(moved, "city_loot"));
     EXPECT_FALSE(sees(moved, "cave_loot"));

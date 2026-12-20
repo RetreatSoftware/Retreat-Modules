@@ -40,15 +40,17 @@ void account_game(engine_api::App& app) {
 
 [[nodiscard]] engine_netcore::HarnessConfig lossy() {
     engine_netcore::HarnessConfig config;
-    config.up = {.latency_ticks = 4, .jitter_ticks = 2, .loss = 0.05F};
+    // A short lossy link (1 tick, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate
+    // seconds.
+    config.up = {.latency_ticks = 1, .jitter_ticks = 1, .loss = 0.05F};
     config.down = config.up;
-    config.margin_ticks = 4;
+    config.margin_ticks = 2;
     return config;
 }
 
-// Steps until `line` succeeds on `app`; false after 900 ticks.
+// Steps until `line` succeeds on `app`; false after 300 ticks.
 [[nodiscard]] bool until(engine_netcore::NetHarness& harness, engine_api::App& app, const std::string& line) {
-    for (int tick = 0; tick < 900; ++tick) {
+    for (int tick = 0; tick < 300; ++tick) {
         if (run_line(app, line).empty()) {
             return true;
         }
@@ -61,7 +63,7 @@ TEST(AccountNetwork, LoginCharacterChoiceLogoutAndDisconnect) {
     engine_netcore::NetHarness harness(lossy(), 1, &account_game);
     engine_api::App& server = harness.server_app();
     engine_api::App& client = harness.client_app(0);
-    harness.run(60);
+    harness.run(8);
     EXPECT_FALSE(harness.client(0).joined()) << "the client waits for a login name";
     ASSERT_EQ(run_line(client, "account.login Alice"), "");
     ASSERT_TRUE(until(harness, client, "assert.account_screen characters"));
@@ -76,7 +78,7 @@ TEST(AccountNetwork, LoginCharacterChoiceLogoutAndDisconnect) {
     ASSERT_EQ(run_line(client, "account.play alice-1"), "");
     ASSERT_TRUE(until(harness, client, "assert.account_screen playing"));
     harness.client(0).close(client.world());
-    for (int tick = 0; tick < 900 && !sessions(server).empty(); ++tick) {
+    for (int tick = 0; tick < 300 && !sessions(server).empty(); ++tick) {
         harness.step();
     }
     EXPECT_TRUE(sessions(server).empty());
@@ -96,12 +98,15 @@ TEST(AccountNetwork, ASecondLoginTakesThePlayingSessionOverAndOthersStaySeparate
     // Another account asks for Alice's character: refused.
     ASSERT_EQ(run_line(harness.client_app(2), "account.play alice-1"), "");
     ASSERT_EQ(run_line(harness.client_app(2), "account.delete alice-1"), "");
-    harness.run(60);
+    harness.run(8);  // the refused lines arrive
     // The same name from another machine takes the session over, still playing.
     ASSERT_EQ(run_line(harness.client_app(1), "account.login ALICE"), "");
     ASSERT_TRUE(until(harness, harness.client_app(1), "assert.account_screen playing"));
     ASSERT_EQ(run_line(harness.client_app(1), "assert.account_playing me Bob"), "");
-    harness.run(300);
+    for (int tick = 0; tick < 120 && sessions(server).size() != 2U; ++tick) {
+        harness.step();
+    }
+    harness.run(6);  // a session that was to go too would be gone by now
     const auto live = sessions(server);
     ASSERT_EQ(live.size(), 2U);
     std::size_t of_alice = 0;
