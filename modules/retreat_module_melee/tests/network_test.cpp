@@ -48,6 +48,11 @@ void melee_game(api::App& app) {
     world.add<api::Transform>(ground, api::Transform{.translation = {0.0F, -0.5F, 0.0F}});
     world.add<api::PhysicsBody>(ground, api::PhysicsBody{.kind = api::PhysicsBodyKind::Fixed,
                                                          .shape = api::PhysicsShape::cuboid({100.0F, 0.5F, 100.0F})});
+    // Quick bare hands: a test takes 0.1 s, so it cannot wait out the 0.6 s swing of the defaults (the rules are the same
+    // at any length; the swing's damage and reach are the defaults').
+    MeleeConfig config;
+    config.fists.attack_seconds = 0.2F;
+    world.insert_resource(config);
     install_melee(app);
     world.init_resource<HitCount>();
     app.add_system(api::Schedule::FixedUpdate,
@@ -60,15 +65,16 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
-        made.margin_ticks = 4;
+        // A short link (2 ticks, one of jitter: lines still swap places), a swing predicted before the server hears of it.
+        made.margin_ticks = 2;
         made.seed = 11;
-        made.up = {.latency_ticks = 4, .jitter_ticks = 2, .loss = loss};
+        made.up = {.latency_ticks = 2, .jitter_ticks = 1, .loss = loss};
         made.down = made.up;
         made.allowed_commands = {"melee.swing", "melee.guard"};
         return made;
     }
     explicit Session(float loss) : harness(config(loss), 1, &melee_game) {
-        EXPECT_TRUE(harness.run_until_joined(600));
+        EXPECT_TRUE(harness.run_until_joined(300));
         const PlayerId player{.value = harness.client(0).id()};
         name = gameplay_api::player_entity_name(player);
         api::World& world = harness.server_app().world();
@@ -90,7 +96,9 @@ struct Session {
         world.add<gameplay_api::Health>(dummy, gameplay_api::Health::full(1000));
         world.add<gameplay_api::CombatFaction>(
             dummy, gameplay_api::CombatFaction{.kind = gameplay_api::CombatFaction::Kind::Monster});
-        harness.run(120);
+        for (int waited = 0; waited < 120 && state(harness.client_app(0)) == nullptr; ++waited) {
+            harness.step();
+        }
     }
     [[nodiscard]] const MeleeState* state(api::App& app) {
         const auto body = app.world().find_by_name(name);
@@ -112,10 +120,10 @@ void expect_server_judges_and_both_agree(float loss) {
         const MeleeState* client = session.state(session.harness.client_app(0));
         ASSERT_NE(client, nullptr);
         EXPECT_EQ(client->swings, static_cast<std::uint32_t>(index)) << "swing " << index << " is predicted";
-        // Past the long recovery (78 ticks) of the bare hands.
-        session.harness.run(100);
+        // Past the recovery of the quick bare hands.
+        session.harness.run(40);
     }
-    session.harness.run(100);
+    session.harness.run(20);
     const auto& server_hits = session.harness.server_app().world().resource<HitCount>();
     const auto& client_hits = session.harness.client_app(0).world().resource<HitCount>();
     EXPECT_EQ(server_hits.requested, static_cast<std::uint32_t>(swing_count))

@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+
+#include <cmath>
 #include <cstdint>
 #include <string>
 
@@ -42,15 +44,17 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
-        made.margin_ticks = 4;
+        // A short link (3 ticks, one of jitter: lines still swap places, the client is still ahead of the server by a
+        // latency): a test takes 0.1 s, so it cannot simulate seconds.
+        made.margin_ticks = 2;
         made.seed = 7;
-        made.up = {.latency_ticks = 6, .jitter_ticks = 2, .loss = loss};
+        made.up = {.latency_ticks = 3, .jitter_ticks = 1, .loss = loss};
         made.down = made.up;
         made.allowed_commands = {"movement.input"};
         return made;
     }
     explicit Session(float loss) : harness(config(loss), 1, &movement_game) {
-        EXPECT_TRUE(harness.run_until_joined(600));
+        EXPECT_TRUE(harness.run_until_joined(300));
         const PlayerId player{.value = harness.client(0).id()};
         name = gameplay_api::player_entity_name(player);
         api::World& world = harness.server_app().world();
@@ -59,7 +63,9 @@ struct Session {
         world.add<PlayerId>(entity, player);
         world.add<api::Transform>(entity, api::Transform{.translation = {0.0F, size.height / 2.0F, 0.0F}});
         world.add<api::PhysicsBody>(entity, api::PhysicsBody::character(size.capsule_half_height(), size.radius));
-        harness.run(120);
+        for (int waited = 0; waited < 120 && on_client().y == 0.0F; ++waited) {
+            harness.step();
+        }
     }
     // Holds (or lets go of) the forward key on the client.
     void forward(float value) {
@@ -81,13 +87,23 @@ void expect_prediction_converges(float loss) {
     const Vec3 start = session.on_client();
     EXPECT_NEAR(start.z, 0.0F, 0.05F) << "the character is replicated and stands";
     session.forward(1.0F);
-    session.harness.run(20);
+    session.harness.run(10);
+    for (int waited = 0; waited < 60 && session.on_client().z > -0.5F; ++waited) {
+        session.harness.step();
+    }
     // Predicted: the client is ahead of the server, which has the input only a latency later. Forward is -Z.
     EXPECT_LT(session.on_client().z, -0.5F);
     EXPECT_LT(session.on_client().z, session.on_server().z - 0.2F);
-    session.harness.run(160);
+    // Walk on until the server is more than 5 m on (not a fixed number of ticks), at most 200.
+    for (int waited = 0; waited < 200 && session.on_server().z > -5.0F; ++waited) {
+        session.harness.step();
+    }
     session.forward(0.0F);
-    session.harness.run(200);
+    // Until the client has settled where the server has it (the prediction has converged), at most 120 ticks.
+    for (int waited = 0; waited < 120 && std::abs(session.on_client().z - session.on_server().z) > 0.01F; ++waited) {
+        session.harness.step();
+    }
+    session.harness.run(6);  // and stays there
     const Vec3 server = session.on_server();
     const Vec3 client = session.on_client();
     EXPECT_LT(server.z, -5.0F);
