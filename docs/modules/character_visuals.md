@@ -1,6 +1,6 @@
 # character_visuals (built)
 
-Rules: `crates/retreat_module_character_visuals/src/lib.rs`. Data: `CharacterVisualsConfig` (model, clips,
+Rules: `modules/retreat_module_character_visuals/src/lib`. Data: `CharacterVisualsConfig` (model, clips,
 colors, thresholds, smoothing); the default is the engine's plain shape with its facing.
 Commands: `assert.visuals_state|facing|color|hidden` (looks follow shared state, so nothing is commanded),
 and for layered characters `visuals.freeze <player|me> <on|off>` (the pose holds for a picture),
@@ -13,7 +13,7 @@ and for layered characters `visuals.freeze <player|me> <on|off>` (the pose holds
   the character moves, the dead hidden.
 - **Layered** (`layered: LayeredModel`, the crawler's human, 2026-12-01): a skinned body whose clips come
   from a separate file (the engine's `AnimationSetup`) and play in three layers chosen each frame by the
-  pure `Animator` (`src/layered.rs`), from shared state only, the same on every machine:
+  pure `Animator` (`src/layered`), from shared state only, the same on every machine:
 
 | Layer (bone mask) | What plays | From |
 |---|---|---|
@@ -40,7 +40,7 @@ frame time of the virtual clock, so a script's pictures are the same every run.
 command"):** `melee`, `ranged` and `abilities` keep each attack pending until the hit time the game
 gives in the contract's `AttackTiming` (the clip's hit time scaled by its playback rate), so the
 damage, the arrow or bolt and the ability's effect happen in the frame the animation shows them.
-Rules: `retreat_gameplay_api/src/attack_timing.rs`.
+Rules: `retreat_gameplay_api/src/attack_timing`.
 
 **Worn items (2026-12-08):** `CharacterVisualsConfig::item_looks` (game data: per item base a model,
 an `AttachmentMount` (a socket joint, or skinned to the body's skeleton) and the body parts it

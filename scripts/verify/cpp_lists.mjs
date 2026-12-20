@@ -1,5 +1,5 @@
 // The C++ lists of the gate list (`all.mjs`): what a C++ task adds to. In their own file so that adding a library
-// is not a Rust input (the engine's `scripts/checks/rust_inputs.mjs`).
+// edits no gate code.
 
 import { readdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -52,6 +52,3 @@ export const CPP_SIMULATION_FOLDERS = [
   "modules/retreat_module_world_loot",
   "modules/retreat_weapon_kit",
 ];
-
-/** C++ paths where a change can alter simulation bits: the release tests then run at low risk (`cppGates`). */
-export const CPP_SIMULATION_MATH = ["modules/**"];

@@ -1,7 +1,7 @@
 # first_person_camera (built 2026-12-11)
 
-Rules: `crates/retreat_module_first_person_camera/src/lib.rs`. Numbers: `FirstPersonConfig::default()` in
-`src/config.rs` (`forward` 0.12 m, `fov_degrees` 80). Commands: `first_person.follow <camera> [player]`,
+Rules: `modules/retreat_module_first_person_camera/src/lib`. Numbers: `FirstPersonConfig::default()` in
+`src/config` (`forward` 0.12 m, `fov_degrees` 80). Commands: `first_person.follow <camera> [player]`,
 `first_person.stop <camera>`, `assert.first_person_eyes <camera>`.
 
 The camera sits at the followed player's eyes (`CharacterSize::eye_height` above the drawn feet, `forward` ahead

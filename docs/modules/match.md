@@ -1,6 +1,6 @@
 # match (built)
 
-Rules: `crates/retreat_module_match/src/lib.rs`. Numbers: `MatchConfig::default()` in `src/config.rs`.
+Rules: `modules/retreat_module_match/src/lib`. Numbers: `MatchConfig::default()` in `src/config`.
 Commands: `match.start`, `match.end`, `match.restart`, `match.set_clock <seconds>`,
 `assert.match_running`, `assert.match_finished`, `assert.match_clock <least> <most>`,
 `assert.match_score <player> <points>`, `assert.match_winner <player|draw>` (none client allowed).

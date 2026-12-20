@@ -3,18 +3,18 @@
 // queue runs exactly `node scripts/verify/all.mjs` on a plain clone. Runner, options and lanes: the engine's
 // `scripts/checks/run_checks.mjs`; gate fields: `scripts/checks/gate_list.mjs`.
 //
-//   node scripts/verify/all.mjs [--risk low|medium]     finished-task check
-//   node scripts/verify/all.mjs --fast                  formats and the tests of what changed
+//   node scripts/verify/all.mjs                         finished-task check (the automated tests)
+//   node scripts/verify/all.mjs --fast                  the tests of what changed
 //   node scripts/verify/all.mjs --list                  the plan
 //
-// The C++ gates use `scripts/cpp/cpp.mjs` (the shim of CoreSDK's tool) building in `modules/build/`. The Rust gates
-// are those of the frozen crates and are skipped when no Rust input changed. Check logs land in `target/checks/`.
+// The C++ gates use `scripts/cpp/cpp.mjs` (the shim of CoreSDK's tool) building in `modules/build/`. Check logs
+// land in `target/checks/`.
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { CPP_SIMULATION_FOLDERS, CPP_SIMULATION_MATH, CPP_VERIFY_SCRIPTS } from "./cpp_lists.mjs";
+import { CPP_SIMULATION_FOLDERS, CPP_VERIFY_SCRIPTS } from "./cpp_lists.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = resolve(SELF, "..", "..", "..");
@@ -65,19 +65,11 @@ const networkGate = (client) => ({
   whenChanged: { paths: ["modules/**", "scripts/verify/cpp_net_*.cmds", "scripts/verify/cpp_net_*.json"] },
 });
 
-export const RUST_GATES = ["fmt", "test", "clippy", "manifests", "wasm32"];
-
 export const GATES = [
-  { name: "fmt", pool: "tool", mode: "both", run: ["cargo", "fmt", "--all", "--check"] },
-  { name: "test", pool: "cargo", mode: "both", uses: ["target-debug"], run: ["cargo", "test", "--workspace"], fastArgs: [] },
-  { name: "clippy", pool: "cargo", uses: ["target-debug"], run: ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"] },
-  { name: "manifests", pool: "cargo", uses: ["target-debug"], run: ["cargo", "run", "-q", "-p", "retreat_manifest", "--bin", "check_manifests", "."] },
-  // No web build here, so the wasm32 check runs in every full check too.
-  { name: "wasm32", pool: "cargo", mode: "both", uses: ["target-wasm32-debug"], run: ["cargo", "check", "--workspace", "--target", "wasm32-unknown-unknown"] },
-  ...cppGates({ verify: CPP_VERIFY_SCRIPTS, app: CPP_APP, simulationMath: CPP_SIMULATION_MATH, simulationFolders: CPP_SIMULATION_FOLDERS }),
-  { name: "cpp_web_page", pool: "tool", minRisk: "high", needs: ["cpp_web"], run: ["node", `${ENGINE}/scripts/web/build_web.mjs`, "--cpp", "web-dev", "--app", "retreat_modules_preview", "--title", "Retreat Module Preview", "--build-dir", "modules/build/web-dev/retreat_preview", "--assets", `${ENGINE}/sandbox/assets`, "--no-build"] },
+  ...cppGates({ verify: CPP_VERIFY_SCRIPTS, app: CPP_APP, simulationFolders: CPP_SIMULATION_FOLDERS }),
+  { name: "cpp_web_page", pool: "tool", needs: ["cpp_web"], run: ["node", `${ENGINE}/scripts/web/build_web.mjs`, "--cpp", "web-dev", "--app", "retreat_modules_preview", "--title", "Retreat Module Preview", "--build-dir", "modules/build/web-dev/retreat_preview", "--assets", `${ENGINE}/sandbox/assets`, "--no-build"] },
   // The character movement of two players, a native and a browser client, on a C++ server (timed: real time).
-  { name: "cpp_net_movement", pool: "timing", minRisk: "high", needs: ["cpp_native", "cpp_web_page"], run: ["node", `${ENGINE}/scripts/verify/cpp_net_game.mjs`, "--app", CPP_APP, "--scenarios", "scripts/verify/cpp_net_movement/scenarios.json"] },
+  { name: "cpp_net_movement", pool: "timing", needs: ["cpp_native", "cpp_web_page"], run: ["node", `${ENGINE}/scripts/verify/cpp_net_game.mjs`, "--app", CPP_APP, "--scenarios", "scripts/verify/cpp_net_movement/scenarios.json"] },
   ...CPP_VERIFY_SCRIPTS.flatMap((stem) => [cppBrowserCheck(stem, "webgpu"), cppBrowserCheck(stem, "webgl2")]),
   networkGate("native"),
   networkGate("browser"),
@@ -85,5 +77,5 @@ export const GATES = [
 
 if (process.argv[1] && resolve(process.argv[1]) === SELF) {
   const { runChecks } = await load("run_checks.mjs");
-  process.exit(await runChecks({ root: ROOT, entries: GATES, frozenRust: RUST_GATES, argv: process.argv.slice(2), title: "modules checks", pictureFolders: [] }));
+  process.exit(await runChecks({ root: ROOT, entries: GATES, argv: process.argv.slice(2), title: "modules checks", pictureFolders: [] }));
 }

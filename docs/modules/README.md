@@ -5,6 +5,9 @@ Design notes for the modules of `ARENA_PLAN.md` (Retreat repository). `player_sp
 Defaults decided 2026-11-25. When a module is built, its `<Name>Config::default()` becomes the
 source of its numbers: replace the note's table with a pointer to the code.
 
+File names in these notes are stems of the port: `src/<stem>.cpp` and `include/<library>/<stem>.hpp` in `modules/retreat_module_<id>/`
+(the module folder; the Rust crates are gone since the cutover, 2026-12-20).
+
 | Note | Module id | Command area | Waits for (engine) | Plan step |
 |---|---|---|---|---|
 | [player_spawn](player_spawn.md) | `player_spawn` | `spawn.` | built | 1, 2 |

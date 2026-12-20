@@ -1,7 +1,7 @@
 # monsters: how a monster is drawn and animated (built)
 
-Rules: `crates/retreat_module_monsters/src/animate.rs` (pure, tested) and `src/looks.rs`. The
-behaviour (notice, chase, wind-up, swing, recover, return) is the module docs in `src/lib.rs`.
+Rules: `modules/retreat_module_monsters/src/animate` (pure, tested) and `src/looks`. The
+behaviour (notice, chase, wind-up, swing, recover, return) is the module docs in `src/lib`.
 
 ## A model per kind (2026-12-03, the giant rat)
 
@@ -58,7 +58,7 @@ bite's crouch and open jaw are the telegraph).
 Remote clients need nothing new on the wire: the mode (with `Notice`), health and velocity were
 already shared.
 
-## Ranged kinds (2026-12-04, the cave spider; `src/shots.rs`)
+## Ranged kinds (2026-12-04, the cave spider; `src/shots`)
 
 A kind with `MonsterKind::ranged` (`MonsterRanged { keep_distance, back_speed, projectile }`)
 attacks from a distance. Everything is data on the kind, because the design has 48 attacks:
@@ -90,7 +90,7 @@ attacks from a distance. Everything is data on the kind, because the design has 
   ticks after the wind-up began; `assert.monster_projectiles <spot> <count>` counts the globs this
   machine has (so a client can prove it received one).
 
-## Committed strikes (2026-12-05, the Hollow Miner; `src/brain.rs`)
+## Committed strikes (2026-12-05, the Hollow Miner; `src/brain`)
 
 A melee kind with `MonsterKind::strike` (`MonsterStrike { forward, side, radius }`; never together
 with `ranged`) hits a spot in front of it instead of an arc: the design's "strikes forward tile".
@@ -107,7 +107,7 @@ with `ranged`) hits a spot in front of it instead of an arc: the design's "strik
   pickaxe is seen to strike. The wind-up still starts at `MonsterAttack::reach`.
 - A kind without `strike` swings its arc exactly as before.
 
-## Area attacks (2026-12-06, the Crystal Crawler; `src/burst.rs`)
+## Area attacks (2026-12-06, the Crystal Crawler; `src/burst`)
 
 A kind with `MonsterKind::area` (`MonsterArea { radius, cooldown_seconds, telegraph, fragments }`;
 never with `ranged` or `strike`) bursts around itself: the design's Crystal Burst.
@@ -135,7 +135,7 @@ never with `ranged` or `strike`) bursts around itself: the design's Crystal Burs
   `flight` metres at `speed` and go. `assert.monster_fragments <spot> <count>`. A client does not show
   the melee swing sparks for an area kind.
 
-## Specials on a marked spot (2026-12-06, the Ironclaw Mole; `src/special.rs`)
+## Specials on a marked spot (2026-12-06, the Ironclaw Mole; `src/special`)
 
 A kind with `MonsterKind::specials` (a list of `MonsterSpecial`, opt-in; one entry until 2026-12-07, see
 "Several specials" below) has a slower attack besides its
@@ -240,7 +240,7 @@ Leap reuse as data.
   time) until `special_drawn_until`; a monster without an animator (no model) draws nothing after its
   marks go.
 
-## Sweeps (2026-12-07, the Lost Foreman's Pickaxe Cleave; `src/brain.rs`)
+## Sweeps (2026-12-07, the Lost Foreman's Pickaxe Cleave; `src/brain`)
 
 A melee kind with `MonsterKind::sweep` (`MonsterSweep { from_degrees, to_degrees, reach }`; never with
 `ranged`, `strike` or `area`; `MonsterAttack::reach` at most `sweep.reach`) hits the arc its weapon's
@@ -251,7 +251,7 @@ as wide as they are apart, with a 0.3 m ball (`SWEEP_BALL_RADIUS`) out to the ti
 ray every 12 degrees or less. A side-step out of the arc or a step back beyond the tip dodges it; a
 wall stops it.
 
-## Glow curves (2026-12-06, the Crystal Crawler; `src/looks.rs`)
+## Glow curves (2026-12-06, the Crystal Crawler; `src/looks`)
 
 `MonsterModel::glow` (`MonsterGlow`, `None`: materials keep their own glow): each clip may carry a
 curve, one value per frame (`fps`) from -1 to 1 (0 the material's own glow, 1 full, -1 dark). The
@@ -264,10 +264,10 @@ every machine, render only. `assert.monster_glow <spot> <material> <min> <max>`.
 gem and eyes each brighten their own way) gives a material curves of its own, mixed the same way and
 following the whole curve (`MonsterGlow::own_factors`).
 
-## Sounds (2026-12-03, the giant rat; `src/sounds.rs`)
+## Sounds (2026-12-03, the giant rat; `src/sounds`)
 
 2026-12-08: `notice` (resting to fighting) and `death` (alive to dead, needs `death_seconds` above 0)
-were added, both silent by default. `Fighting` (`src/fighting.rs`) and `MonsterKind::boss_music`
+were added, both silent by default. `Fighting` (`src/fighting`) and `MonsterKind::boss_music`
 tell the `music` module about fights.
 
 A kind's `MonsterKind::sounds` (`MonsterSounds`, all silent by default: the foxes are unchanged).

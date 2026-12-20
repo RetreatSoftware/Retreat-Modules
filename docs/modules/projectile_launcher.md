@@ -1,8 +1,8 @@
 # projectile_launcher (built)
 
 Rockets with blast damage. Predicted on the shooter's client, decided by the server. Rules:
-`crates/retreat_module_projectile_launcher/src/lib.rs`. Numbers: `LauncherConfig::default()` in
-`src/config.rs`.
+`modules/retreat_module_projectile_launcher/src/lib`. Numbers: `LauncherConfig::default()` in
+`src/config`.
 
 - **Commands:** `launcher.fire <yaw> <pitch>`, `launcher.reload` (client allowed),
   `assert.launcher_ammo`, `assert.launcher_hits`, `assert.launcher_rockets <flying>`.

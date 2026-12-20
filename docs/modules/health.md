@@ -1,6 +1,6 @@
 # health (built)
 
-Rules: `crates/retreat_module_health/src/lib.rs`. Numbers: `HealthConfig::default()` in `src/config.rs`.
+Rules: `modules/retreat_module_health/src/lib`. Numbers: `HealthConfig::default()` in `src/config`.
 Commands: `health.add_dummy <player>`, `health.damage <player> <amount> [attacker]`, `health.kill <player>`,
 `assert.health`, `assert.health_dead` (none client allowed).
 

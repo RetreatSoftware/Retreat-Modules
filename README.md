@@ -13,7 +13,7 @@ Modules are independent and combinable, and are designed to integrate with Retre
 
 ## Modules
 
-| Crate | Commands | What it does |
+| Module | Commands | What it does |
 |---|---|---|
 | `retreat_module_spawner` | `spawner.rain <count>` | Drops physics boxes from the sky (first, demo module). |
 | `retreat_module_arena` | `arena.load <map>` | Builds an arena map from fixed physics boxes and publishes spawn points. |
@@ -33,9 +33,8 @@ Modules are independent and combinable, and are designed to integrate with Retre
 Shared gameplay types live in the contract crate `retreat_gameplay_api`; what weapon modules do the
 same way lives in the library `retreat_weapon_kit`. Planned modules: [docs/modules](docs/modules/README.md).
 
-```bash
-cargo test --workspace
-cargo check --workspace --target wasm32-unknown-unknown
+```powershell
+node scripts/verify/all.mjs --fast
 ```
 
 The engine sandbox (Retreat-Engine-3D) adds these modules; see its `scripts/verify/module_*.cmds`.
