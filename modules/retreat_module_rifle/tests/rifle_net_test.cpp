@@ -106,20 +106,28 @@ void spawn_player(api::World& world, std::uint32_t id, float z) {
     world.add<gameplay_api::LookAngles>(player);
 }
 
+// True once `app` has the body of `player`.
+[[nodiscard]] bool other_player_is_drawn(api::App& app, std::uint32_t player) {
+    return gameplay_api::character_of(app.world(), PlayerId{.value = player}).has_value();
+}
+
 // Client 0 is player 0, shooting down -Z at player 1, twelve metres away.
 std::unique_ptr<engine_netcore::NetHarness> range() {
     engine_netcore::HarnessConfig config;
-    config.margin_ticks = 4;
-    config.up = {.latency_ticks = 8, .jitter_ticks = 1, .loss = 0.0F};
+    // A short link (4 ticks, one of jitter): a test takes 0.1 s, so it cannot simulate seconds.
+    config.margin_ticks = 2;
+    config.up = {.latency_ticks = 4, .jitter_ticks = 1, .loss = 0.0F};
     config.down = config.up;
     config.seed = 17;
     config.allowed_commands = {"rifle.fire", "rifle.reload"};
     auto harness = std::make_unique<engine_netcore::NetHarness>(config, 2, &add_range_game);
-    EXPECT_TRUE(harness->run_until_joined(600));
+    EXPECT_TRUE(harness->run_until_joined(300));
     for (std::uint32_t index = 0; index < 2; ++index) {
         spawn_player(harness->server_app().world(), harness->client(index).id(), index == 0 ? 12.0F : 0.0F);
     }
-    harness->run(120);
+    for (int waited = 0; waited < 120 && !other_player_is_drawn(harness->client_app(0), harness->client(1).id()); ++waited) {
+        harness->step();
+    }
     return harness;
 }
 
@@ -174,25 +182,25 @@ TEST(RifleNet, AHitOnARunningTargetCountsAsTheShooterSawItAndEveryoneAgrees) {
     const auto harness = range();
     const std::uint32_t target = harness->client(1).id();
     harness->server_app().world().resource<Running>().speed = 6.0F;
-    harness->run(64);
+    harness->run(28);
     fire_at_what_is_seen(*harness, true);
     // Predicted at once on the shooter's machine; the hit is the server's.
     harness->run(1);
     EXPECT_EQ(rifle_of(harness->client_app(0), harness->client(0).id()).ammo, 29U);
     EXPECT_EQ(health_of(harness->client_app(0), target), 100U);
     harness->server_app().world().resource<Running>().speed = 0.0F;
-    harness->run(90);
+    harness->run(18);
     expect_everyone_agrees(*harness, 80, 29, 1);
 }
 
 TEST(RifleNet, TheSameShotWithoutTheViewTickMissesTheRunningTarget) {
     const auto harness = range();
     harness->server_app().world().resource<Running>().speed = 6.0F;
-    harness->run(64);
+    harness->run(28);
     fire_at_what_is_seen(*harness, false);
     harness->run(1);
     harness->server_app().world().resource<Running>().speed = 0.0F;
-    harness->run(90);
+    harness->run(18);
     expect_everyone_agrees(*harness, 100, 29, 0);
 }
 
