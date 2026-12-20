@@ -72,7 +72,8 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
-        // A short link (2 ticks, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate seconds.
+        // A short link (2 ticks, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate
+        // seconds.
         made.margin_ticks = 2;
         made.seed = 3;
         made.up = {.latency_ticks = 2, .jitter_ticks = 1, .loss = loss};

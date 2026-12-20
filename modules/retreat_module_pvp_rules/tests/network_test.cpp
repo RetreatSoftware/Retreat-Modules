@@ -60,8 +60,8 @@ api::Entity fighter(api::World& world, const std::string& name, float x) {
 void expect_every_client_sees_the_kill_reveal(float loss) {
     api::World* server_world = nullptr;
     engine_netcore::HarnessConfig config;
-    // A short link (1 tick, one of jitter: lines still swap places) and a 0.6 s reveal: a test takes 0.1 s, so it cannot
-    // simulate seconds (the rules are the same at any length).
+    // A short link (1 tick, one of jitter: lines still swap places) and a 0.6 s reveal: a test takes 0.1 s, so it
+    // cannot simulate seconds (the rules are the same at any length).
     config.margin_ticks = 2;
     config.seed = 9;
     config.up = {.latency_ticks = 1, .jitter_ticks = 1, .loss = loss};

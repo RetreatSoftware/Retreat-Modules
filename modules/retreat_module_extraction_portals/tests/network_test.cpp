@@ -75,8 +75,9 @@ struct Session {
         world.add<api::Transform>(body, api::Transform{.translation = size.center(feet)});
         world.add<api::NetPose>(body, api::NetPose{.translation = size.center(feet)});
         EXPECT_EQ(api::run_command_line(world, "extraction.open_now middle").has_value(), true);
-        EXPECT_TRUE(run_until([&] { return area_on(harness.client_app(0)) == "dungeon" && portals_on(harness.client_app(0)) == 1U; }))
-            << "the body and the portal never reached the client";
+        EXPECT_TRUE(run_until([&] {
+            return area_on(harness.client_app(0)) == "dungeon" && portals_on(harness.client_app(0)) == 1U;
+        })) << "the body and the portal never reached the client";
     }
 
     // Runs on until `done`, at most `limit` ticks (a wait that ends by the state, not by a guess of how long it takes).
@@ -205,7 +206,8 @@ TEST_P(ExtractionNetwork, APortalThatReachesTheEndOfItsLifetimeIsGoneOnBothMachi
     ASSERT_EQ(session.portals_on(server), 1U);
     ASSERT_EQ(session.portals_on(client), 1U);
     EXPECT_TRUE(session.run_until([&] { return session.portals_on(server) == 0U; }, 200)) << "the server ends it";
-    EXPECT_TRUE(session.run_until([&] { return session.portals_on(client) == 0U; })) << "and the client no longer sees it";
+    EXPECT_TRUE(session.run_until([&] { return session.portals_on(client) == 0U; }))
+        << "and the client no longer sees it";
 }
 
 TEST_P(ExtractionNetwork, ABodyRemovedInTheMiddleOfAChannelMakesNoTrip) {

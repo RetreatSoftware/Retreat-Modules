@@ -65,7 +65,8 @@ struct Session {
         world.add<gameplay_api::InArea>(body, gameplay_api::InArea{.area = {"city"}});
         world.add<api::Transform>(body, api::Transform{.translation = size.center(feet)});
         world.add<api::NetPose>(body, api::NetPose{.translation = size.center(feet)});
-        EXPECT_TRUE(run_until([&] { return area_on(harness.client_app(0)) == "city"; })) << "the body never reached the client";
+        EXPECT_TRUE(run_until([&] { return area_on(harness.client_app(0)) == "city"; }))
+            << "the body never reached the client";
     }
 
     // Runs on until `done`, at most `limit` ticks (a wait that ends by the state, not by a guess of how long it takes).

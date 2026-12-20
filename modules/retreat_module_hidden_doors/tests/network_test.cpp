@@ -71,7 +71,12 @@ protected:
         const auto center = world.resource<gameplay_api::CharacterSize>().center(testing::near_wall);
         world.add<api::Transform>(body, api::Transform{.translation = center});
         world.add<api::NetPose>(body, api::NetPose{.translation = center});
-        ASSERT_TRUE(until([&] { return harness.client_app(0).world().find_by_name(gameplay_api::player_entity_name({.value = id})).has_value(); }));
+        ASSERT_TRUE(until([&] {
+            return harness.client_app(0)
+                .world()
+                .find_by_name(gameplay_api::player_entity_name({.value = id}))
+                .has_value();
+        }));
     }
     // Runs on until `done`, at most 120 ticks (a wait that ends by the state, not by a guess of how long it takes).
     template <class Done>

@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "reference_golden.hpp"
 #include "retreat_engine_api/simulation_rng.hpp"
 #include "retreat_gameplay_api/container.hpp"
 #include "retreat_gameplay_api/economy.hpp"
@@ -21,9 +22,9 @@ namespace {
 using gameplay_api::Dice;
 using Json = nlohmann::ordered_json;
 
-Json golden() {
-    std::ifstream stream(RETREAT_MODULES_ROOT "/migration/reference/item_rolls.json", std::ios::binary);
-    return Json::parse(stream, nullptr, false);
+// The entries of item_rolls.json a test reads (the file is big: a test builds only its own part).
+Json golden(std::initializer_list<const char*> keys) {
+    return golden::load_keys("item_rolls.json", keys);
 }
 
 // SimulationRng dice that remembers its draws as [n, result].
@@ -110,9 +111,10 @@ bool same(const Json& left, const Json& right) {
     return nlohmann::json::parse(left.dump()) == nlohmann::json::parse(right.dump());
 }
 
-TEST(ItemRollsGolden, EveryCaseOfTheRustFileIsReproduced) {
-    const Json reference = golden();
-    ASSERT_FALSE(reference.is_discarded()) << "migration/reference/item_rolls.json cannot be read";
+// Each part of the file is a test of its own: the rarity picks and the number draws, then the item rolls, the random
+// rolls and the test grants.
+TEST(ItemRollsGolden, TheRarityPicksAndTheNumberDrawsAreReproduced) {
+    const Json reference = golden({"catalog", "pick_rarity", "between"});
     const gameplay_api::GridItemCatalog catalog = catalog_of(reference.at("catalog"));
 
     std::uint32_t total_weight = 0;
@@ -137,7 +139,11 @@ TEST(ItemRollsGolden, EveryCaseOfTheRustFileIsReproduced) {
         }
         EXPECT_EQ(values, expected.at("values")) << expected.dump();
     }
+}
 
+TEST(ItemRollsGolden, EveryItemRollIsReproduced) {
+    const Json reference = golden({"catalog", "roll_item"});
+    const gameplay_api::GridItemCatalog catalog = catalog_of(reference.at("catalog"));
     ASSERT_EQ(reference.at("roll_item").size(), 672U);
     for (const Json& expected : reference.at("roll_item")) {
         const gameplay_api::ItemBase* base = catalog.base(expected.at("base").get<std::string>());
@@ -149,7 +155,11 @@ TEST(ItemRollsGolden, EveryCaseOfTheRustFileIsReproduced) {
         EXPECT_EQ(dice.draws, expected.at("draws")) << expected.dump();
         EXPECT_TRUE(same(item_json(item), expected.at("item"))) << item_json(item).dump() << " vs " << expected.dump();
     }
+}
 
+TEST(ItemRollsGolden, EveryRandomRollIsReproduced) {
+    const Json reference = golden({"catalog", "roll_random"});
+    const gameplay_api::GridItemCatalog catalog = catalog_of(reference.at("catalog"));
     ASSERT_EQ(reference.at("roll_random").size(), 400U);
     for (const Json& expected : reference.at("roll_random")) {
         Recording dice(expected.at("seed").get<std::uint64_t>());
@@ -164,8 +174,12 @@ TEST(ItemRollsGolden, EveryCaseOfTheRustFileIsReproduced) {
             EXPECT_TRUE(same(item_json(*item), expected.at("item"))) << expected.dump();
         }
     }
+}
 
-    // items.grant_test <count>: level 1 + below(max level), then a random item, `count` times.
+// items.grant_test <count>: level 1 + below(max level), then a random item, `count` times.
+TEST(ItemRollsGolden, EveryTestGrantIsReproduced) {
+    const Json reference = golden({"catalog", "grant_test"});
+    const gameplay_api::GridItemCatalog catalog = catalog_of(reference.at("catalog"));
     ASSERT_EQ(reference.at("grant_test").size(), 60U);
     for (const Json& expected : reference.at("grant_test")) {
         Recording dice(expected.at("seed").get<std::uint64_t>());
@@ -188,11 +202,8 @@ TEST(ItemRollsGolden, EveryCaseOfTheRustFileIsReproduced) {
 // the town chest, the wallet and the display uids use. The modules that save (grid_inventory, equipment, town_chest,
 // wallet, corpse_loot) all write through these.
 TEST(EconomyGolden, SavedContainerAndBalanceFormatsMatchTheRustOnes) {
-    std::ifstream stream(RETREAT_MODULES_ROOT "/migration/reference/economy.json", std::ios::binary);
-    const Json reference = Json::parse(stream, nullptr, false);
-    ASSERT_FALSE(reference.is_discarded()) << "migration/reference/economy.json cannot be read";
-    std::ifstream rolls(RETREAT_MODULES_ROOT "/migration/reference/item_rolls.json", std::ios::binary);
-    const gameplay_api::GridItemCatalog catalog = catalog_of(Json::parse(rolls, nullptr, false).at("catalog"));
+    const Json reference = golden::load_keys("economy.json", {"container_records", "record_keys"});
+    const gameplay_api::GridItemCatalog catalog = catalog_of(golden({"catalog"}).at("catalog"));
     const gameplay_api::ContainerId bag{.value = "bag/ada-1"};
 
     const Json& records = reference.at("container_records");

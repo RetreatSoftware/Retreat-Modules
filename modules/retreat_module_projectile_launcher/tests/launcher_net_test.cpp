@@ -87,7 +87,8 @@ std::unique_ptr<engine_netcore::NetHarness> range() {
         spawn_player(harness->server_app().world(), harness->client(index).id(), index == 0 ? 8.0F : 0.0F);
     }
     for (int waited = 0; waited < 120 && !gameplay_api::character_of(harness->client_app(0).world(),
-                                                                       PlayerId{.value = harness->client(1).id()}); ++waited) {
+                                                                     PlayerId{.value = harness->client(1).id()});
+         ++waited) {
         harness->step();
     }
     return harness;

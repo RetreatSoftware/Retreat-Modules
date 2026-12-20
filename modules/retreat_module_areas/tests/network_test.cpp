@@ -63,7 +63,8 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
-        // A short link (1 tick, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate seconds.
+        // A short link (1 tick, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate
+        // seconds.
         made.margin_ticks = 2;
         made.seed = 5;
         made.up = {.latency_ticks = 1, .jitter_ticks = 1, .loss = loss};
@@ -133,7 +134,8 @@ TEST_P(AreasNetwork, ACharacterThatChangesAreaSeesTheNewAreaAndNoLongerTheOld) {
     const std::string player_a = gameplay_api::player_entity_name({.value = session.a});
     const std::string player_b = gameplay_api::player_entity_name({.value = session.b});
     // The move is over when the mover sees the new area and the other client sees the mover (the last to arrive).
-    EXPECT_TRUE(session.until([&] { return sees(moved, "cave_loot") && sees(stayed, player_a) && sees(moved, player_b); }));
+    EXPECT_TRUE(
+        session.until([&] { return sees(moved, "cave_loot") && sees(stayed, player_a) && sees(moved, player_b); }));
     EXPECT_TRUE(session.until([&] { return !sees(moved, "city_loot") && !sees(stayed, "city_loot"); }));
     EXPECT_EQ(area_on_client(moved, session.a), "cave");
     EXPECT_TRUE(sees(moved, "cave_loot"));

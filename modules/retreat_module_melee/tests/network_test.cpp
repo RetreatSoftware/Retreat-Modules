@@ -48,8 +48,8 @@ void melee_game(api::App& app) {
     world.add<api::Transform>(ground, api::Transform{.translation = {0.0F, -0.5F, 0.0F}});
     world.add<api::PhysicsBody>(ground, api::PhysicsBody{.kind = api::PhysicsBodyKind::Fixed,
                                                          .shape = api::PhysicsShape::cuboid({100.0F, 0.5F, 100.0F})});
-    // Quick bare hands: a test takes 0.1 s, so it cannot wait out the 0.6 s swing of the defaults (the rules are the same
-    // at any length; the swing's damage and reach are the defaults').
+    // Quick bare hands: a test takes 0.1 s, so it cannot wait out the 0.6 s swing of the defaults (the rules are the
+    // same at any length; the swing's damage and reach are the defaults').
     MeleeConfig config;
     config.fists.attack_seconds = 0.2F;
     world.insert_resource(config);
@@ -65,7 +65,8 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
-        // A short link (2 ticks, one of jitter: lines still swap places), a swing predicted before the server hears of it.
+        // A short link (2 ticks, one of jitter: lines still swap places), a swing predicted before the server hears of
+        // it.
         made.margin_ticks = 2;
         made.seed = 11;
         made.up = {.latency_ticks = 2, .jitter_ticks = 1, .loss = loss};

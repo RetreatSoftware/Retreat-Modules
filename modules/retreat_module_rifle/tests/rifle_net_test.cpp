@@ -125,7 +125,8 @@ std::unique_ptr<engine_netcore::NetHarness> range() {
     for (std::uint32_t index = 0; index < 2; ++index) {
         spawn_player(harness->server_app().world(), harness->client(index).id(), index == 0 ? 12.0F : 0.0F);
     }
-    for (int waited = 0; waited < 120 && !other_player_is_drawn(harness->client_app(0), harness->client(1).id()); ++waited) {
+    for (int waited = 0; waited < 120 && !other_player_is_drawn(harness->client_app(0), harness->client(1).id());
+         ++waited) {
         harness->step();
     }
     return harness;

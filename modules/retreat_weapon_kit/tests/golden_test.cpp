@@ -42,7 +42,7 @@ Json state_of(const gameplay_api::WeaponStatus& weapon, std::uint32_t cooldown) 
 }
 
 TEST(WeaponsGolden, FiringAndReloadingMatchRust) {
-    const Json reference = golden::load("arena_rules.json");
+    const Json reference = golden::load_keys("arena_rules.json", {"weapons"});
     const ItemCatalog items = catalog();
     ASSERT_EQ(reference.at("weapons").size(), 80U);
     // The generator drew the intervals and reload times from these (WeaponTicks::of at 64 Hz).
@@ -99,7 +99,7 @@ TEST(WeaponsGolden, FiringAndReloadingMatchRust) {
 }
 
 TEST(WeaponsGolden, TheStackInventoryMatchesRust) {
-    const Json reference = golden::load("arena_rules.json");
+    const Json reference = golden::load_keys("arena_rules.json", {"stack_inventory"});
     const ItemCatalog items = catalog();
     ASSERT_EQ(reference.at("stack_inventory").size(), 60U);
     for (const Json& sequence : reference.at("stack_inventory")) {
@@ -122,7 +122,7 @@ TEST(WeaponsGolden, TheStackInventoryMatchesRust) {
 }
 
 TEST(WeaponsGolden, TheWeaponAimMatchesRust) {
-    const Json reference = golden::load("combat.json");
+    const Json reference = golden::load_keys("combat.json", {"aim_angles"});
     ASSERT_EQ(reference.at("aim_angles").size(), 150U);
     for (const Json& row : reference.at("aim_angles")) {
         const auto aim = aim_angles(golden::vec3<gameplay_api::Vec3>(row.at("eye")),

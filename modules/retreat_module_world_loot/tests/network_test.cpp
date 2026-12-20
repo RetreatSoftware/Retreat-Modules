@@ -215,7 +215,8 @@ TEST_P(LootNetwork, ACorpseLootedByAPlayerWhoDisconnectsLosesAndDuplicatesNothin
     // Ada disconnects with the window open; her body leaves.
     session.harness.client(0).close(session.harness.client_app(0).world());
     session.server().add<api::RemoveNetEntity>(session.bodies[0]);
-    ASSERT_TRUE(session.until([&] { return session.server().get<gameplay_api::LootPile>(heap).opened_by == std::nullopt; }));
+    ASSERT_TRUE(
+        session.until([&] { return session.server().get<gameplay_api::LootPile>(heap).opened_by == std::nullopt; }));
     EXPECT_EQ(session.server().get<gameplay_api::LootPileContents>(heap).items.size(), 1U);
     EXPECT_EQ(session.in_record("corpses/dev", "c900"), 1U);
     // Bob takes the rest.

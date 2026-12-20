@@ -4,8 +4,6 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
-
-#include <cmath>
 #include <cstdint>
 #include <string>
 

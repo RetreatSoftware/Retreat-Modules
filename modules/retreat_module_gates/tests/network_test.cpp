@@ -74,7 +74,8 @@ TEST_P(GateNetwork, AGateOpensClearsAndClosesForEveryoneAlike) {
         return done();
     };
     const std::vector<Look> open{{.dungeon = "dungeon_e", .rank = "E", .cleared = false}};
-    ASSERT_TRUE(until([&] { return gates_on(harness.client_app(0)) == open && gates_on(harness.client_app(1)) == open; }));
+    ASSERT_TRUE(
+        until([&] { return gates_on(harness.client_app(0)) == open && gates_on(harness.client_app(1)) == open; }));
     ASSERT_EQ(gates_on(harness.server_app()), open);
     EXPECT_EQ(gates_on(harness.client_app(0)), open);
     EXPECT_EQ(gates_on(harness.client_app(1)), open);
@@ -105,7 +106,8 @@ TEST_P(GateNetwork, AGateOpensClearsAndClosesForEveryoneAlike) {
     EXPECT_EQ(gates_on(harness.server_app()), cleared);
 
     // The gate closes close_after_clear_seconds after the clear.
-    ASSERT_TRUE(until([&] { return gates_on(harness.client_app(0)).empty() && gates_on(harness.server_app()).empty(); }));
+    ASSERT_TRUE(
+        until([&] { return gates_on(harness.client_app(0)).empty() && gates_on(harness.server_app()).empty(); }));
     EXPECT_EQ(server.get<gameplay_api::InArea>(body).area.value, "city");
     EXPECT_TRUE(server.has<api::PhysicsTeleport>(body) || server.get<api::Transform>(body).translation.x == 0.0F);
 }

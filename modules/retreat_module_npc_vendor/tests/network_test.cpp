@@ -143,7 +143,8 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss, std::uint64_t seed) {
         engine_netcore::HarnessConfig made;
-        // A short link (1 tick, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate seconds.
+        // A short link (1 tick, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate
+        // seconds.
         made.margin_ticks = 2;
         made.seed = seed;
         made.up = {.latency_ticks = 1, .jitter_ticks = 1, .loss = loss};
@@ -198,7 +199,8 @@ struct Session {
                             .has_value());
         }
         // Until the client has its bag as the server has it (the initial gold, or the cap), at most 120 ticks.
-        for (int waited = 0; waited < 120 && !(bag_of(client()) == bag_of(server()) && bag_of(server()).total() > 0); ++waited) {
+        for (int waited = 0; waited < 120 && !(bag_of(client()) == bag_of(server()) && bag_of(server()).total() > 0);
+             ++waited) {
             harness.run(1);
         }
     }

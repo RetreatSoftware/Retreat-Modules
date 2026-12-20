@@ -81,8 +81,8 @@ inline std::size_t value_end(const std::string& text, std::size_t at) {
 }
 
 inline std::size_t skip_spaces(const std::string& text, std::size_t at) {
-    while (at < text.size() && (text[at] == ' ' || text[at] == '\n' || text[at] == '\r' || text[at] == '\t' ||
-                                text[at] == ',')) {
+    while (at < text.size() &&
+           (text[at] == ' ' || text[at] == '\n' || text[at] == '\r' || text[at] == '\t' || text[at] == ',')) {
         ++at;
     }
     return at;
@@ -153,7 +153,8 @@ inline Json load_slice(const std::string& name, const char* key, std::size_t fir
     const Children items = children_of(array, 0);
     total = items.spans.size();
     for (std::size_t at = first; at < total && at < first + count; ++at) {
-        result.push_back(Json::parse(array.substr(items.spans[at].first, items.spans[at].second - items.spans[at].first)));
+        result.push_back(
+            Json::parse(array.substr(items.spans[at].first, items.spans[at].second - items.spans[at].first)));
     }
     return result;
 }
