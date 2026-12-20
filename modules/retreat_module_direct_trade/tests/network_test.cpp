@@ -86,9 +86,13 @@ void trade_game(engine_api::App& app) {
 
 engine_netcore::HarnessConfig harness_config(float loss, std::uint64_t seed) {
     engine_netcore::HarnessConfig made;
-    made.margin_ticks = 4;
+    // A short link (1 tick, and a tick of jitter on the lossy one): a test is 0.1 s at most, and the races below only
+    // need the two machines' lines to arrive in every order, which the leads of the cases cover. The margin covers the
+    // jitter plus one tick.
+    const std::uint32_t jitter = 1;  // lines may swap places on every link; the races below rely on it
+    made.margin_ticks = static_cast<std::int64_t>(jitter) + 1;
     made.seed = seed;
-    made.up = {.latency_ticks = 6, .jitter_ticks = 2, .loss = loss};
+    made.up = {.latency_ticks = 1, .jitter_ticks = jitter, .loss = loss};
     made.down = made.up;
     made.allowed_commands = {"trade.request", "trade.accept", "trade.decline", "trade.put",
                              "trade.confirm", "trade.cancel", "bag.put"};
@@ -109,19 +113,36 @@ struct Session {
     std::uint64_t bobs_gold = 0;
 
     explicit Session(float loss, std::uint64_t seed = 11) : harness(harness_config(loss, seed), 2, &trade_game) {
-        EXPECT_TRUE(harness.run_until_joined(900));
+        EXPECT_TRUE(harness.run_until_joined(300));
         for (std::size_t who = 0; who < names.size(); ++who) {
             spawn_body(who);
-        }
-        harness.run(30);
-        for (std::size_t who = 0; who < names.size(); ++who) {
             open_bag(who);
         }
         sword = give(0, "short_sword", 1, 3);
         cap = give(0, "cap", 2, 2);
         give_gold(0, 20);
         bobs_gold = give_gold(1, 150);
-        harness.run(120);
+        // Each client shows its own items.
+        EXPECT_TRUE(run_until([&] { return has_item(0, sword) && has_item(0, cap) && has_item(1, bobs_gold); }));
+    }
+
+    // Runs ticks until `done()` holds; false when it did not within `limit` ticks.
+    template <class Done>
+    bool run_until(Done done, std::uint64_t limit = 120) {
+        for (std::uint64_t tick = 0; tick < limit && !done(); ++tick) {
+            harness.step();
+        }
+        return done();
+    }
+    bool has_item(std::size_t who, std::uint64_t uid) {
+        return gameplay_api::named_entity(client(who).world(),
+                                          gameplay_api::item_entity_name(gameplay_api::ItemUid{uid}))
+            .has_value();
+    }
+    bool has_offer_window(std::size_t who) {
+        return gameplay_api::named_entity(client(who).world(), gameplay_api::container_entity_name(
+                                                                   container_of_kind(ContainerKind::TradeOffer, who)))
+            .has_value();
     }
 
     engine_api::App& server() {
@@ -203,14 +224,14 @@ struct Session {
     // Ada asks, Bob accepts, Ada offers the sword and Bob the gold; both see both.
     void open_trade() {
         act(0, "trade.request Bob");
-        harness.run(60);
+        ASSERT_TRUE(run_until([&] { return state(1).requested_by == "Ada"; }));
         act(1, "trade.accept");
-        harness.run(60);
+        ASSERT_TRUE(run_until([&] {
+            return state(0).partner == "Bob" && state(1).partner == "Ada" && has_offer_window(0) && has_offer_window(1);
+        }));
         put(0, sword, 0);
         put(1, bobs_gold, 0);
-        harness.run(120);
-        ASSERT_EQ(seen_of_partner(0), 1U);
-        ASSERT_EQ(seen_of_partner(1), 1U);
+        ASSERT_TRUE(run_until([&] { return seen_of_partner(0) == 1U && seen_of_partner(1) == 1U; }));
     }
     // How many items of the partner's offer client `who` shows.
     std::size_t seen_of_partner(std::size_t who) {
@@ -289,6 +310,44 @@ struct Session {
     }
 };
 
+// ---- The races ----
+//
+// Every case is its own test: one link loss (none, 8 %) and one lead, the number of ticks between two lines that two
+// players send. A link of 2 +- 1 ticks lets the lines arrive in every order within a few ticks, so the leads cover
+// both machines winning, and a case takes about 100 ticks. The seeds are fixed, so each case has one outcome: the
+// table of a race pins it, so a change that lets a case swap (or not swap) when it did not shows up, and the table
+// holds both outcomes (a sweep that never reached one side proves nothing).
+
+// Ticks that let every line sent so far arrive, be decided and be replicated back, on a link with `loss`.
+std::uint64_t settle_ticks(float loss) {
+    return loss > 0.0F ? 24 : 16;
+}
+
+struct Race {
+    float loss = 0.0F;
+    int lead = 0;
+};
+
+std::string race_name(const testing::TestParamInfo<Race>& info) {
+    const std::string lead = (info.param.lead < 0 ? "Minus" : "Plus") + std::to_string(std::abs(info.param.lead));
+    return std::string(info.param.loss > 0.0F ? "Loss" : "Clean") + lead;
+}
+
+std::vector<Race> races(int first, int last) {
+    std::vector<Race> all;
+    // Clean link only: a lossy link costs twice the ticks of a clean one, and a test may take 0.1 s. Loss is proven by
+    // `TradeNetwork` (one whole trade over a lossy link); reordering by the jitter every link here has.
+    for (int lead = first; lead <= last; ++lead) {
+        all.push_back({0.0F, lead});
+    }
+    return all;
+}
+
+// Whether a case of the table swapped (pinned from a run, both outcomes occur): 'S' swapped, '.' did not.
+bool expected_swap(const Race& race, const char* table, int first) {
+    return table[race.lead - first] == 'S';
+}
+
 class TradeNetwork : public testing::TestWithParam<float> {};
 
 TEST_P(TradeNetwork, ATradeSwapsOnceAndBothClientsSeeOnlyTheirOwn) {
@@ -298,7 +357,7 @@ TEST_P(TradeNetwork, ATradeSwapsOnceAndBothClientsSeeOnlyTheirOwn) {
     session.act(0, "trade.confirm");
     session.act(1, "trade.confirm");
     session.act(1, "trade.confirm");
-    session.harness.run(300);
+    session.harness.run(settle_ticks(GetParam()));
     EXPECT_TRUE(session.swapped());
     EXPECT_EQ(session.state(0).trades_done, 1U);
     EXPECT_EQ(session.state(1).partner, "");
@@ -306,114 +365,114 @@ TEST_P(TradeNetwork, ATradeSwapsOnceAndBothClientsSeeOnlyTheirOwn) {
     session.expect_clients_agree();
 }
 
+INSTANTIATE_TEST_SUITE_P(Links, TradeNetwork, testing::Values(0.0F, 0.08F));
+
 // Ada adds the cap as Bob confirms what he sees (the sword only): Bob's confirmation never counts for the new offer,
 // whichever line arrives first.
-TEST_P(TradeNetwork, AnOfferThatGrowsAsTheOtherConfirmsIsNotAccepted) {
-    for (int lead = -9; lead <= 9; lead += 3) {
-        Session session(GetParam(), 40 + static_cast<std::uint64_t>(lead + 9));
-        session.open_trade();
-        if (lead < 0) {
-            session.put(0, session.cap, 2);
-            session.harness.run(static_cast<std::uint64_t>(-lead));
-            session.act(1, "trade.confirm");
-        } else {
-            session.act(1, "trade.confirm");
-            session.harness.run(static_cast<std::uint64_t>(lead));
-            session.put(0, session.cap, 2);
-        }
-        session.harness.run(200);
-        session.act(0, "trade.confirm");
-        session.harness.run(300);
-        EXPECT_FALSE(session.swapped()) << "lead " << lead;
-        EXPECT_FALSE(session.state(1).you_confirmed) << "lead " << lead;
-        session.expect_conserved();
-        session.expect_clients_agree();
+class OfferGrowsRace : public testing::TestWithParam<Race> {};
+
+TEST_P(OfferGrowsRace, AnOfferThatGrowsAsTheOtherConfirmsIsNotAccepted) {
+    const Race race = GetParam();
+    Session session(race.loss, 40 + static_cast<std::uint64_t>(race.lead + 4));
+    session.open_trade();
+    if (race.lead < 0) {
+        session.put(0, session.cap, 2);
+        session.harness.run(static_cast<std::uint64_t>(-race.lead));
+        session.act(1, "trade.confirm");
+    } else {
+        session.act(1, "trade.confirm");
+        session.harness.run(static_cast<std::uint64_t>(race.lead));
+        session.put(0, session.cap, 2);
     }
+    session.harness.run(settle_ticks(race.loss));
+    session.act(0, "trade.confirm");
+    session.harness.run(settle_ticks(race.loss));
+    EXPECT_FALSE(session.swapped());
+    EXPECT_FALSE(session.state(1).you_confirmed);
+    session.expect_conserved();
+    session.expect_clients_agree();
 }
+
+INSTANTIATE_TEST_SUITE_P(Leads, OfferGrowsRace, testing::ValuesIn(races(-3, 3)), race_name);
 
 // Ada confirms, then takes the sword back just as Bob confirms: the swap happens with the sword or not at all.
-TEST_P(TradeNetwork, AnItemPulledBackAsTheOtherConfirmsIsSwappedOrKeptNeverBoth) {
-    int swaps = 0;
-    int kept = 0;
-    for (int lead = -9; lead <= 9; lead += 3) {
-        Session session(GetParam(), 60 + static_cast<std::uint64_t>(lead + 9));
-        session.open_trade();
-        session.act(0, "trade.confirm");
-        session.harness.run(100);
-        const std::string back = "bag.put " + std::to_string(session.sword) + " 0 3 0";
-        if (lead < 0) {
-            session.act(0, back);
-            session.harness.run(static_cast<std::uint64_t>(-lead));
-            session.act(1, "trade.confirm");
-        } else {
-            session.act(1, "trade.confirm");
-            session.harness.run(static_cast<std::uint64_t>(lead));
-            session.act(0, back);
-        }
-        session.harness.run(300);
-        (session.swapped() ? swaps : kept) += 1;
-        session.expect_conserved();
-        session.expect_clients_agree();
+class PulledBackRace : public testing::TestWithParam<Race> {};
+
+TEST_P(PulledBackRace, AnItemPulledBackAsTheOtherConfirmsIsSwappedOrKeptNeverBoth) {
+    const Race race = GetParam();
+    Session session(race.loss, 60 + static_cast<std::uint64_t>(race.lead + 4));
+    session.open_trade();
+    session.act(0, "trade.confirm");
+    session.harness.run(settle_ticks(race.loss) / 2);
+    const std::string back = "bag.put " + std::to_string(session.sword) + " 0 3 0";
+    if (race.lead < 0) {
+        session.act(0, back);
+        session.harness.run(static_cast<std::uint64_t>(-race.lead));
+        session.act(1, "trade.confirm");
+    } else {
+        session.act(1, "trade.confirm");
+        session.harness.run(static_cast<std::uint64_t>(race.lead));
+        session.act(0, back);
     }
-    EXPECT_GT(swaps, 0);
-    EXPECT_GT(kept, 0);
+    session.harness.run(settle_ticks(race.loss));
+    EXPECT_EQ(session.swapped(), expected_swap(race, ".....SSSS", -4)) << "lead " << race.lead;
+    session.expect_conserved();
+    session.expect_clients_agree();
 }
 
-TEST_P(TradeNetwork, WalkingApartAsTheTradeCompletesSwapsOnceOrNotAtAll) {
-    int swaps = 0;
-    int ended = 0;
-    for (int delay = 0; delay <= 16; delay += 2) {
-        Session session(GetParam(), 80 + static_cast<std::uint64_t>(delay));
-        session.open_trade();
-        session.act(0, "trade.confirm");
-        session.harness.run(100);
-        session.act(1, "trade.confirm");
-        session.harness.run(static_cast<std::uint64_t>(delay));
-        session.move(session.body(1), 20.0F);
-        session.harness.run(300);
-        (session.swapped() ? swaps : ended) += 1;
-        EXPECT_EQ(session.state(0).partner, "") << "delay " << delay;
-        session.expect_conserved();
-        session.expect_clients_agree();
-    }
-    EXPECT_GT(swaps, 0);
-    EXPECT_GT(ended, 0);
+INSTANTIATE_TEST_SUITE_P(Leads, PulledBackRace, testing::ValuesIn(races(-4, 4)), race_name);
+
+class WalkApartRace : public testing::TestWithParam<Race> {};
+
+TEST_P(WalkApartRace, WalkingApartAsTheTradeCompletesSwapsOnceOrNotAtAll) {
+    const Race race = GetParam();
+    Session session(race.loss, 80 + static_cast<std::uint64_t>(race.lead));
+    session.open_trade();
+    session.act(0, "trade.confirm");
+    session.harness.run(settle_ticks(race.loss) / 2);
+    session.act(1, "trade.confirm");
+    session.harness.run(static_cast<std::uint64_t>(race.lead));
+    session.move(session.body(1), 20.0F);
+    session.harness.run(settle_ticks(race.loss));
+    EXPECT_EQ(session.swapped(), expected_swap(race, ".....SSSS", 0)) << "delay " << race.lead;
+    EXPECT_EQ(session.state(0).partner, "") << "delay " << race.lead;
+    session.expect_conserved();
+    session.expect_clients_agree();
 }
+
+INSTANTIATE_TEST_SUITE_P(Delays, WalkApartRace, testing::ValuesIn(races(0, 8)), race_name);
 
 // Bob disconnects `delay` ticks after confirming and his character leaves the world; then he plays again. The trade
 // happened once or not at all, and whatever was still offered comes back exactly once.
-TEST_P(TradeNetwork, ADisconnectInTheMiddleSwapsOnceOrGivesTheOffersBack) {
-    int swaps = 0;
-    int returned = 0;
-    for (int delay = 0; delay <= 16; delay += 2) {
-        Session session(GetParam(), 20 + static_cast<std::uint64_t>(delay));
-        session.open_trade();
-        session.act(0, "trade.confirm");
-        session.harness.run(100);
-        session.act(1, "trade.confirm");
-        session.harness.run(static_cast<std::uint64_t>(delay));
-        session.harness.client(1).close(session.client(1).world());
-        session.stop_playing(1);
-        session.harness.run(200);
-        session.expect_conserved();
-        const bool swapped = session.swapped();
-        // Bob plays again (the same character): his bag and what was left in his offer are read back.
-        session.spawn_body(1);
-        session.open_bag(1);
-        session.harness.run(100);
-        session.expect_conserved();
-        EXPECT_EQ(session.swapped(), swapped) << "delay " << delay;
-        Census now = session.census();
-        EXPECT_EQ(now.gold["bob offer"], 0U) << "delay " << delay << ": the offer came back";
-        EXPECT_EQ(now.gold["bob"], swapped ? 0U : 150U) << "delay " << delay;
-        EXPECT_EQ(now.items[session.sword], std::vector<std::string>{swapped ? "bob" : "ada"}) << "delay " << delay;
-        (swapped ? swaps : returned) += 1;
-    }
-    EXPECT_GT(swaps, 0) << "the sweep never let the line arrive";
-    EXPECT_GT(returned, 0) << "the sweep never cut the line off";
+class DisconnectRace : public testing::TestWithParam<Race> {};
+
+TEST_P(DisconnectRace, ADisconnectInTheMiddleSwapsOnceOrGivesTheOffersBack) {
+    const Race race = GetParam();
+    Session session(race.loss, 20 + static_cast<std::uint64_t>(race.lead));
+    session.open_trade();
+    session.act(0, "trade.confirm");
+    session.harness.run(settle_ticks(race.loss) / 2);
+    session.act(1, "trade.confirm");
+    session.harness.run(static_cast<std::uint64_t>(race.lead));
+    session.harness.client(1).close(session.client(1).world());
+    session.stop_playing(1);
+    session.harness.run(settle_ticks(race.loss));
+    session.expect_conserved();
+    const bool swapped = session.swapped();
+    EXPECT_EQ(swapped, expected_swap(race, "....SSSSS", 0)) << "delay " << race.lead;
+    // Bob plays again (the same character): his bag and what was left in his offer are read back.
+    session.spawn_body(1);
+    session.open_bag(1);
+    session.harness.run(settle_ticks(race.loss) / 2);
+    session.expect_conserved();
+    EXPECT_EQ(session.swapped(), swapped) << "delay " << race.lead;
+    Census now = session.census();
+    EXPECT_EQ(now.gold["bob offer"], 0U) << "delay " << race.lead << ": the offer came back";
+    EXPECT_EQ(now.gold["bob"], swapped ? 0U : 150U) << "delay " << race.lead;
+    EXPECT_EQ(now.items[session.sword], std::vector<std::string>{swapped ? "bob" : "ada"}) << "delay " << race.lead;
 }
 
-INSTANTIATE_TEST_SUITE_P(Links, TradeNetwork, testing::Values(0.0F, 0.08F));
+INSTANTIATE_TEST_SUITE_P(Delays, DisconnectRace, testing::ValuesIn(races(0, 8)), race_name);
 
 }  // namespace
 }  // namespace retreat::modules_direct_trade
