@@ -366,3 +366,20 @@ Sibling repositories (cloned next to this one under `Retreat/`): `Retreat-CoreSD
 - Keep the initial implementation as simple as reasonably possible.
 - Do not modify sibling repositories from this one without being asked.
 - Write documentation and code comments in English.
+
+## Rules without a fast test (task Q4b, 2026-12-20)
+
+Every automated test takes at most 0.1 s (root `CLAUDE.md`). Network tests run on a 1 to 4 tick link (`margin_ticks`
+= jitter + 1), with the durations the test controls shortened (channels, cooldowns, clear delays, reveal times; the
+module's defaults are unchanged) and every wait ended by a bounded `until` on the state, never a fixed `run(n)`.
+What no longer has a test:
+
+- **Race sweeps over a lossy link** (`direct_trade`, `market`, `npc_vendor`: offer-grows, pulled-back, walk-apart,
+  disconnect and take-back races): one test per case on a clean link (loss 0, jitter 1) with a pinned outcome table;
+  a lossy sweep costs twice the ticks and exceeded 0.1 s per case. Loss is still proven by one whole flow per module
+  over a lossy link (`TradeNetwork`, `MarketNetwork`, `VendorNetwork`, parameterized loss 0 / 0.08).
+- **Long links and long waits** (6 to 8 ticks of latency, seconds-long channels and cooldowns): shortened, not removed.
+  The rules are the same at any length; a bug that shows only with an 8 tick link is not covered.
+- `MonstersTickCost` measures 4 ticks per case, not 100 (a quadratic walk over 400 monsters still shows).
+
+Golden tests that read a big `migration/reference/` file read only their part (`golden::load_keys`, `load_slice`).
