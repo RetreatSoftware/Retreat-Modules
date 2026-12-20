@@ -1,6 +1,6 @@
 # character_visuals (built)
 
-Rules: `modules/retreat_module_character_visuals/src/lib`. Data: `CharacterVisualsConfig` (model, clips,
+Rules: `modules/retreat_module_character_visuals/include/modules/retreat_module_character_visuals/module.hpp`. Data: `CharacterVisualsConfig` (model, clips,
 colors, thresholds, smoothing); the default is the engine's plain shape with its facing.
 Commands: `assert.visuals_state|facing|color|hidden` (looks follow shared state, so nothing is commanded),
 and for layered characters `visuals.freeze <player|me> <on|off>` (the pose holds for a picture),

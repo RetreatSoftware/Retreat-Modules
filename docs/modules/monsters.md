@@ -1,7 +1,7 @@
 # monsters: how a monster is drawn and animated (built)
 
 Rules: `modules/retreat_module_monsters/src/animate` (pure, tested) and `src/looks`. The
-behaviour (notice, chase, wind-up, swing, recover, return) is the module docs in `src/lib`.
+behaviour (notice, chase, wind-up, swing, recover, return) is the module docs in `include/retreat_module_monsters/module.hpp`.
 
 ## A model per kind (2026-12-03, the giant rat)
 

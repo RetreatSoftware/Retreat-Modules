@@ -1,6 +1,6 @@
 # loot (built, plan step L2)
 
-Rules: `modules/retreat_module_loot/src/lib`. Numbers and contents: the game's `LootConfig`; the
+Rules: `modules/retreat_module_loot/include/modules/retreat_module_loot/module.hpp`. Numbers and contents: the game's `LootConfig`; the
 spots are the map's (`retreat_module_arena`, `PICKUP_SPOTS`). Commands: `assert.loot_available
 <spot> <true|false>`, `assert.loot_drops <count>`.
 

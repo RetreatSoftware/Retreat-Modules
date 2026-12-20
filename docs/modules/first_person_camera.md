@@ -1,6 +1,6 @@
 # first_person_camera (built 2026-12-11)
 
-Rules: `modules/retreat_module_first_person_camera/src/lib`. Numbers: `FirstPersonConfig::default()` in
+Rules: `modules/retreat_module_first_person_camera/include/modules/retreat_module_first_person_camera/module.hpp`. Numbers: `FirstPersonConfig::default()` in
 `src/config` (`forward` 0.12 m, `fov_degrees` 80). Commands: `first_person.follow <camera> [player]`,
 `first_person.stop <camera>`, `assert.first_person_eyes <camera>`.
 

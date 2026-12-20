@@ -1,6 +1,6 @@
 # combat_hud (built)
 
-Rules and widgets: `modules/retreat_module_combat_hud/src/lib`; numbers
+Rules and widgets: `modules/retreat_module_combat_hud/include/modules/retreat_module_combat_hud/module.hpp`; numbers
 `CombatHudConfig::default()`. Commands: `hud.scoreboard <on|off>`, `assert.hud_shown`,
 `assert.hud_text`. Action: `hud_scoreboard` (Tab, held).
 

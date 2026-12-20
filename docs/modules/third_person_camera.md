@@ -1,6 +1,6 @@
 # third_person_camera (built)
 
-Rules: `modules/retreat_module_third_person_camera/src/lib`. Numbers: `ShoulderConfig::default()` in
+Rules: `modules/retreat_module_third_person_camera/include/modules/retreat_module_third_person_camera/module.hpp`. Numbers: `ShoulderConfig::default()` in
 `src/config`. Commands: `shoulder.follow <camera> [player]`, `shoulder.stop <camera>`, `shoulder.swap`
 (key Q), `assert.shoulder_distance`.
 
