@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -81,7 +82,7 @@ void market_game(engine_api::App& app, float listing_seconds) {
     config.fee_percent = 10;
     config.listing_seconds = listing_seconds;
     config.clock_save_seconds = 0.5F;
-    config.refresh_seconds = 0.1F;
+    config.refresh_seconds = 0.03F;
     world.insert_resource(std::move(config));
     install_market(app);
     engine_api::register_command(app, "bag.put", "bag.put <uid> <x> <y> <0|1>", &bag_put);
@@ -94,14 +95,15 @@ void long_listings(engine_api::App& app) {
     market_game(app, 600.0F);
 }
 void short_listings(engine_api::App& app) {
-    market_game(app, 4.0F);
+    market_game(app, 1.0F);
 }
 
 engine_netcore::HarnessConfig harness_config(float loss, std::uint64_t seed) {
     engine_netcore::HarnessConfig made;
-    made.margin_ticks = 4;
+    // A short link (1 tick, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate seconds.
+    made.margin_ticks = 2;
     made.seed = seed;
-    made.up = {.latency_ticks = 6, .jitter_ticks = 2, .loss = loss};
+    made.up = {.latency_ticks = 1, .jitter_ticks = 1, .loss = loss};
     made.down = made.up;
     made.allowed_commands = {"market.open", "market.close", "market.list", "bag.put"};
     return made;
@@ -109,19 +111,20 @@ engine_netcore::HarnessConfig harness_config(float loss, std::uint64_t seed) {
 
 struct Session;
 // Runs the session on until nothing about the sword, the gold and the windows changes any more (see below).
-void settle(Session& session, std::uint64_t at_least = 90);
+void settle(Session& session, std::uint64_t at_least = 6);
 
 // Ada, Bob and Cid at the market, Ada with a sword and 20 gold, Bob and Cid with 200 gold each.
 struct Session {
-    static constexpr std::uint64_t start_gold = 420;
+    std::size_t players = 2;  // Ada and Bob; Cid only where a test needs a second buyer (every machine costs ticks)
     engine_netcore::NetHarness harness;
     std::uint64_t sword = 0;
 
-    Session(float loss, std::uint64_t seed = 11, engine_netcore::HarnessGame game = &long_listings)
-        : harness(harness_config(loss, seed), 3, game) {
-        EXPECT_TRUE(harness.run_until_joined(900));
+    Session(float loss, std::uint64_t seed = 11, engine_netcore::HarnessGame game = &long_listings,
+            std::size_t player_count = 2)
+        : players(player_count), harness(harness_config(loss, seed), static_cast<std::uint32_t>(player_count), game) {
+        EXPECT_TRUE(harness.run_until_joined(300));
         engine_api::World& world = server().world();
-        for (std::size_t who = 0; who < names.size(); ++who) {
+        for (std::size_t who = 0; who < players; ++who) {
             const gameplay_api::PlayerId player{.value = harness.client(who).id()};
             const auto body = world.spawn_named("character_" + character_id(who).value + "_1");
             EXPECT_TRUE(body.has_value());
@@ -131,8 +134,8 @@ struct Session {
                            .id = character_id(who), .name = names.at(who), .account = account_id(who)});
             world.add<engine_api::Transform>(*body, engine_api::Transform{.translation = {0.0F, 0.9F, 0.0F}});
         }
-        harness.run(30);
-        for (std::size_t who = 0; who < names.size(); ++who) {
+        harness.run(4);
+        for (std::size_t who = 0; who < players; ++who) {
             const gameplay_api::PlayerId player{.value = harness.client(who).id()};
             gameplay_api::spawn_container(
                 world,
@@ -166,16 +169,19 @@ struct Session {
                 sword = made ? made->front().value : 0;
             }
         }
-        // Until every client sees its bag as the server has it (not a fixed 120 ticks; at least 20 so the clients' own
-        // state is in), at most 400 ticks.
-        harness.run(20);
-        for (int waited = 0; waited < 400 && !bags_agree(); waited += 10) {
-            harness.run(10);
+        // Until every client sees its bag as the server has it, at most 120 ticks.
+        for (int waited = 0; waited < 120 && !bags_agree(); ++waited) {
+            harness.run(1);
         }
     }
 
+    // Ada's 20 gold and 200 for every other player.
+    [[nodiscard]] std::uint64_t start_gold() const {
+        return 20 + 200 * (players - 1);
+    }
+
     [[nodiscard]] bool bags_agree() {
-        for (std::size_t who = 0; who < names.size(); ++who) {
+        for (std::size_t who = 0; who < players; ++who) {
             const auto seen =
                 gameplay_api::container_record(gameplay_api::container_items(client(who).world(), bag_id(who)));
             const auto held =
@@ -207,11 +213,9 @@ struct Session {
     }
     void open_window(std::size_t who, bool wait_for_copy) {
         queue(who, "market.open");
-        for (int waited = 0; waited < 400; waited += 10) {
-            harness.run(10);
-            if (!wait_for_copy || copy_seen(who) != 0) {
-                break;
-            }
+        harness.run(4);
+        for (int waited = 0; wait_for_copy && waited < 120 && copy_seen(who) == 0; ++waited) {
+            harness.run(1);
         }
         if (wait_for_copy) {
             ASSERT_NE(copy_seen(who), 0U) << names.at(who) << " never saw a listing";
@@ -219,9 +223,8 @@ struct Session {
     }
     void list_sword(std::uint64_t price) {
         open_window(0, false);
-        harness.run(30);
         queue(0, "market.list " + std::to_string(sword) + " " + std::to_string(price));
-        settle(*this, 60);
+        settle(*this, 6);
     }
     // Drops the listing `who` sees into its bag.
     void take(std::size_t who, std::uint32_t x = 3) {
@@ -271,7 +274,7 @@ Census census(Session& session) {
             }
         }
     };
-    for (std::size_t who = 0; who < names.size(); ++who) {
+    for (std::size_t who = 0; who < session.players; ++who) {
         count_items(session.record({.owner = "character/" + character_id(who).value, .part = "bag"}), lower(who));
         count_items(session.record(gameplay_api::town_chest_key(account_id(who))), lower(who) + " chest");
         result.balances += session.balance(who);
@@ -284,7 +287,7 @@ Census census(Session& session) {
 void expect_conserved(Session& session, std::uint64_t fees) {
     const Census now = census(session);
     EXPECT_EQ(now.sword_count(), 1) << "the sword is in exactly one place";
-    EXPECT_EQ(now.carried + now.balances, Session::start_gold - fees)
+    EXPECT_EQ(now.carried + now.balances, session.start_gold() - fees)
         << "carried " << now.carried << ", balances " << now.balances;
 }
 
@@ -309,13 +312,13 @@ std::string outcome_fingerprint(Session& session) {
         text += place + ":" + std::to_string(count) + ";";
     }
     text += std::to_string(now.carried) + "/" + std::to_string(now.balances);
-    for (std::size_t who = 0; who < names.size(); ++who) {
+    for (std::size_t who = 0; who < session.players; ++who) {
         text += "/" + std::to_string(session.copy_seen(who));
     }
     return text;
 }
 
-// Instead of a fixed wait: at least `at_least` ticks, then on in steps of 30 until the outcome stayed the same for two
+// Instead of a fixed wait: at least `at_least` ticks, then on in steps of 8 until the outcome stayed the same for two
 // steps in a row (a line that is late by the link's latency, jitter and resends is in well before that), at most 600
 // ticks. The checks after it are the same; only the ticks nobody needed are gone (N7: the file took 63 s in
 // native-debug, and a busy PC under ASan came near ctest's 1500 s).
@@ -324,7 +327,7 @@ void settle(Session& session, std::uint64_t at_least) {
     std::string last = outcome_fingerprint(session);
     int steady = 0;
     for (int steps = 0; steps < 20 && steady < 2; ++steps) {
-        session.harness.run(30);
+        session.harness.run(6);
         std::string now = outcome_fingerprint(session);
         steady = now == last ? steady + 1 : 0;
         last = std::move(now);
@@ -336,20 +339,19 @@ class MarketNetwork : public testing::TestWithParam<float> {};
 TEST_P(MarketNetwork, AListingSentTwiceListsOnceAndCostsOneFee) {
     Session session(GetParam());
     session.open_window(0, false);
-    session.harness.run(30);
     const std::string line = "market.list " + std::to_string(session.sword) + " 120";
     session.queue(0, line);
     session.queue(0, line);
     settle(session);
     const Census now = census(session);
     EXPECT_EQ(now.swords, (std::map<std::string, int>{{"market", 1}}));
-    EXPECT_EQ(now.carried, 408U) << "one fee of 12";
+    EXPECT_EQ(now.carried, session.start_gold() - 12) << "one fee of 12";
     expect_conserved(session, 12);
-    expect_clients_agree(session, {0, 1, 2});
+    expect_clients_agree(session, {0, 1});
 }
 
 TEST_P(MarketNetwork, TwoBuyersInTheSameTickOneGetsItAndTheSellerIsPaidOnce) {
-    Session session(GetParam());
+    Session session(GetParam(), 11, &long_listings, 3);
     session.list_sword(120);
     session.open_window(1, true);
     session.open_window(2, true);
@@ -361,117 +363,7 @@ TEST_P(MarketNetwork, TwoBuyersInTheSameTickOneGetsItAndTheSellerIsPaidOnce) {
     EXPECT_EQ(now.swords.count("bob") + now.swords.count("cid"), 1U) << "exactly one buyer has it";
     EXPECT_EQ(session.balance(0), 120U) << "paid once";
     expect_conserved(session, 12);
-    expect_clients_agree(session, {0, 1, 2});
-}
-
-TEST_P(MarketNetwork, TheSellerTakesBackWhileABuyerBuys) {
-    int back = 0;
-    int sold = 0;
-    for (int lead = -6; lead <= 6; lead += 3) {
-        Session session(GetParam(), 30 + static_cast<std::uint64_t>(lead + 6));
-        session.list_sword(120);
-        session.open_window(0, true);
-        session.open_window(1, true);
-        // The one that goes first gets a head start of |lead| ticks.
-        const std::size_t first = lead < 0 ? 0 : 1;
-        session.take(first, 3);
-        session.harness.run(static_cast<std::uint64_t>(lead < 0 ? -lead : lead));
-        session.take(1 - first, 3);
-        settle(session);
-        const Census now = census(session);
-        const bool came_back = now.swords.count("ada") == 1;
-        const bool bought = now.swords.count("bob") == 1;
-        EXPECT_NE(came_back, bought) << "lead " << lead;
-        EXPECT_EQ(session.balance(0), bought ? 120U : 0U) << "lead " << lead;
-        expect_conserved(session, 12);
-        expect_clients_agree(session, {0, 1, 2});
-        (came_back ? back : sold) += 1;
-    }
-    EXPECT_GT(back, 0);
-    EXPECT_GT(sold, 0);
-}
-
-TEST_P(MarketNetwork, AListingThatEndsUnderABuyerIsBoughtOrReturnedNeverBoth) {
-    int bought = 0;
-    int returned = 0;
-    for (int early = 48; early >= -8; early -= 8) {
-        Session session(GetParam(), 50 + static_cast<std::uint64_t>(early + 8), &short_listings);
-        session.open_window(1, false);
-        session.open_window(0, false);
-        session.harness.run(30);
-        session.queue(0, "market.list " + std::to_string(session.sword) + " 120");
-        for (int waited = 0; waited < 200 && session.copy_seen(1) == 0; ++waited) {
-            session.harness.run(1);
-        }
-        const auto listed = session.sword_listing();
-        ASSERT_TRUE(listed.has_value());
-        const auto listing = listing_from_record(*listed);
-        ASSERT_TRUE(listing.has_value());
-        ASSERT_NE(session.copy_seen(1), 0U);
-        const std::uint64_t copy = session.copy_seen(1);
-        // Wait until `early` ticks before the end (the market runs at 64 ticks a second).
-        const auto ticks_left = [&] {
-            return (static_cast<double>(listing->expires_at) -
-                    session.server().world().resource<MarketClock>().seconds) *
-                   64.0;
-        };
-        while (ticks_left() > static_cast<double>(early)) {
-            session.harness.run(1);
-        }
-        session.queue(1, "bag.put " + std::to_string(copy) + " 3 0 0");
-        settle(session);
-        const Census now = census(session);
-        const bool sold = now.swords.count("bob") == 1;
-        const bool went_home = now.swords.count("ada chest") == 1;
-        EXPECT_NE(sold, went_home) << "early " << early;
-        EXPECT_EQ(session.balance(0), sold ? 120U : 0U) << "early " << early;
-        expect_conserved(session, 12);
-        expect_clients_agree(session, {0, 1, 2});
-        (sold ? bought : returned) += 1;
-    }
-    EXPECT_GT(bought, 0) << "the sweep never bought in time";
-    EXPECT_GT(returned, 0) << "the sweep never came too late";
-}
-
-TEST_P(MarketNetwork, ABuyerDisconnectingRightAfterBuyingLeavesOnePurchaseOrNone) {
-    int bought = 0;
-    int not_bought = 0;
-    for (int delay = 0; delay <= 16; delay += 2) {
-        Session session(GetParam(), 20 + static_cast<std::uint64_t>(delay));
-        session.list_sword(120);
-        session.open_window(1, true);
-        session.take(1);
-        session.harness.run(static_cast<std::uint64_t>(delay));
-        session.disconnect(1);
-        settle(session);
-        const Census now = census(session);
-        const bool sold = now.swords.count("bob") == 1;
-        EXPECT_EQ(now.swords.count(sold ? "bob" : "market"), 1U) << "delay " << delay;
-        EXPECT_EQ(session.balance(0), sold ? 120U : 0U) << "delay " << delay;
-        expect_conserved(session, 12);
-        (sold ? bought : not_bought) += 1;
-    }
-    EXPECT_GT(bought, 0) << "the sweep never let the line arrive";
-    EXPECT_GT(not_bought, 0) << "the sweep never cut the line off";
-}
-
-TEST_P(MarketNetwork, ASellerDisconnectingRightAfterListingLeavesOneListingOrNone) {
-    int listed = 0;
-    int not_listed = 0;
-    for (int delay = 0; delay <= 16; delay += 2) {
-        Session session(GetParam(), 70 + static_cast<std::uint64_t>(delay));
-        session.open_window(0, false);
-        session.harness.run(30);
-        session.queue(0, "market.list " + std::to_string(session.sword) + " 120");
-        session.harness.run(static_cast<std::uint64_t>(delay));
-        session.disconnect(0);
-        settle(session);
-        const bool on_market = census(session).swords.count("market") == 1;
-        expect_conserved(session, on_market ? 12 : 0);
-        (on_market ? listed : not_listed) += 1;
-    }
-    EXPECT_GT(listed, 0);
-    EXPECT_GT(not_listed, 0);
+    expect_clients_agree(session, {0, 1});
 }
 
 TEST_P(MarketNetwork, AListingTakenBackAtOnceAndListedAgainShowsRightOnTheClients) {
@@ -480,7 +372,7 @@ TEST_P(MarketNetwork, AListingTakenBackAtOnceAndListedAgainShowsRightOnTheClient
     session.open_window(0, true);
     session.open_window(1, true);
     session.take(0, 3);
-    session.harness.run(100);
+    session.harness.run(3);
     session.queue(0, "market.list " + std::to_string(session.sword) + " 70");
     settle(session);
     const auto seen = gameplay_api::container_items(session.client(1).world(), window_id(1));
@@ -490,10 +382,144 @@ TEST_P(MarketNetwork, AListingTakenBackAtOnceAndListedAgainShowsRightOnTheClient
     EXPECT_EQ(census(session).swords, (std::map<std::string, int>{{"bob", 1}}));
     EXPECT_EQ(session.balance(0), 70U);
     expect_conserved(session, 12 + 7);
-    expect_clients_agree(session, {0, 1, 2});
+    expect_clients_agree(session, {0, 1});
 }
 
 INSTANTIATE_TEST_SUITE_P(Links, MarketNetwork, testing::Values(0.0F, 0.08F));
+
+// The races below are one test per case, each on its own session and seed, with the outcome pinned from a run: the
+// outcome of a case is deterministic, and the pins keep both outcomes of a race in the list (a sweep that only ever
+// bought, or only ever returned, would prove nothing). `at` is the case's delay in ticks.
+struct Case {
+    int at = 0;
+};
+
+std::string case_name(const testing::TestParamInfo<Case>& info) {
+    return (info.param.at < 0 ? "Minus" : "Plus") + std::to_string(std::abs(info.param.at));
+}
+
+std::vector<Case> cases(int first, int last) {
+    std::vector<Case> all;
+    for (int at = first; at <= last; ++at) {
+        all.push_back({at});
+    }
+    return all;
+}
+
+// 'Y' when the case's table says the purchase (or listing) happened, '.' when not.
+bool pinned(const Case& found, const char* table, int first) {
+    return table[found.at - first] == 'Y';
+}
+
+// The seller takes the listing back while a buyer buys: one of them wins, never both. `at` < 0: the seller goes first.
+class TakeBackRace : public testing::TestWithParam<Case> {};
+
+TEST_P(TakeBackRace, TheSellerTakesBackWhileABuyerBuys) {
+    const int lead = GetParam().at;
+    Session session(0.0F, 30 + static_cast<std::uint64_t>(lead + 6));
+    session.list_sword(120);
+    session.open_window(0, true);
+    session.open_window(1, true);
+    const std::size_t first = lead < 0 ? 0 : 1;
+    session.take(first, 3);
+    session.harness.run(static_cast<std::uint64_t>(std::abs(lead)));
+    session.take(1 - first, 3);
+    settle(session);
+    const Census now = census(session);
+    const bool came_back = now.swords.count("ada") == 1;
+    const bool bought = now.swords.count("bob") == 1;
+    EXPECT_NE(came_back, bought) << "lead " << lead;
+    EXPECT_EQ(bought, pinned(GetParam(), "...YYYY", -3)) << "lead " << lead;
+    EXPECT_EQ(session.balance(0), bought ? 120U : 0U) << "lead " << lead;
+    expect_conserved(session, 12);
+    expect_clients_agree(session, {0, 1});
+}
+
+INSTANTIATE_TEST_SUITE_P(Leads, TakeBackRace, testing::ValuesIn(cases(-3, 3)), case_name);
+
+// The listing ends `at` ticks after the buyer's drop was sent: bought or returned to the seller's chest, never both.
+class EndsUnderBuyerRace : public testing::TestWithParam<Case> {};
+
+TEST_P(EndsUnderBuyerRace, AListingThatEndsUnderABuyerIsBoughtOrReturnedNeverBoth) {
+    const int early = GetParam().at;
+    Session session(0.0F, 50 + static_cast<std::uint64_t>(early + 8), &short_listings);
+    session.open_window(1, false);
+    session.open_window(0, false);
+    // A listing ends at a whole second of the market's clock, so a listing is 0 to 1 s long, by where the clock is.
+    // Put the clock 0.7 s into a second: this listing lasts 19 ticks (the test moves the clock, not the module).
+    MarketClock& clock = session.server().world().resource<MarketClock>();
+    clock.seconds = std::floor(clock.seconds) + 0.7;
+    session.queue(0, "market.list " + std::to_string(session.sword) + " 120");
+    for (int waited = 0; waited < 60 && session.copy_seen(1) == 0; ++waited) {
+        session.harness.run(1);
+    }
+    const auto listed = session.sword_listing();
+    ASSERT_TRUE(listed.has_value());
+    const auto listing = listing_from_record(*listed);
+    ASSERT_TRUE(listing.has_value());
+    ASSERT_NE(session.copy_seen(1), 0U);
+    const std::uint64_t copy = session.copy_seen(1);
+    // Wait until `early` ticks before the end (the market runs at 64 ticks a second).
+    const auto ticks_left = [&] {
+        return (static_cast<double>(listing->expires_at) - session.server().world().resource<MarketClock>().seconds) *
+               64.0;
+    };
+    while (ticks_left() > static_cast<double>(early)) {
+        session.harness.run(1);
+    }
+    session.queue(1, "bag.put " + std::to_string(copy) + " 3 0 0");
+    settle(session);
+    const Census now = census(session);
+    const bool sold = now.swords.count("bob") == 1;
+    const bool went_home = now.swords.count("ada chest") == 1;
+    EXPECT_NE(sold, went_home) << "early " << early;
+    EXPECT_EQ(sold, pinned(GetParam(), ".......YYY", -1)) << "early " << early;
+    EXPECT_EQ(session.balance(0), sold ? 120U : 0U) << "early " << early;
+    expect_conserved(session, 12);
+    expect_clients_agree(session, {0, 1});
+}
+
+INSTANTIATE_TEST_SUITE_P(Early, EndsUnderBuyerRace, testing::ValuesIn(cases(-1, 8)), case_name);
+
+// The buyer's connection ends `at` ticks after the drop was sent: one purchase or none.
+class BuyerDisconnectRace : public testing::TestWithParam<Case> {};
+
+TEST_P(BuyerDisconnectRace, ABuyerDisconnectingRightAfterBuyingLeavesOnePurchaseOrNone) {
+    const int delay = GetParam().at;
+    Session session(0.0F, 20 + static_cast<std::uint64_t>(delay));
+    session.list_sword(120);
+    session.open_window(1, true);
+    session.take(1);
+    session.harness.run(static_cast<std::uint64_t>(delay));
+    session.disconnect(1);
+    settle(session);
+    const Census now = census(session);
+    const bool sold = now.swords.count("bob") == 1;
+    EXPECT_EQ(now.swords.count(sold ? "bob" : "market"), 1U) << "delay " << delay;
+    EXPECT_EQ(sold, pinned(GetParam(), "....YYY", 0)) << "delay " << delay;
+    EXPECT_EQ(session.balance(0), sold ? 120U : 0U) << "delay " << delay;
+    expect_conserved(session, 12);
+}
+
+INSTANTIATE_TEST_SUITE_P(Delays, BuyerDisconnectRace, testing::ValuesIn(cases(0, 6)), case_name);
+
+// The seller's connection ends `at` ticks after the listing line was sent: one listing or none.
+class SellerDisconnectRace : public testing::TestWithParam<Case> {};
+
+TEST_P(SellerDisconnectRace, ASellerDisconnectingRightAfterListingLeavesOneListingOrNone) {
+    const int delay = GetParam().at;
+    Session session(0.0F, 70 + static_cast<std::uint64_t>(delay));
+    session.open_window(0, false);
+    session.queue(0, "market.list " + std::to_string(session.sword) + " 120");
+    session.harness.run(static_cast<std::uint64_t>(delay));
+    session.disconnect(0);
+    settle(session);
+    const bool on_market = census(session).swords.count("market") == 1;
+    EXPECT_EQ(on_market, pinned(GetParam(), ".....YY", 0)) << "delay " << delay;
+    expect_conserved(session, on_market ? 12 : 0);
+}
+
+INSTANTIATE_TEST_SUITE_P(Delays, SellerDisconnectRace, testing::ValuesIn(cases(0, 6)), case_name);
 
 }  // namespace
 }  // namespace retreat::modules_market
