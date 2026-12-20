@@ -131,16 +131,17 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
-        made.margin_ticks = 4;
+        // A short link (2 ticks, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate seconds.
+        made.margin_ticks = 2;
         made.seed = 11;
-        made.up = {.latency_ticks = 6, .jitter_ticks = 2, .loss = loss};
+        made.up = {.latency_ticks = 2, .jitter_ticks = 1, .loss = loss};
         made.down = made.up;
         made.allowed_commands = {"bag.put", "bag.split", "box.put"};
         return made;
     }
 
     explicit Session(float loss) : harness(config(loss), 1, &items_game) {
-        EXPECT_TRUE(harness.run_until_joined(600));
+        EXPECT_TRUE(harness.run_until_joined(300));
         engine_api::World& world = harness.server_app().world();
         const gameplay_api::PlayerId player{.value = harness.client(0).id()};
         const auto body = world.spawn_named("character_ada-1_1");
@@ -149,7 +150,7 @@ struct Session {
         world.add<gameplay_api::PlayingCharacter>(
             *body, gameplay_api::PlayingCharacter{.id = ada_id(), .name = "Ada", .account = {.value = "ada"}});
         world.add<engine_api::Transform>(*body, engine_api::Transform{});
-        harness.run(30);
+        EXPECT_TRUE(until([&] { return harness.client_app(0).world().find_by_name("character_ada-1_1").has_value(); }));
         gameplay_api::spawn_container(
             world,
             gameplay_api::ItemContainer{.id = box_id(),
@@ -162,7 +163,7 @@ struct Session {
                                         .record_owner = gameplay_api::character_record_owner(ada_id()),
                                         .record_part = "box"},
             player, std::nullopt);
-        harness.run(30);
+        harness.run(6);
         gameplay_api::GridItem sword;
         sword.base = "sword";
         sword.rarity = "common";
@@ -174,7 +175,17 @@ struct Session {
                                    .stack = gameplay_api::StackAmount{.base = "gold", .quantity = 150}},
             {});
         EXPECT_TRUE(added.has_value()) << (added ? "" : added.error().message);
-        harness.run(120);
+        EXPECT_TRUE(until([&] { return inventory(harness.client_app(0)).size() == 4U; }, 300))
+            << "the client never saw its items";
+    }
+
+    // Runs on until `done`, at most `limit` ticks (a wait that ends by the state, not by a guess of how long it takes).
+    template <class Done>
+    [[nodiscard]] bool until(const Done& done, int limit = 150) {
+        for (int i = 0; i < limit && !done(); ++i) {
+            harness.step();
+        }
+        return done();
     }
 
     void line(const std::string& text) {
@@ -215,20 +226,27 @@ void expect_moves_keep_every_item(float loss) {
     const std::uint64_t stack = first_of(client, bag_id(), "gold", 100);
     ASSERT_NE(stack, 0U);
     // Into the box, split a stack, move the other sword within the bag, and one item back.
+    // Each step waits until the server has done it and this client sees it (the next line names what it sees).
+    const auto box_size = [&] { return gameplay_api::container_items(server.world(), box_id()).size(); };
     session.line("box.put " + std::to_string(sword_a) + " 0 0 0");
-    session.harness.run(40);
+    ASSERT_TRUE(session.until([&] { return box_size() == 1U && first_of(client, bag_id(), "sword") != sword_a; }));
     session.line("bag.split " + std::to_string(stack) + " 30");
-    session.harness.run(40);
+    ASSERT_TRUE(session.until([&] { return first_of(client, bag_id(), "gold", 30) != 0U; }));
     const std::uint64_t sword_b = first_of(client, bag_id(), "sword");
     ASSERT_NE(sword_b, 0U);
     session.line("bag.put " + std::to_string(sword_b) + " 4 1 1");
-    session.harness.run(40);
+    ASSERT_TRUE(session.until([&] {
+        const auto placed = gameplay_api::placed_item(server.world(), ItemUid{.value = sword_b});
+        return placed.has_value() && placed->place.x == 4U;
+    }));
     const std::uint64_t small_stack = first_of(client, bag_id(), "gold", 30);
     ASSERT_NE(small_stack, 0U);
     session.line("box.put " + std::to_string(small_stack) + " 2 0 0");
-    session.harness.run(40);
+    ASSERT_TRUE(session.until([&] { return box_size() == 2U; }));
     session.line("bag.put " + std::to_string(sword_a) + " 7 0 0");
-    session.harness.run(300);
+    ASSERT_TRUE(session.until([&] { return box_size() == 1U; }));
+    ASSERT_TRUE(session.until([&] { return inventory(client) == inventory(server); }));
+    session.harness.run(6);  // nothing more happens
 
     const auto after = inventory(server);
     EXPECT_EQ(total_of(after, "gold"), 150U) << "no gold lost or made";
@@ -281,7 +299,8 @@ TEST(GridInventoryNetwork, ARefusedMoveChangesNothingOnEitherMachine) {
     const std::uint64_t sword = first_of(session.harness.client_app(0), bag_id(), "sword");
     session.line("box.put " + std::to_string(sword) + " 9 9 0");
     session.line("box.put 999999 0 0 0");
-    session.harness.run(200);
+    EXPECT_TRUE(session.until([&] { return notice_serial(server) > 0U; }));
+    session.harness.run(12);  // the second refusal, and anything that was wrongly moved, has come by now
     EXPECT_EQ(inventory(server), before);
     EXPECT_EQ(inventory(session.harness.client_app(0)), before);
     EXPECT_GT(notice_serial(server), 0U) << "the refusals were told to the player";
