@@ -23,6 +23,11 @@ void portals_game(api::App& app) {
     // run out.
     EntryPortalsConfig config;
     config.protection_seconds = 60.0F;
+    // Short channels and way out: a test takes 0.1 s, so it cannot run the 2 s channels and the 5 s way out of the
+    // defaults (the rules are the same at any length; the defaults are the module's own tests').
+    config.enter_seconds = 0.3F;
+    config.leave_seconds = 0.3F;
+    config.way_out_seconds = 0.5F;
     app.insert_resource(config);
     install_entry_portals(app);
     testing::insert_map(app.world());
@@ -37,16 +42,16 @@ struct Session {
 
     static engine_netcore::HarnessConfig config(float loss) {
         engine_netcore::HarnessConfig made;
-        made.margin_ticks = 4;
+        made.margin_ticks = 2;
         made.seed = 7;
-        made.up = {.latency_ticks = 4, .jitter_ticks = 1, .loss = loss};
+        made.up = {.latency_ticks = 1, .jitter_ticks = 1, .loss = loss};
         made.down = made.up;
         made.allowed_commands = {"portal.enter", "portal.leave", "portal.interact"};
         return made;
     }
 
     explicit Session(float loss) : harness(config(loss), 1, &portals_game) {
-        EXPECT_TRUE(harness.run_until_joined(600));
+        EXPECT_TRUE(harness.run_until_joined(300));
         id = harness.client(0).id();
         api::World& world = harness.server_app().world();
         const gameplay_api::CharacterSize size;
@@ -60,7 +65,16 @@ struct Session {
         world.add<gameplay_api::InArea>(body, gameplay_api::InArea{.area = {"city"}});
         world.add<api::Transform>(body, api::Transform{.translation = size.center(feet)});
         world.add<api::NetPose>(body, api::NetPose{.translation = size.center(feet)});
-        run(200);
+        EXPECT_TRUE(run_until([&] { return area_on(harness.client_app(0)) == "city"; })) << "the body never reached the client";
+    }
+
+    // Runs on until `done`, at most `limit` ticks (a wait that ends by the state, not by a guess of how long it takes).
+    template <class Done>
+    [[nodiscard]] bool run_until(Done done, int limit = 120) {
+        for (int i = 0; i < limit && !done(); ++i) {
+            run(1);
+        }
+        return done();
     }
 
     // Runs `ticks` ticks; after each, does what the physics step does with a teleport (this game has no physics).
@@ -122,10 +136,12 @@ TEST_P(PortalsNetwork, EnteringAndLeavingAgreeBetweenTheServerAndTheClient) {
     api::App& client = session.harness.client_app(0);
     EXPECT_EQ(session.area_on(client), "city");
     session.harness.client(0).queue_input("portal.enter");
-    session.run(40);
-    EXPECT_TRUE(session.channeling_on(server)) << "the server's channel runs";
+    ASSERT_TRUE(session.run_until([&] { return session.channeling_on(server); }));
     EXPECT_EQ(session.area_on(server), "city") << "nothing before the channel completes";
-    session.run(260);
+    EXPECT_TRUE(session.run_until([&] {
+        return session.trips_on(client) == 1U && session.entrances_seen(client) == 1U &&
+               client.world().has<gameplay_api::Protection>(session.body_on(client));
+    }));
     EXPECT_FALSE(session.channeling_on(server));
     EXPECT_EQ(session.area_on(server), "dungeon");
     EXPECT_EQ(session.area_on(client), "dungeon");
@@ -136,7 +152,7 @@ TEST_P(PortalsNetwork, EnteringAndLeavingAgreeBetweenTheServerAndTheClient) {
     EXPECT_EQ(session.entrances_seen(client), 1U) << "the entrance reaches the client that arrived";
     // Out again through the entrance, inside the way-out time.
     session.harness.client(0).queue_input("portal.leave");
-    session.run(260);
+    EXPECT_TRUE(session.run_until([&] { return session.trips_on(client) == 2U && session.area_on(client) == "city"; }));
     EXPECT_EQ(session.area_on(server), "city");
     EXPECT_EQ(session.area_on(client), "city");
     EXPECT_EQ(session.trips_on(server), 2U);
@@ -149,10 +165,10 @@ TEST_P(PortalsNetwork, ADisconnectInTheMiddleOfAChannelDoesNotStopIt) {
     Session session(GetParam());
     api::App& server = session.harness.server_app();
     session.harness.client(0).queue_input("portal.enter");
-    session.run(40);
-    ASSERT_TRUE(session.channeling_on(server));
+    ASSERT_TRUE(session.run_until([&] { return session.channeling_on(server); }));
     session.harness.client(0).close(session.harness.client_app(0).world());
-    session.run(300);
+    ASSERT_TRUE(session.run_until([&] { return session.trips_on(server) == 1U; }));
+    session.run(10);  // a second trip, if there were one, would show now
     // As in Rust, the channel belongs to the body, not to the connection: this game has no module that removes a
     // leaver's body (`player_spawn` does that in a game), so the trip completes, once.
     EXPECT_FALSE(session.channeling_on(server));
@@ -167,10 +183,10 @@ TEST_P(PortalsNetwork, PressingTheKeyAgainInTheMiddleCancelsOnBothMachinesWithNo
     api::App& server = session.harness.server_app();
     api::App& client = session.harness.client_app(0);
     session.harness.client(0).queue_input("portal.interact");
-    session.run(40);
-    ASSERT_TRUE(session.channeling_on(server));
+    ASSERT_TRUE(session.run_until([&] { return session.channeling_on(server); }));
     session.harness.client(0).queue_input("portal.interact");
-    session.run(300);
+    EXPECT_TRUE(session.run_until([&] { return session.channel_notice_on(client) == "Cancelled"; }));
+    session.run(30);  // longer than the channel: a trip that was not cancelled would have happened by now
     EXPECT_FALSE(session.channeling_on(server));
     EXPECT_FALSE(session.channeling_on(client));
     EXPECT_EQ(session.channel_notice_on(server), "Cancelled");
@@ -185,12 +201,12 @@ TEST_P(PortalsNetwork, LeavingAfterTheWayOutClosedIsRefusedAndTheClientSeesTheNo
     api::App& server = session.harness.server_app();
     api::App& client = session.harness.client_app(0);
     session.harness.client(0).queue_input("portal.enter");
-    session.run(300);
-    ASSERT_EQ(session.area_on(server), "dungeon");
-    session.run(400);  // more than the 5 s way out
+    ASSERT_TRUE(session.run_until([&] { return session.area_on(server) == "dungeon"; }));
+    session.run(40);  // longer than the 0.5 s way out
     const auto before = session.teleports_seen;
     session.harness.client(0).queue_input("portal.leave");
-    session.run(300);
+    EXPECT_TRUE(session.run_until([&] { return session.portal_notice_on(client) == "The way out is closed"; }));
+    session.run(30);  // longer than a leave channel
     EXPECT_EQ(session.area_on(server), "dungeon") << "no way out any more";
     EXPECT_EQ(session.teleports_seen, before);
     EXPECT_EQ(session.portal_notice_on(server), "The way out is closed");
@@ -201,11 +217,10 @@ TEST_P(PortalsNetwork, ABodyRemovedInTheMiddleOfAChannelMakesNoTrip) {
     Session session(GetParam());
     api::App& server = session.harness.server_app();
     session.harness.client(0).queue_input("portal.enter");
-    session.run(40);
-    ASSERT_TRUE(session.channeling_on(server));
+    ASSERT_TRUE(session.run_until([&] { return session.channeling_on(server); }));
     // What `player_spawn` does when a player leaves a safe area: the body goes at once.
     server.world().add<api::RemoveNetEntity>(session.body_on(server));
-    session.run(300);
+    session.run(40);  // longer than the channel
     EXPECT_EQ(session.teleports_seen, 0U);
     EXPECT_EQ(session.entrances_seen(server), 1U) << "the permanent entrance is untouched";
     server.world().for_each_unordered<const gameplay_api::Announcement>([&](api::Entity entity,
