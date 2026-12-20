@@ -51,6 +51,13 @@ void loot_game(api::App& app, bool safe) {
     world.insert_resource(engine_store::RecordStore::in_memory());
     world.insert_resource(api::SimulationRng::from_seed(1));
     world.insert_resource(testing::catalog());
+    // Short channels: a test takes 0.1 s, so it cannot run the 3 s chest and 4 s corpse channels of the defaults (the
+    // rules are the same at any length).
+    WorldLootConfig config;
+    config.chest_seconds = 0.3F;
+    config.drop_seconds = 0.2F;
+    config.corpse_seconds = 0.3F;
+    world.insert_resource(std::move(config));
     install_world_loot(app);
     api::register_command(app, "test.take", "test.take <uid>", &take_command);
     api::allow_client_command(app, "test.take");
@@ -65,9 +72,10 @@ void dangerous_game(api::App& app) {
 
 engine_netcore::HarnessConfig link(float loss) {
     engine_netcore::HarnessConfig made;
-    made.margin_ticks = 4;
+    // A short link (1 tick, one of jitter: lines still swap places): a test takes 0.1 s, so it cannot simulate seconds.
+    made.margin_ticks = 2;
     made.seed = 11;
-    made.up = {.latency_ticks = 4, .jitter_ticks = 1, .loss = loss};
+    made.up = {.latency_ticks = 1, .jitter_ticks = 1, .loss = loss};
     made.down = made.up;
     made.allowed_commands = {"loot.open", "loot.close", "test.take"};
     return made;
@@ -79,7 +87,7 @@ struct Session {
     std::vector<api::Entity> bodies;
 
     Session(float loss, engine_netcore::HarnessGame game) : harness(link(loss), 2, game) {
-        EXPECT_TRUE(harness.run_until_joined(600));
+        EXPECT_TRUE(harness.run_until_joined(300));
         for (std::size_t i = 0; i < names.size(); ++i) {
             const gameplay_api::PlayerId player{.value = harness.client(i).id()};
             bodies.push_back(testing::spawn_body(server(), gameplay_api::player_entity_name(player), names[i], player,
@@ -98,6 +106,14 @@ struct Session {
     }
     void run(int ticks) {
         harness.run(static_cast<std::uint64_t>(ticks));
+    }
+    // Runs on until `done`, at most `limit` ticks (a wait that ends by the state, not by a guess of how long it takes).
+    template <class Done>
+    [[nodiscard]] bool until(Done done, int limit = 120) {
+        for (int i = 0; i < limit && !done(); ++i) {
+            harness.step();
+        }
+        return done();
     }
     std::size_t count(const testing::ContainerId& id) {
         return gameplay_api::container_items(server(), id).size();
@@ -129,10 +145,12 @@ class LootNetwork : public ::testing::TestWithParam<float> {};
 TEST_P(LootNetwork, TwoPlayersOnOneGroundItemOneGetsItAndTheOtherIsRefused) {
     Session session(GetParam(), &safe_game);
     const auto heap = session.pile({sword()}, gameplay_api::LootLook::Drop);
-    session.run(100);
+    session.run(3);
     session.send(0, "loot.open");
     session.send(1, "loot.open");
-    session.run(100);
+    ASSERT_TRUE(session.until([&] { return session.count(loot_id("ada")) + session.count(loot_id("bob")) == 1; }));
+    ASSERT_TRUE(session.until([&] { return session.notice_on(0) + session.notice_on(1) != ""; }));
+    session.run(4);  // the winner's window reaches its client
     const std::size_t winner = session.count(loot_id("ada")) == 1 ? 0 : 1;
     const std::size_t loser = 1 - winner;
     ASSERT_EQ(session.count(loot_id(session.names[winner])), 1U);
@@ -145,7 +163,8 @@ TEST_P(LootNetwork, TwoPlayersOnOneGroundItemOneGetsItAndTheOtherIsRefused) {
     // The loser cannot take it either.
     session.send(loser, "test.take " + std::to_string(uid.value));
     session.send(winner, "test.take " + std::to_string(uid.value));
-    session.run(100);
+    ASSERT_TRUE(session.until([&] { return session.count(bag_id(session.names[winner])) == 1U; }));
+    session.run(6);  // the loser's refused line has arrived too
     EXPECT_EQ(session.count(bag_id(session.names[winner])), 1U);
     EXPECT_EQ(session.count(bag_id(session.names[loser])), 0U);
     EXPECT_EQ(session.count(loot_id(session.names[winner])), 0U);
@@ -155,10 +174,15 @@ TEST_P(LootNetwork, TwoPlayersOnOneGroundItemOneGetsItAndTheOtherIsRefused) {
 TEST_P(LootNetwork, TwoPlayersChannelingOneChestOneGetsItAndTheOtherIsToldWhy) {
     Session session(GetParam(), &dangerous_game);
     session.pile({sword(), sword()}, gameplay_api::LootLook::Chest);
-    session.run(100);
+    session.run(3);
     session.send(0, "loot.open");
     session.send(1, "loot.open");
-    session.run(400);
+    ASSERT_TRUE(session.until([&] { return session.count(loot_id("ada")) + session.count(loot_id("bob")) == 2; }));
+    ASSERT_TRUE(session.until([&] {
+        const std::size_t other = session.count(loot_id("ada")) == 2 ? 1 : 0;
+        return session.channel_notice_on(other) == "Cancelled: taken by someone" ||
+               session.notice_on(other) == "someone else is looting that";
+    }));
     const std::size_t winner = session.count(loot_id("ada")) == 2 ? 0 : 1;
     const std::size_t loser = 1 - winner;
     EXPECT_EQ(session.count(loot_id(session.names[winner])), 2U);
@@ -181,27 +205,24 @@ TEST_P(LootNetwork, ACorpseLootedByAPlayerWhoDisconnectsLosesAndDuplicatesNothin
     ASSERT_TRUE(session.server().resource<engine_store::RecordStore>().write(batch).has_value());
     const auto heap = session.pile({sword(900), sword(901)}, gameplay_api::LootLook::Corpse);
     session.server().add<gameplay_api::LootPileRecord>(heap, gameplay_api::LootPileRecord{.key = key});
-    session.run(100);
+    session.run(3);
     session.send(0, "loot.open");
-    session.run(60);
-    ASSERT_EQ(session.count(loot_id("ada")), 2U);
+    ASSERT_TRUE(session.until([&] { return session.count(loot_id("ada")) == 2U; }));
     session.send(0, "test.take 900");
-    session.run(60);
+    ASSERT_TRUE(session.until([&] { return session.in_record("corpses/dev", "c900") == 1U; }));
     EXPECT_EQ(session.in_record("corpses/dev", "c900"), 1U);
     EXPECT_EQ(session.in_record("character/ada-1", "test_bag"), 1U);
     // Ada disconnects with the window open; her body leaves.
     session.harness.client(0).close(session.harness.client_app(0).world());
     session.server().add<api::RemoveNetEntity>(session.bodies[0]);
-    session.run(60);
-    EXPECT_EQ(session.server().get<gameplay_api::LootPile>(heap).opened_by, std::nullopt);
+    ASSERT_TRUE(session.until([&] { return session.server().get<gameplay_api::LootPile>(heap).opened_by == std::nullopt; }));
     EXPECT_EQ(session.server().get<gameplay_api::LootPileContents>(heap).items.size(), 1U);
     EXPECT_EQ(session.in_record("corpses/dev", "c900"), 1U);
     // Bob takes the rest.
     session.send(1, "loot.open");
-    session.run(60);
-    ASSERT_EQ(session.count(loot_id("bob")), 1U);
+    ASSERT_TRUE(session.until([&] { return session.count(loot_id("bob")) == 1U; }));
     session.send(1, "test.take 901");
-    session.run(60);
+    ASSERT_TRUE(session.until([&] { return session.in_record("corpses/dev", "c900") == 0U; }));
     EXPECT_EQ(session.in_record("corpses/dev", "c900"), 0U);
     EXPECT_EQ(session.in_record("character/bob-1", "test_bag"), 1U);
     EXPECT_EQ(session.in_record("character/ada-1", "test_bag"), 1U);
@@ -210,13 +231,12 @@ TEST_P(LootNetwork, ACorpseLootedByAPlayerWhoDisconnectsLosesAndDuplicatesNothin
 TEST_P(LootNetwork, ADisconnectInTheMiddleOfAChannelLeavesThePileWhole) {
     Session session(GetParam(), &dangerous_game);
     const auto heap = session.pile({sword()}, gameplay_api::LootLook::Chest);
-    session.run(100);
+    session.run(3);
     session.send(0, "loot.open");
-    session.run(60);
-    ASSERT_TRUE(session.server().has<gameplay_api::Channel>(session.bodies[0]));
+    ASSERT_TRUE(session.until([&] { return session.server().has<gameplay_api::Channel>(session.bodies[0]); }));
     session.harness.client(0).close(session.harness.client_app(0).world());
     session.server().add<api::RemoveNetEntity>(session.bodies[0]);
-    session.run(300);
+    session.run(40);  // longer than the channel
     EXPECT_EQ(session.server().get<gameplay_api::LootPile>(heap).opened_by, std::nullopt);
     EXPECT_EQ(session.server().get<gameplay_api::LootPileContents>(heap).items.size(), 1U);
     EXPECT_EQ(session.count(loot_id("ada")), 0U);
