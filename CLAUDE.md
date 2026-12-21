@@ -26,7 +26,7 @@ Early stage. Modules: `modules/retreat_module_spawner` (`spawner.rain <count>`, 
 - **Pins.** `modules/coresdk.pin` and `modules/engine.pin`. `modules/retreat_deps.cmake` checks the engine out once per
   PC (`C:/retreat-tools/engine/<12 hex>`; `RETREAT_ENGINE_CACHE` moves it). `coresdk.pin` must equal the pinned
   engine's `engine/coresdk.pin` (configure fails otherwise), so bump them in order CoreSDK, engine, here.
-  `RETREAT_ENGINE_DIR=<engine checkout>` overrides the engine pin while developing; a check queue run refuses it.
+  `RETREAT_ENGINE_DIR=<engine checkout>` overrides the engine pin while developing; never push a commit tested with it set.
 - **Module preview app** (decided 2026-12-14, task MA1): `modules/retreat_preview` builds `retreat_modules_preview`,
   the Engine Sandbox plus the modules a run selects. A module takes part by adding
   `modules/retreat_module_<id>/preview/preview.cpp` defining `void retreat::preview::preview_<id>(engine_api::App&)`
